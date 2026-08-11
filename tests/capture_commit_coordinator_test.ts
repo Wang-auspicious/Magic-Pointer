@@ -149,3 +149,30 @@ test('beginSession receives a detached deeply frozen lease', async () => {
   assert.ok(Object.isFrozen((delivered as typeof fixture).gesture));
   assert.equal((delivered as typeof fixture).targetWindow.title, 'Demo');
 });
+
+test('late cancellation release is scoped to the old gesture token after re-arm', async () => {
+  const oldCancel = deferred<void>();
+  const released: string[] = [];
+  const coordinator = new CaptureCommitCoordinator({
+    provider: {
+      async arm() {},
+      async commit() { return fixture; },
+      async cancel(epochId) {
+        if (epochId === 'epoch-1') return oldCancel.promise;
+      },
+    },
+    releaseOverlay: token => { released.push(token); },
+    beginSession: async () => {},
+  });
+  await coordinator.arm(arm('old'));
+  const cancelling = coordinator.cancel('old');
+  await coordinator.arm({ ...arm('new'), epochId: 'epoch-2' });
+
+  oldCancel.resolve();
+  await cancelling;
+
+  assert.deepEqual(released, ['old']);
+  assert.equal(coordinator.state, 'armed');
+  await coordinator.complete({ ...complete('new') });
+  assert.deepEqual(released, ['old', 'new']);
+});

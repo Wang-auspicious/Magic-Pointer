@@ -40,7 +40,7 @@ export interface CaptureCommitFailure {
 
 export interface CaptureCommitCoordinatorOptions {
   provider: CaptureProvider;
-  releaseOverlay: () => void | Promise<void>;
+  releaseOverlay: (gestureToken: string) => void | Promise<void>;
   beginSession: (gesture: GestureCompletion, lease: FrameLease) => void | Promise<void>;
   reportFailure?: (failure: CaptureCommitFailure) => void;
 }
@@ -64,14 +64,14 @@ function detachedArm(request: CaptureArmEnvelope): CaptureArmEnvelope {
 export class CaptureCommitCoordinator {
   state: CaptureCommitState = 'idle';
   private readonly provider: CaptureProvider;
-  private readonly releaseOverlayCallback: () => void | Promise<void>;
+  private readonly releaseOverlayCallback: (gestureToken: string) => void | Promise<void>;
   private readonly beginSessionCallback: (
     gesture: GestureCompletion,
     lease: FrameLease,
   ) => void | Promise<void>;
   private readonly reportFailureCallback?: (failure: CaptureCommitFailure) => void;
   private active: CaptureArmEnvelope | null = null;
-  private overlayReleased = false;
+  private readonly releasedGestureTokens = new Set<string>();
 
   constructor({ provider, releaseOverlay, beginSession, reportFailure }: CaptureCommitCoordinatorOptions) {
     this.provider = provider;
@@ -87,7 +87,6 @@ export class CaptureCommitCoordinator {
     }
     const active = detachedArm(request);
     this.active = active;
-    this.overlayReleased = false;
     this.state = 'arming';
     try {
       await this.provider.arm({
@@ -101,7 +100,7 @@ export class CaptureCommitCoordinator {
       if (this.state === 'arming' && this.active === active) this.state = 'armed';
     } catch (error) {
       if (this.active === active) this.state = 'failed';
-      await this.releaseOverlay();
+      await this.releaseOverlay(active);
       this.report({
         code: 'frame_arm_failed',
         epochId: active.epochId,
@@ -131,7 +130,7 @@ export class CaptureCommitCoordinator {
     } catch (error) {
       if (this.completionWasCancelled(active)) return null;
       this.state = 'failed';
-      await this.releaseOverlay();
+      await this.releaseOverlay(active);
       this.report({
         code: 'frame_commit_failed',
         epochId: active.epochId,
@@ -141,7 +140,7 @@ export class CaptureCommitCoordinator {
     }
 
     this.state = 'committed';
-    await this.releaseOverlay();
+    await this.releaseOverlay(active);
     try {
       await this.beginSessionCallback(completion, lease);
       return lease;
@@ -171,14 +170,18 @@ export class CaptureCommitCoordinator {
         message: errorMessage(error),
       });
     } finally {
-      await this.releaseOverlay();
+      await this.releaseOverlay(active);
     }
   }
 
-  private async releaseOverlay(): Promise<void> {
-    if (this.overlayReleased) return;
-    this.overlayReleased = true;
-    await this.releaseOverlayCallback();
+  private async releaseOverlay(active: CaptureArmEnvelope): Promise<void> {
+    if (this.releasedGestureTokens.has(active.gestureToken)) return;
+    this.releasedGestureTokens.add(active.gestureToken);
+    if (this.releasedGestureTokens.size > 64) {
+      const oldest = this.releasedGestureTokens.values().next().value;
+      if (oldest !== undefined) this.releasedGestureTokens.delete(oldest);
+    }
+    await this.releaseOverlayCallback(active.gestureToken);
   }
 
   private completionWasCancelled(active: CaptureArmEnvelope): boolean {

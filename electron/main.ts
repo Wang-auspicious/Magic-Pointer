@@ -153,6 +153,7 @@ let temporaryDismissShortcutRegistered = false;
 let temporaryGestureSubmitShortcutRegistered = false;
 let temporarySurfaceButtons = 0;
 let overlayOwnsPointerInput = false;
+let overlayCaptureProtectionActive = false;
 let stageHitRegions: { x: number; y: number; width: number; height: number }[] = [];
 let stageShapeSettleTimer: NodeJS.Timeout | null = null;
 let pendingSurfaceActivation: { reason: string; requestedAt: number } | null = null;
@@ -201,7 +202,8 @@ const frameCaptureWorkerClient = createFrameCaptureWorkerClient({
 });
 const captureCommitCoordinator = new CaptureCommitCoordinator({
   provider: frameCaptureWorkerClient,
-  releaseOverlay: () => {
+  releaseOverlay: (gestureToken: string) => {
+    if (selectionGestureArm?.token !== gestureToken) return;
     cancelSelectionGesture('capture_released', { cancelCapture: false });
   },
   beginSession: (completion: any, frameLease: import('./frame_lease').FrameLease) => {
@@ -764,9 +766,11 @@ function createOverlayWindow() {
 
   overlayWindow.setAlwaysOnTop(true, 'screen-saver');
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayCaptureProtectionActive = false;
   if (CAPSULE_CONTENT_PROTECTED) {
     try {
       overlayWindow.setContentProtection(true);
+      overlayCaptureProtectionActive = true;
     } catch (error) {
       log(`overlay content protection unavailable: ${(error as { message?: string })?.message || error}`);
     }
@@ -779,6 +783,7 @@ function createOverlayWindow() {
   overlayWindow.on('closed', () => {
     overlayWindow = null;
     overlayOwnsPointerInput = false;
+    overlayCaptureProtectionActive = false;
     overlayReadiness.reset();
   });
 }
@@ -2372,7 +2377,7 @@ function armSelectionGesture(reason = 'wiggle') {
     surfaceBoundsPx: displayBoundsPx,
     displayId: String(display.id),
     scaleFactor: Number(display.scaleFactor || 1),
-    overlayExcluded: CAPSULE_CONTENT_PROTECTED,
+    overlayExcluded: overlayCaptureProtectionActive,
   }).then(() => {
     const active = selectionGestureArm;
     if (!active || active.token !== token) return;

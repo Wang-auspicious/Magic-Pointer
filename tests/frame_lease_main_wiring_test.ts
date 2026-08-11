@@ -26,6 +26,7 @@ test('gesture arm binds physical display bounds and foreground identity', () => 
   assert.match(arm, /targetWindow:/);
   assert.match(arm, /foregroundHwnd/);
   assert.match(arm, /foregroundProcessId/);
+  assert.match(arm, /overlayExcluded: overlayCaptureProtectionActive/);
 });
 
 test('pointerup commits before releasing overlay and beginning a session', () => {
