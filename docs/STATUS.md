@@ -2,7 +2,7 @@
 
 > 最后核实：2026-08-11。改了行为就回来改这里，别新建一份日期文件。
 
-当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-11 全量验证：**Python 1099 项全绿；Node 89 个源文件、131 项测试全绿；TypeScript strict 与 ESLint 全绿**。原来依赖 `D:/Desktop/参考/1d9473e9adbf41e3bbbf0b59ef4dc480.jpg` 的两个图片测试已改成自建临时夹具，不再把某台机器上的桌面文件冒充单元测试前置条件。
+当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-11 最近验证：**Python既有全量1099项全绿，v2/worker/bridge受影响集25项全绿；Node 90个源文件、132项测试全绿；TypeScript strict与ESLint全绿**。原来依赖 `D:/Desktop/参考/1d9473e9adbf41e3bbbf0b59ef4dc480.jpg` 的两个图片测试已改成自建临时夹具，不再把某台机器上的桌面文件冒充单元测试前置条件。
 
 ## 2026-08-11 FrameLease Phase A
 
@@ -15,6 +15,7 @@
 - 本机 1560×1040、20 轮 headless GDI 基准：20/20 成功，单 worker 复用；cold 302.047ms，warm p50 239.951ms，整轮 p95 264.832ms，max 302.047ms。此数据包含等待首帧与 PNG 落盘，证明时序链可用，也证明 GDI 不满足最终速度目标。
 - WGC计划已写入 `docs/superpowers/plans/2026-08-11-wgc-freeze-materialization.md`。关键迁移是把“GPU/原始帧已冻结”与“PNG已编码并校验”拆成两个不可变事实，pointerup不再等待PNG。Everywhere源码受BSL 1.1竞品限制，仅用于理解API顺序，禁止复制。
 - FrameLease v2与`FrameArtifactReady` v1的TypeScript/Python验证已落地：v2只携带host generation约束的BGRA8冻结引用，禁止混入v1的PNG/hash/旧延迟字段；物化记录校验Lease/Artifact身份、尺寸、SHA-256和目录边界。当前GDI provider仍发v1，原生provider尚未接线。
+- `FrameArtifactMaterializer`已落地：相同冻结对象的并发消费者合并为一次物化；一个消费者取消不取消其他消费者；Host generation变化后旧引用失败关闭；超时或坏产物结构化报错且不触发新截图；原生持有在最后消费者释放或TTL到期时回收。
 - 原生工具链现状：本机有.NET 8运行时，但没有.NET SDK、MSBuild或MSVC；WGC原生宿主必须在固定SDK可用并实际编译/测试后才能算实现，不能提交未编译的伪完成代码。
 - 尚未完成：WGC/D3D 后端、GPU texture/共享句柄后异步编码、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 只是可替换 fallback，不是最终热路径。
 

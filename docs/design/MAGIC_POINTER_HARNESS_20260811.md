@@ -832,6 +832,7 @@ DOM、COM、UIA、Fabric等现有模块也不自动保留，只优先保存经�
 - [x] 完成 WGC冻结/异步物化实施计划：`docs/superpowers/plans/2026-08-11-wgc-freeze-materialization.md`；明确不能把 PNG编码继续放在30ms freeze边界内。
 - [x] 源码与工具链审计：Everywhere仅按 BSL 1.1只读思想；agent-desktop为Apache-2.0但尚无WGC实现；本机只有.NET 8运行时，没有SDK/MSBuild/MSVC。
 - [x] 建立 FrameLease v2冻结事实与 `FrameArtifactReady`物化事实的跨语言契约；v1迁移期可读，新原生 provider不得再把PNG编码塞进pointerup commit边界。
+- [x] 建立`FrameArtifactMaterializer`：并发消费者合并、单消费者取消隔离、Host generation失效、结构化坏产物/超时失败、最后消费者与TTL回收；失败路径不允许重新截屏。
 - [ ] 在真实 Electron交互会话验证 overlay排除、立即切屏和多显示器；自动化不能替代这一项。
 - [ ] 用 WGC/D3D + GPU冻结/异步编码替换生产热路径；`gdi-fallback`不满足30ms目标。
 
