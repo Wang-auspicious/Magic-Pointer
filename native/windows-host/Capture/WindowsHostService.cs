@@ -102,7 +102,6 @@ internal sealed class WindowsHostService
     {
         int[] bounds;
         string epochId;
-        long sequence;
         lock (_lock)
         {
             if (_closed || _activeEpoch is null)
@@ -112,12 +111,14 @@ internal sealed class WindowsHostService
 
             bounds = _activeEpoch.SurfaceBoundsPx;
             epochId = _activeEpoch.EpochId;
-            sequence = _activeEpoch.FrameSequence++;
         }
 
-        RawFrame raw = _backend.Capture(bounds[0], bounds[1], bounds[2], bounds[3], sequence);
-        long capturedAtMonotonic = _monotonicMs();
-        long capturedAtUtc = _utcMs();
+        TimedRawFrame? captured = _backend.Capture(0, _monotonicMs(), _utcMs());
+        if (captured is null)
+        {
+            return;
+        }
+
         lock (_lock)
         {
             if (_closed || _activeEpoch is null || _activeEpoch.EpochId != epochId)
@@ -125,8 +126,7 @@ internal sealed class WindowsHostService
                 return;
             }
 
-            var frame = new CapturedFrame(raw, capturedAtMonotonic, capturedAtUtc);
-            _activeEpoch.Ring.Add(frame);
+            _activeEpoch.Ring.Add(new CapturedFrame(captured.Raw, captured.CapturedAtMonotonicMs, captured.CapturedAtUtcMs));
             if (_activeEpoch.Ring.Count > RingSize)
             {
                 _activeEpoch.Ring.RemoveAt(0);
@@ -196,12 +196,14 @@ internal sealed class WindowsHostService
                 EpochId = epochId,
                 HostGeneration = generation,
                 TargetWindow = targetWindow,
+                TargetHwnd = ReadHwnd(targetWindow),
                 SurfaceBoundsPx = bounds,
                 DisplayId = displayId,
                 ScaleFactor = scaleFactor,
                 OverlayExcluded = overlayExcluded,
                 LeaseTtlMs = leaseTtlMs,
             };
+            _backend.Arm(epoch.TargetHwnd, bounds[0], bounds[1], bounds[2], bounds[3], overlayExcluded);
             _activeEpoch = epoch;
             if (captureIntervalMs > 0)
             {
@@ -232,21 +234,10 @@ internal sealed class WindowsHostService
         var wait = TimeSpan.FromMilliseconds(intervalMs);
         while (!stop.IsCancellationRequested)
         {
-            int[] bounds;
-            lock (_lock)
-            {
-                if (_closed || _activeEpoch is null || _activeEpoch.EpochId != epochId)
-                {
-                    return;
-                }
-
-                bounds = _activeEpoch.SurfaceBoundsPx;
-            }
-
-            RawFrame raw;
+            TimedRawFrame? captured;
             try
             {
-                raw = _backend.Capture(bounds[0], bounds[1], bounds[2], bounds[3], sequence++);
+                captured = _backend.Capture(sequence++, _monotonicMs(), _utcMs());
             }
             catch (Exception exc)
             {
@@ -255,20 +246,21 @@ internal sealed class WindowsHostService
                 return;
             }
 
-            long capturedAtMonotonic = _monotonicMs();
-            long capturedAtUtc = _utcMs();
-            lock (_lock)
+            if (captured is not null)
             {
-                if (_closed || _activeEpoch is null || _activeEpoch.EpochId != epochId)
+                lock (_lock)
                 {
-                    return;
-                }
+                    if (_closed || _activeEpoch is null || _activeEpoch.EpochId != epochId)
+                    {
+                        return;
+                    }
 
-                var frame = new CapturedFrame(raw, capturedAtMonotonic, capturedAtUtc);
-                _activeEpoch.Ring.Add(frame);
-                if (_activeEpoch.Ring.Count > RingSize)
-                {
-                    _activeEpoch.Ring.RemoveAt(0);
+                    var frame = new CapturedFrame(captured.Raw, captured.CapturedAtMonotonicMs, captured.CapturedAtUtcMs);
+                    _activeEpoch.Ring.Add(frame);
+                    if (_activeEpoch.Ring.Count > RingSize)
+                    {
+                        _activeEpoch.Ring.RemoveAt(0);
+                    }
                 }
             }
 
@@ -553,6 +545,7 @@ internal sealed class WindowsHostService
         _captureThread = null;
         _captureStop?.Cancel();
         _captureStop = null;
+        _backend.Disarm();
         _activeEpoch = null;
         return thread;
     }
@@ -801,6 +794,33 @@ internal sealed class WindowsHostService
         return values;
     }
 
+    private static long ReadHwnd(JsonObject targetWindow)
+    {
+        JsonNode? node = targetWindow["hwnd"];
+        if (node is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            return node.GetValue<int>();
+        }
+        catch (InvalidOperationException)
+        {
+            // Fall back to a numeric string representation (contract allows both).
+            try
+            {
+                string text = node.GetValue<string>();
+                return long.TryParse(text, out long parsed) ? parsed : 0;
+            }
+            catch (InvalidOperationException)
+            {
+                return 0;
+            }
+        }
+    }
+
     private static void ValidateBounds(int[] bounds)
     {
         if (bounds[2] <= bounds[0] || bounds[3] <= bounds[1])
@@ -842,7 +862,7 @@ internal sealed class WindowsHostService
 
         public required long LeaseTtlMs { get; init; }
 
-        public long FrameSequence { get; set; }
+        public required long TargetHwnd { get; init; }
 
         public List<CapturedFrame> Ring { get; } = new();
     }

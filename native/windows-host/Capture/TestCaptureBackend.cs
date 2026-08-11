@@ -7,28 +7,50 @@ namespace MagicPointer.WindowsHost.Capture;
 /// </summary>
 internal sealed class TestCaptureBackend : ICaptureBackend
 {
+    private readonly object _lock = new();
+    private long _sequence;
+    private int _width;
+    private int _height;
+
     public string Source => "test";
 
-    public RawFrame Capture(int left, int top, int right, int bottom, long sequence)
+    public void Arm(long targetHwnd, int left, int top, int right, int bottom, bool overlayExcluded)
     {
-        int width = right - left;
-        int height = bottom - top;
-        if (width <= 0 || height <= 0)
+        lock (_lock)
         {
-            throw new ArgumentException("capture bounds must have positive area");
+            _width = right - left;
+            _height = bottom - top;
+            if (_width <= 0 || _height <= 0)
+            {
+                throw new ArgumentException("capture bounds must have positive area");
+            }
         }
+    }
 
-        int rowPitch = width * 4;
-        var pixels = new byte[rowPitch * height];
-        byte channel = (byte)(sequence % 256);
-        for (int offset = 0; offset < pixels.Length; offset += 4)
+    public void Disarm()
+    {
+        // Nothing to release.
+    }
+
+    public TimedRawFrame? Capture(long sequence, long monotonicMs, long utcMs)
+    {
+        lock (_lock)
         {
-            pixels[offset] = channel;      // B
-            pixels[offset + 1] = 20;       // G
-            pixels[offset + 2] = 40;       // R
-            pixels[offset + 3] = 255;      // A
-        }
+            int width = _width;
+            int height = _height;
+            long localSequence = _sequence++;
+            int rowPitch = width * 4;
+            var pixels = new byte[rowPitch * height];
+            byte channel = (byte)(localSequence % 256);
+            for (int offset = 0; offset < pixels.Length; offset += 4)
+            {
+                pixels[offset] = channel;      // B
+                pixels[offset + 1] = 20;       // G
+                pixels[offset + 2] = 40;       // R
+                pixels[offset + 3] = 255;      // A
+            }
 
-        return new RawFrame(pixels, width, height, rowPitch);
+            return new TimedRawFrame(new RawFrame(pixels, width, height, rowPitch), monotonicMs, utcMs);
+        }
     }
 }

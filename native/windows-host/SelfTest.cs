@@ -117,6 +117,21 @@ internal static class SelfTest
                 }
             }
 
+            TimedRawFrame MakeFrame(int width, int height, byte channel, long mono, long utc)
+            {
+                int rowPitch = width * 4;
+                var pixels = new byte[rowPitch * height];
+                for (int offset = 0; offset < pixels.Length; offset += 4)
+                {
+                    pixels[offset] = channel;
+                    pixels[offset + 1] = 20;
+                    pixels[offset + 2] = 40;
+                    pixels[offset + 3] = 255;
+                }
+
+                return new TimedRawFrame(new RawFrame(pixels, width, height, rowPitch), mono, utc);
+            }
+
             // 1. ping reports identity and readiness.
             JsonObject ping = service.Handle("ping", null);
             Check((bool)ping["protocolReady"]!, "ping protocolReady", "protocolReady must be true");
@@ -216,9 +231,74 @@ internal static class SelfTest
                 ["hostInstanceId"] = "other-host",
             }), "artifact_host_generation_expired"), "foreign host instance", "expected generation expired");
 
-            // 11. shutdown is idempotent-safe and closes the service.
+            // 11. WgcFrameBuffer: latest wins and drains.
+            var buffer = new WgcFrameBuffer();
+            buffer.Push(new byte[64], 1, 1, 4, 1000, 1_700_000_000_000);
+            buffer.Push(new byte[64], 1, 1, 4, 1016, 1_700_000_000_016);
+            TimedRawFrame? latest = buffer.TryTake();
+            Check(latest is not null && latest.CapturedAtMonotonicMs == 1016, "buffer latest wins", "expected newer frame");
+            Check(buffer.TryTake() is null, "buffer drains", "expected empty after take");
+
+            // 12. WgcFrameBuffer: content-size change bumps the generation once.
+            var resized = new WgcFrameBuffer();
+            resized.Push(new byte[4 * 2 * 2], 2, 2, 8, 1, 1);
+            resized.Push(new byte[4 * 3 * 3], 3, 3, 12, 2, 2);
+            Check(resized.SizeGeneration == 2, "resize bumps generation", $"gen={resized.SizeGeneration}");
+            resized.Push(new byte[4 * 3 * 3], 3, 3, 12, 3, 3);
+            Check(resized.SizeGeneration == 2, "same size keeps generation", $"gen={resized.SizeGeneration}");
+
+            // 13. Fake WGC backend drives the service: no frame yet fails closed at commit.
+            var fake = new WgcCaptureBackend.FakeWgcCaptureBackend();
+            var wgcService = new WindowsHostService(
+                fake,
+                root,
+                captureIntervalMs: 0,
+                leaseTtlMs: 60_000,
+                monotonicMs: () => monotonic,
+                utcMs: () => utc);
+            wgcService.Handle("arm", new JsonObject
+            {
+                ["epochId"] = "wgc-1",
+                ["targetWindow"] = new JsonObject
+                {
+                    ["hwnd"] = 42,
+                    ["processId"] = 7,
+                    ["processName"] = "demo.exe",
+                    ["title"] = "Demo",
+                },
+                ["surfaceBoundsPx"] = new JsonArray { 0, 0, 320, 200 },
+                ["displayId"] = "display-1",
+                ["scaleFactor"] = 1.0,
+                ["overlayExcluded"] = true,
+                ["captureIntervalMs"] = 0,
+                ["leaseTtlMs"] = 60000,
+            });
+            Check(fake.Armed, "fake wgc armed", "expected arm through backend");
+            wgcService.TickCaptureForTest();
+            Check(FailsWith(() => wgcService.Handle("commit", new JsonObject
+            {
+                ["epochId"] = "wgc-1",
+                ["committedAtUtcMs"] = utc,
+                ["gesture"] = new JsonObject { ["coordinateSpace"] = "physical_screen_pixels", ["strokes"] = new JsonArray() },
+            }), "frame_unavailable"), "wgc no frame yet", "expected frame_unavailable");
+
+            // 14. Fake WGC backend: a delivered frame freezes into a wgc-window v2 lease.
+            fake.Enqueue(MakeFrame(320, 200, 7, monotonic, utc));
+            wgcService.TickCaptureForTest();
+            JsonObject leaseW = wgcService.Handle("commit", new JsonObject
+            {
+                ["epochId"] = "wgc-1",
+                ["committedAtUtcMs"] = utc,
+                ["gesture"] = new JsonObject { ["coordinateSpace"] = "physical_screen_pixels", ["strokes"] = new JsonArray() },
+            });
+            Check((string)leaseW["source"]! == "wgc-window", "wgc source in lease", "expected wgc-window");
+            Check((int)leaseW["frozenArtifact"]!["width"]! == 320, "wgc frame width", "expected 320");
+            Check(!fake.Armed, "wgc disarmed after commit", "expected disarm");
+
+            // 11b. shutdown is idempotent-safe and closes the service.
             service.Handle("shutdown", null);
             Check(FailsWith(() => service.Handle("ping", null), "host_closed"), "closed host rejects", "expected host_closed");
+            wgcService.Handle("shutdown", null);
         }
         catch (Exception exc)
         {

@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 
 using MagicPointer.WindowsHost.Capture;
@@ -18,6 +18,7 @@ internal static class Program
         public long LeaseTtlMs = 60_000;
         public bool ShowVersion;
         public bool SelfTest;
+        
     }
 
     public static int Main(string[] args)
@@ -50,14 +51,13 @@ internal static class Program
             return 0;
         }
 
-        if (options.SelfTest)
-        {
-            return SelfTest.Run();
-        }
+        if (options.SelfTest) { return SelfTest.Run(); }
 
         ICaptureBackend backend = options.Backend switch
         {
             "test" => new TestCaptureBackend(),
+            "wgc-window" => new WgcCaptureBackend("wgc-window"),
+            "wgc-display" => new WgcCaptureBackend("wgc-display"),
             _ => throw new ArgumentException($"unknown backend: {options.Backend}"),
         };
 
@@ -112,3 +112,6 @@ internal static class Program
         return options;
     }
 }
+
+
+
