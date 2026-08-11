@@ -138,7 +138,7 @@ def test_ping_reports_protocol_ready_and_host_identity(host: HostProcess) -> Non
     assert isinstance(result["hostGeneration"], int) and result["hostGeneration"] >= 1
     assert result["version"] == "0.2.0"
     assert "test" in result["backends"]
-    assert result["wgcSupport"] == {"available": False, "reason": "wgc_backend_not_implemented"}
+    assert result["wgcSupport"] == {"available": False, "reason": "wgc_not_verified_on_this_os"}
 
 
 @pytest.mark.skipif(not HOST_EXE.is_file(), reason="host binary missing; run build:windows-host first")

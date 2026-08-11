@@ -75,6 +75,12 @@ const { evaluateRule } = require('./proactive_rules');
 const { createProactiveOnceStore } = require('./proactive_once_store');
 const { createConversationStore } = require('./conversation_store');
 const { createFrameCaptureWorkerClient } = require('./frame_capture_worker_client');
+const {
+  probeNativeHost,
+  runNativeHostPing,
+  selectCaptureProvider,
+  verifyNativeHost,
+} = require('./capture_provider');
 const { CaptureCommitCoordinator } = require('./capture_commit_coordinator');
 
 let overlayWindow: InstanceType<typeof BrowserWindow> | null = null;
@@ -189,12 +195,47 @@ if (ELECTRON_USER_DATA_DIR) {
 const DEFAULT_USER_DATA_DIR = app.isPackaged ? app.getPath('userData') : DEVELOPMENT_RUNTIME_DIR;
 const FABRIC_DATA_DIR = path.resolve(EXPLICIT_USER_DATA_DIR || DEFAULT_USER_DATA_DIR);
 const RUNTIME_DIR = FABRIC_DATA_DIR;
+
+// Native capture provider selection: verified host + working WGC wins;
+// every other state falls back to the Python GDI worker with a reason.
+let nativeCaptureProviderDecision: import('./capture_provider').CaptureProviderDecision | undefined;
+const NATIVE_HOST_EXE = path.join(ROOT, 'build', 'windows-host', 'MagicPointer.WindowsHost.exe');
+const NATIVE_HOST_MANIFEST = path.join(ROOT, 'build', 'windows-host', 'manifest.json');
+void (async () => {
+  try {
+    const present = await verifyNativeHost(NATIVE_HOST_EXE, NATIVE_HOST_MANIFEST);
+    const probe = await probeNativeHost(NATIVE_HOST_EXE, {
+      runPing: (exe: string) => runNativeHostPing(exe, (target: string, args: string[]) => spawn(target, args, {
+        cwd: ROOT,
+        windowsHide: true,
+        shell: false,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })),
+    });
+    const decision = selectCaptureProvider({
+      platform: process.platform,
+      nativeHostPresent: present && probe.present,
+      wgcSupported: probe.wgcSupported,
+      targetIsWindow: true,
+      allowNative: true,
+    });
+    nativeCaptureProviderDecision = decision;
+    log(
+      `capture provider: ${decision.kind}`
+      + ` backend=${decision.backend}`
+      + ` reason=${decision.reason}`,
+    );
+  } catch (error: any) {
+    log(`capture provider probe failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+})();
 const frameCaptureWorkerClient = createFrameCaptureWorkerClient({
   root: ROOT,
   pythonExecutable: PYTHON_EXECUTABLE,
   pythonIsolated: PYTHON_ISOLATED,
   outputRoot: path.join(RUNTIME_DIR, 'frame-leases'),
   requestTimeoutMs: 1200,
+  provider: () => nativeCaptureProviderDecision,
   logger: (event: any) => log(
     `frame capture rpc direction=${event.direction}`
     + ` method=${event.method || 'none'} code=${event.code || 'none'}`,

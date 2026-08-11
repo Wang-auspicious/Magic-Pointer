@@ -9,6 +9,7 @@ import {
   type WindowIdentity,
   validateFrameLease,
 } from './frame_lease';
+import type { CaptureProviderDecision } from './capture_provider';
 
 const { pythonInvocationArgs, pythonSpawnEnvironment } = require('./python_runtime');
 
@@ -62,6 +63,7 @@ export interface CreateFrameCaptureWorkerClientOptions {
   pythonIsolated?: boolean;
   requestTimeoutMs?: number;
   outputRoot?: string;
+  provider?: CaptureProviderDecision | (() => CaptureProviderDecision | undefined);
   logger?: (event: Readonly<WorkerProtocolLog>) => void;
   spawnProcess?: typeof spawn;
   baseEnv?: NodeJS.ProcessEnv;
@@ -313,34 +315,58 @@ export function createFrameCaptureWorkerClient({
   pythonIsolated = false,
   requestTimeoutMs,
   outputRoot = path.join(root, 'data', 'runtime', 'frame-leases'),
+  provider,
   logger,
   spawnProcess = spawn,
   baseEnv = process.env,
 }: CreateFrameCaptureWorkerClientOptions): FrameCaptureWorkerClient {
   if (!path.isAbsolute(root)) throw new TypeError('root must be absolute');
+  const resolveProvider = (): CaptureProviderDecision | undefined =>
+    typeof provider === 'function' ? provider() : provider;
   return new FrameCaptureWorkerClient({
     requestTimeoutMs,
     logger,
-    spawnWorker: () => spawnProcess(
-      pythonExecutable,
-      pythonInvocationArgs([
-        '-u',
-        path.join(root, 'scripts', 'frame_capture_worker.py'),
-        '--backend',
-        'gdi',
-        '--output-root',
-        outputRoot,
-      ], { isolated: pythonIsolated }),
-      {
-        cwd: root,
-        windowsHide: true,
-        shell: false,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: pythonSpawnEnvironment({
-          env: { ...baseEnv, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
-          isolated: pythonIsolated,
-        }),
-      },
-    ),
+    spawnWorker: () => {
+      const decision = resolveProvider();
+      if (decision?.kind === 'native-wgc' && typeof decision.hostExe === 'string') {
+        return spawnProcess(decision.hostExe, [
+          '--backend',
+          decision.backend,
+          '--artifact-root',
+          outputRoot,
+          '--capture-interval-ms',
+          '16',
+          '--lease-ttl-ms',
+          '60000',
+        ], {
+          cwd: root,
+          windowsHide: true,
+          shell: false,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: { ...baseEnv },
+        });
+      }
+      return spawnProcess(
+        pythonExecutable,
+        pythonInvocationArgs([
+          '-u',
+          path.join(root, 'scripts', 'frame_capture_worker.py'),
+          '--backend',
+          'gdi',
+          '--output-root',
+          outputRoot,
+        ], { isolated: pythonIsolated }),
+        {
+          cwd: root,
+          windowsHide: true,
+          shell: false,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: pythonSpawnEnvironment({
+            env: { ...baseEnv, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+            isolated: pythonIsolated,
+          }),
+        },
+      );
+    },
   });
 }

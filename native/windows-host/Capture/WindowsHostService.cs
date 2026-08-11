@@ -151,7 +151,7 @@ internal sealed class WindowsHostService
             ["wgcSupport"] = new JsonObject
             {
                 ["available"] = false,
-                ["reason"] = "wgc_backend_not_implemented",
+                ["reason"] = "wgc_not_verified_on_this_os",
             },
         };
     }

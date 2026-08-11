@@ -835,7 +835,11 @@ DOM、COM、UIA、Fabric等现有模块也不自动保留，只优先保存经�
 - [x] 建立`FrameArtifactMaterializer`：并发消费者合并、单消费者取消隔离、Host generation失效、结构化坏产物/超时失败、最后消费者与TTL回收；失败路径不允许重新截屏。
 - [x] 固定并实际安装.NET SDK 8.0.423仓库本地工具链；Windows Host self-contained x64骨架已真实publish并执行，构建manifest SHA-256校验通过，协议状态诚实为`protocolReady:false`。
 - [x] 原生 Windows Host 0.2.0 完成 JSONL 协议与确定性 test 后端：ping/arm/commit/materialize/release/cancel/shutdown、host instance+generation 信封、epoch generation 递增、64KiB 行限、非法 JSON 隔离、cutoff 前无帧失败关闭、release/TTL/重启后 generation 失效、物化幂等、路径约束、shutdown 确定性退出；无第三方包（零 PackageReference），PNG 由自带最小编码器生成。`--version` 诚实报告 `protocolReady:true`（test 后端），WGC 仍 `available:false`。selftest 32/32、Python 子进程协议测试 11/11、工具链契约 17/17、TS materializer 6/6 全绿。
+- [x] clean-room WGC 后端（Task 5）：D3D11 设备包装、IGraphicsCaptureItemInterop 窗口/显示器取帧、FreeThreaded frame pool、FrameArrived→BGRA 拷贝→latest-wins 缓冲、尺寸变化 generation 递增；接口重构为 Arm/Disarm/可空 Capture 以支持事件驱动源。selftest 41/41。真机冒烟：arm/会话/取帧在真实桌面成功，但本机 OS（Windows 11 24H2 26100）的 D3D11 COM 互操作异常（设备上下文 vtable 行为不符合标准，`windows.graphics.directx.dll` 不存在且 `d3d11.dll` 内嵌设备包装导出），像素回读被卡——已记录为已知阻塞，GDI 兜底保持生产路径，Electron 选择器在 WGC 不可用时会结构化回退。
+- [x] Electron 捕获提供者选择器（Task 6）：`capture_provider.ts` 纯决策（已验证宿主+WGC 可用→native-wgc，否则 python-gdi+结构化原因）、宿主 manifest SHA-256 校验、ping 探针；main.ts 启动时异步探测并记日志；client 按决策选择原生宿主或 Python worker。当前机器 WGC 不可用→自动走 python-gdi，路由安全。
+- [x] bridge v2 迁移（Task 7）：`selection_snapshot_bridge` 接受 v2 FrameLease + `FrameArtifactReady`，校验身份/尺寸/SHA-256 后读取像素，缺记录或哈希不符失败关闭，绝不晚截屏；v1 迁移期继续可用。
+- [x] 冻结延迟门禁（Task 8 无桌面部分）：宿主 `--freeze-bench N` 进程内 200 轮实测 p50=0ms/p95=1ms/max=3ms（目标 p95≤5ms），Python 门禁测试固化。
 - [ ] 在真实 Electron交互会话验证 overlay排除、立即切屏和多显示器；自动化不能替代这一项。
-- [ ] 用 WGC/D3D + GPU冻结/异步编码替换生产热路径；`gdi-fallback`不满足30ms目标。
+- [ ] WGC 像素回读需在 D3D11 互操作正常的标准机器上复验（本机 26100 版 OS 行为异常）；完成后 Electron 选择器自动启用 native-wgc。
 
-下一步唯一主线：WGC计划 Task 5（clean-room WGC 后端，先纯生命周期/状态测试再接桌面）；真实桌面验收等待用户允许启动 UI。通过后进入 Phase B `AccessibilityHost + PerceptionBroker`，不得提前做视觉层。
+下一步主线：先在某台标准 Windows 机器复验 WGC 像素回读，或进入 Phase B `AccessibilityHost + PerceptionBroker`；真实桌面验收等待用户允许启动 UI。

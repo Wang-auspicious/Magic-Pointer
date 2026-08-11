@@ -19,7 +19,12 @@
 - 原始工具链审计时本机只有.NET 8运行时，没有系统级.NET SDK、MSBuild或MSVC；因此原生宿主统一使用仓库本地固定SDK，不能依赖开发者全局环境或提交未编译的伪完成代码。
 - 原生工具链已推进：官方.NET 8.0.423 Windows x64 SDK按发布元数据SHA-512校验后安装在工作树`.tooling`（不提交、不改系统）；`MagicPointer.WindowsHost`已用隔离NuGet配置实际restore/publish为约99.3MB self-contained输出，EXE可运行且manifest SHA-256一致。当前仅是诚实骨架，`protocolReady:false`，尚不能冒充WGC后端。
 - 原生宿主协议已完成（Task 4）：Windows Host 0.2.0 实现 bounded JSONL stdio 协议，`ping/arm/commit/materialize/release/cancel/shutdown`；每响应携带 request id + host instance id + host generation；确定性 `test` 后端零桌面依赖；epoch generation 随 arm 递增；commit 只冻结所有权（BGRA8 缓冲副本），PNG 由 materialize 幂等生成并 SHA-256 校验、原子发布在 artifact root 内；line 超 64KiB 与非法 JSON 结构化拒绝且连接存活；release/TTL/跨宿主 instance 均结构化失败，重启后旧 artifact 返回 `artifact_host_generation_expired` 且绝不重截屏；shutdown 确定性退出。零第三方包（csproj 无 PackageReference），PNG 用自带最小编码器（ZLibStream+CRC32）。`--selftest` 32/32 全绿；Python 子进程协议测试 11/11；工具链契约 17/17；TS materializer 6/6。`--version` 已诚实改为 `protocolReady:true`（test 后端），WGC 仍 `available:false, reason: wgc_backend_not_implemented`。
-- 尚未完成：WGC/D3D 后端（WGC计划 Task 5+）、把 Electron 生产热路径路由到原生宿主、GPU texture/共享句柄后异步编码、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 只是可替换 fallback，不是最终热路径。
+- clean-room WGC 后端（Task 5）已实现：D3D11 设备包装（`CreateDirect3D11DeviceFromDXGIDevice` 跨 OS 候选库探测：本机在 `d3d11.dll`，旧版在 `windows.graphics.directx.dll`）、`IGraphicsCaptureItemInterop` 窗口/显示器取帧、FreeThreaded frame pool、FrameArrived→BGRA 拷贝→latest-wins 缓冲、尺寸变化 generation 递增；后端接口重构为 Arm/Disarm/可空 Capture（事件驱动源就绪前返回 null，commit 报 `frame_unavailable`）。selftest 41/41（含 fake WGC 后端驱动服务的全链路断言）。
+- **本机 WGC 像素回读被 OS 卡住（诚实记录）**：真实桌面冒烟已验证 arm/会话启动/帧到达/surface 描述都成功，但本机 Windows 11 24H2 (26100) 的 D3D11 COM 互操作异常——标准 vtable 调用返回垃圾、`windows.graphics.directx.dll` 不存在、设备上下文 QI 全失败；已用探针取证并记录。生产热路径继续走 GDI fallback（`gdi-fallback`），Electron 选择器在 WGC 不可用时结构化回退，路由安全。
+- Electron 捕获提供者选择器（Task 6）已接入：`electron/capture_provider.ts` 纯决策 + manifest SHA-256 校验 + ping 探针；main.ts 启动异步探测并记日志；client 按决策选择原生宿主或 Python worker。本机自动 python-gdi。
+- bridge v2 迁移（Task 7）已完成：`selection_snapshot_bridge` 接受 v2 FrameLease + `FrameArtifactReady`（校验身份/尺寸/SHA-256 后读像素，缺记录/哈希不符失败关闭，绝不晚截屏）；v1 继续可用。
+- 冻结延迟门禁（Task 8 无桌面部分）：`--freeze-bench 200` 进程内实测 p50=0ms / p95=1ms / max=3ms，`native_host_freeze_gate_test.py` 固化 p95≤5ms 门禁。
+- 尚未完成：WGC 像素回读在标准机器的复验（本机 26100 OS 行为异常）、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 是可替换 fallback，不是最终热路径。
 
 ## 一句话
 
