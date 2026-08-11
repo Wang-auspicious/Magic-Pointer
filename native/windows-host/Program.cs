@@ -18,7 +18,7 @@ internal static class Program
         public long LeaseTtlMs = 60_000;
         public bool ShowVersion;
         public bool SelfTest;
-        
+        public int? FreezeBenchRounds;
     }
 
     public static int Main(string[] args)
@@ -52,6 +52,11 @@ internal static class Program
         }
 
         if (options.SelfTest) { return SelfTest.Run(); }
+
+        if (options.FreezeBenchRounds is int rounds)
+        {
+            return FreezeBench.Run(rounds, options.ArtifactRoot);
+        }
 
         ICaptureBackend backend = options.Backend switch
         {
@@ -104,6 +109,14 @@ internal static class Program
                 case "--selftest":
                     options.SelfTest = true;
                     break;
+                case "--freeze-bench" when index + 1 < args.Length:
+                    if (!int.TryParse(args[++index], out int benchRounds) || benchRounds <= 0)
+                    {
+                        throw new ArgumentException("--freeze-bench must be a positive integer");
+                    }
+
+                    options.FreezeBenchRounds = benchRounds;
+                    break;
                 default:
                     throw new ArgumentException($"unknown argument: {args[index]}");
             }
@@ -112,6 +125,7 @@ internal static class Program
         return options;
     }
 }
+
 
 
 

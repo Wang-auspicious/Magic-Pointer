@@ -36,7 +36,11 @@ from scripts.bridge_progress import PhaseClock
 from app.system_context import enable_dpi_awareness, get_foreground_window_handle, list_visible_windows
 from app.visual_annotation import make_pointer_annotated_image
 from scripts._bridge_common import PayloadTooLargeError, read_bounded_json_payload
-from scripts.frame_lease import FrameLeaseError, normalize_frame_lease
+from scripts.frame_lease import (
+    FrameLeaseError,
+    normalize_frame_artifact_ready,
+    normalize_frame_lease,
+)
 
 enable_dpi_awareness()
 
@@ -61,8 +65,51 @@ class TargetMismatchError(RuntimeError):
 
 def _visual_from_frame_lease(
     value: dict[str, Any],
+    artifact_ready: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     lease = normalize_frame_lease(value)
+    if lease["schemaVersion"] == 2:
+        if artifact_ready is None:
+            raise FrameLeaseError("FrameLease v2 requires frame_artifact_ready")
+        ready = normalize_frame_artifact_ready(
+            artifact_ready,
+            artifact_root=str(Path(artifact_ready["artifact"]["path"]).resolve().parent),
+            expected={
+                "frameLeaseId": lease["frameLeaseId"],
+                "frozenArtifactId": lease["frozenArtifact"]["frozenArtifactId"],
+            },
+        )
+        artifact = ready["artifact"]
+        artifact_path = Path(artifact["path"]).resolve()
+        if not artifact_path.is_file():
+            raise FrameLeaseError("artifact.path does not exist")
+        digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+        if ready["contentHash"] != f"sha256:{digest}":
+            raise FrameLeaseError("contentHash does not match materialized artifact")
+        try:
+            with Image.open(artifact_path) as image:
+                width, height = image.size
+        except (OSError, ValueError) as exc:
+            raise FrameLeaseError("artifact is not a readable image") from exc
+        if width != artifact["width"] or height != artifact["height"]:
+            raise FrameLeaseError("artifact dimensions do not match FrameArtifactReady")
+        visual = {
+            "path": str(artifact_path),
+            "annotated_path": None,
+            "bbox": list(lease["surfaceBoundsPx"]),
+            "width": width,
+            "height": height,
+            "capture_attestation": {
+                "status": "verified",
+                "phase": "frame_lease_v2_materialized",
+                "usedBackend": lease["source"],
+                "contentHash": ready["contentHash"],
+                "overlayExcluded": lease["overlayExcluded"],
+                "frameLeaseId": lease["frameLeaseId"],
+                "frozenArtifactId": lease["frozenArtifact"]["frozenArtifactId"],
+            },
+        }
+        return lease, visual
     artifact = lease["localArtifact"]
     artifact_path = Path(artifact["path"]).resolve()
     if not artifact_path.is_file():
@@ -1483,6 +1530,7 @@ def capture_snapshot(
     target_point_space: str | None = "physical_screen_pixels",
     gesture: dict[str, Any] | None = None,
     frame_lease: dict[str, Any] | None = None,
+    frame_artifact_ready: dict[str, Any] | None = None,
     target_hwnd: int = 0,
     active_context: dict[str, Any] | None = None,
     active_review: dict[str, Any] | None = None,
@@ -1508,7 +1556,9 @@ def capture_snapshot(
     frozen_visual = None
     if frame_lease is not None:
         try:
-            normalized_frame_lease, frozen_visual = _visual_from_frame_lease(frame_lease)
+            normalized_frame_lease, frozen_visual = _visual_from_frame_lease(
+                frame_lease, frame_artifact_ready
+            )
         except (FrameLeaseError, OSError, ValueError) as exc:
             return {"ok": False, "error": "invalid_frame_lease", "detail": str(exc)}
         mark(
@@ -2079,6 +2129,7 @@ def main() -> int:
         target_point_space=payload.get("cursorSpace"),
         gesture=payload.get("gesture"),
         frame_lease=payload.get("frameLease"),
+        frame_artifact_ready=payload.get("frameArtifactReady"),
         target_hwnd=int(payload.get("foregroundHwnd") or 0),
         active_context=active_context,
         active_review=active_review,
