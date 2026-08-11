@@ -18,7 +18,8 @@
 - `FrameArtifactMaterializer`已落地：相同冻结对象的并发消费者合并为一次物化；一个消费者取消不取消其他消费者；Host generation变化后旧引用失败关闭；超时或坏产物结构化报错且不触发新截图；原生持有在最后消费者释放或TTL到期时回收。
 - 原始工具链审计时本机只有.NET 8运行时，没有系统级.NET SDK、MSBuild或MSVC；因此原生宿主统一使用仓库本地固定SDK，不能依赖开发者全局环境或提交未编译的伪完成代码。
 - 原生工具链已推进：官方.NET 8.0.423 Windows x64 SDK按发布元数据SHA-512校验后安装在工作树`.tooling`（不提交、不改系统）；`MagicPointer.WindowsHost`已用隔离NuGet配置实际restore/publish为约99.3MB self-contained输出，EXE可运行且manifest SHA-256一致。当前仅是诚实骨架，`protocolReady:false`，尚不能冒充WGC后端。
-- 尚未完成：WGC/D3D 后端、GPU texture/共享句柄后异步编码、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 只是可替换 fallback，不是最终热路径。
+- 原生宿主协议已完成（Task 4）：Windows Host 0.2.0 实现 bounded JSONL stdio 协议，`ping/arm/commit/materialize/release/cancel/shutdown`；每响应携带 request id + host instance id + host generation；确定性 `test` 后端零桌面依赖；epoch generation 随 arm 递增；commit 只冻结所有权（BGRA8 缓冲副本），PNG 由 materialize 幂等生成并 SHA-256 校验、原子发布在 artifact root 内；line 超 64KiB 与非法 JSON 结构化拒绝且连接存活；release/TTL/跨宿主 instance 均结构化失败，重启后旧 artifact 返回 `artifact_host_generation_expired` 且绝不重截屏；shutdown 确定性退出。零第三方包（csproj 无 PackageReference），PNG 用自带最小编码器（ZLibStream+CRC32）。`--selftest` 32/32 全绿；Python 子进程协议测试 11/11；工具链契约 17/17；TS materializer 6/6。`--version` 已诚实改为 `protocolReady:true`（test 后端），WGC 仍 `available:false, reason: wgc_backend_not_implemented`。
+- 尚未完成：WGC/D3D 后端（WGC计划 Task 5+）、把 Electron 生产热路径路由到原生宿主、GPU texture/共享句柄后异步编码、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 只是可替换 fallback，不是最终热路径。
 
 ## 一句话
 

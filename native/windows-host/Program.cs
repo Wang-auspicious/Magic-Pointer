@@ -1,35 +1,114 @@
+using System.Text;
 using System.Text.Json;
+
+using MagicPointer.WindowsHost.Capture;
+using MagicPointer.WindowsHost.Protocol;
 
 namespace MagicPointer.WindowsHost;
 
 internal static class Program
 {
-    private const string HostVersion = "0.1.0";
+    public const string HostVersion = "0.2.0";
+
+    private sealed class Options
+    {
+        public string Backend = "test";
+        public string ArtifactRoot = Path.Combine(Directory.GetCurrentDirectory(), "data", "runtime", "frame-leases");
+        public long CaptureIntervalMs = 16;
+        public long LeaseTtlMs = 60_000;
+        public bool ShowVersion;
+        public bool SelfTest;
+    }
 
     public static int Main(string[] args)
     {
-        Console.InputEncoding = System.Text.Encoding.UTF8;
-        Console.OutputEncoding = System.Text.Encoding.UTF8;
+        Console.InputEncoding = Encoding.UTF8;
+        Console.OutputEncoding = Encoding.UTF8;
 
-        if (args.Length == 1 && args[0] == "--version")
+        Options options;
+        try
+        {
+            options = ParseArgs(args);
+        }
+        catch (ArgumentException exc)
+        {
+            Console.Error.WriteLine(JsonSerializer.Serialize(new
+            {
+                error = new { code = "invalid_args", message = exc.Message },
+            }));
+            return 2;
+        }
+
+        if (options.ShowVersion)
         {
             Console.WriteLine(JsonSerializer.Serialize(new
             {
                 name = "MagicPointer.WindowsHost",
                 version = HostVersion,
-                protocolReady = false,
+                protocolReady = true,
             }));
             return 0;
         }
 
-        Console.Error.WriteLine(JsonSerializer.Serialize(new
+        if (options.SelfTest)
         {
-            error = new
+            return SelfTest.Run();
+        }
+
+        ICaptureBackend backend = options.Backend switch
+        {
+            "test" => new TestCaptureBackend(),
+            _ => throw new ArgumentException($"unknown backend: {options.Backend}"),
+        };
+
+        var service = new WindowsHostService(
+            backend,
+            options.ArtifactRoot,
+            options.CaptureIntervalMs,
+            options.LeaseTtlMs);
+        return JsonlServer.Run(service, Console.OpenStandardInput(), Console.OpenStandardOutput());
+    }
+
+    private static Options ParseArgs(string[] args)
+    {
+        var options = new Options();
+        for (int index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
             {
-                code = "windows_host_not_ready",
-                message = "The pinned native host toolchain is ready; the JSONL protocol is implemented in the next task.",
-            },
-        }));
-        return 2;
+                case "--backend" when index + 1 < args.Length:
+                    options.Backend = args[++index];
+                    break;
+                case "--artifact-root" when index + 1 < args.Length:
+                    options.ArtifactRoot = args[++index];
+                    break;
+                case "--capture-interval-ms" when index + 1 < args.Length:
+                    if (!long.TryParse(args[++index], out long interval) || interval < 0)
+                    {
+                        throw new ArgumentException("--capture-interval-ms must be a non-negative integer");
+                    }
+
+                    options.CaptureIntervalMs = interval;
+                    break;
+                case "--lease-ttl-ms" when index + 1 < args.Length:
+                    if (!long.TryParse(args[++index], out long ttl) || ttl <= 0)
+                    {
+                        throw new ArgumentException("--lease-ttl-ms must be a positive integer");
+                    }
+
+                    options.LeaseTtlMs = ttl;
+                    break;
+                case "--version":
+                    options.ShowVersion = true;
+                    break;
+                case "--selftest":
+                    options.SelfTest = true;
+                    break;
+                default:
+                    throw new ArgumentException($"unknown argument: {args[index]}");
+            }
+        }
+
+        return options;
     }
 }

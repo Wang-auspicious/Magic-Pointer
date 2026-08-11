@@ -834,7 +834,8 @@ DOM、COM、UIA、Fabric等现有模块也不自动保留，只优先保存经�
 - [x] 建立 FrameLease v2冻结事实与 `FrameArtifactReady`物化事实的跨语言契约；v1迁移期可读，新原生 provider不得再把PNG编码塞进pointerup commit边界。
 - [x] 建立`FrameArtifactMaterializer`：并发消费者合并、单消费者取消隔离、Host generation失效、结构化坏产物/超时失败、最后消费者与TTL回收；失败路径不允许重新截屏。
 - [x] 固定并实际安装.NET SDK 8.0.423仓库本地工具链；Windows Host self-contained x64骨架已真实publish并执行，构建manifest SHA-256校验通过，协议状态诚实为`protocolReady:false`。
+- [x] 原生 Windows Host 0.2.0 完成 JSONL 协议与确定性 test 后端：ping/arm/commit/materialize/release/cancel/shutdown、host instance+generation 信封、epoch generation 递增、64KiB 行限、非法 JSON 隔离、cutoff 前无帧失败关闭、release/TTL/重启后 generation 失效、物化幂等、路径约束、shutdown 确定性退出；无第三方包（零 PackageReference），PNG 由自带最小编码器生成。`--version` 诚实报告 `protocolReady:true`（test 后端），WGC 仍 `available:false`。selftest 32/32、Python 子进程协议测试 11/11、工具链契约 17/17、TS materializer 6/6 全绿。
 - [ ] 在真实 Electron交互会话验证 overlay排除、立即切屏和多显示器；自动化不能替代这一项。
 - [ ] 用 WGC/D3D + GPU冻结/异步编码替换生产热路径；`gdi-fallback`不满足30ms目标。
 
-下一步唯一主线：按 `docs/superpowers/plans/2026-08-11-wgc-freeze-materialization.md` 先迁移 FrameLease冻结/物化契约并建立可编译原生宿主；真实桌面验收等待用户允许启动 UI。通过后进入 Phase B `AccessibilityHost + PerceptionBroker`，不得提前做视觉层。
+下一步唯一主线：WGC计划 Task 5（clean-room WGC 后端，先纯生命周期/状态测试再接桌面）；真实桌面验收等待用户允许启动 UI。通过后进入 Phase B `AccessibilityHost + PerceptionBroker`，不得提前做视觉层。

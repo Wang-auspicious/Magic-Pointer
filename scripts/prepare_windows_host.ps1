@@ -122,7 +122,7 @@ if ($Build) {
     }
     $manifest = [ordered]@{
         schemaVersion = 1
-        hostVersion = '0.1.0'
+        hostVersion = '0.2.0'
         sdkVersion = $sdkVersion
         runtimeIdentifier = 'win-x64'
         selfContained = $true
