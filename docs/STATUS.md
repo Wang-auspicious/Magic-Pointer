@@ -16,7 +16,8 @@
 - WGC计划已写入 `docs/superpowers/plans/2026-08-11-wgc-freeze-materialization.md`。关键迁移是把“GPU/原始帧已冻结”与“PNG已编码并校验”拆成两个不可变事实，pointerup不再等待PNG。Everywhere源码受BSL 1.1竞品限制，仅用于理解API顺序，禁止复制。
 - FrameLease v2与`FrameArtifactReady` v1的TypeScript/Python验证已落地：v2只携带host generation约束的BGRA8冻结引用，禁止混入v1的PNG/hash/旧延迟字段；物化记录校验Lease/Artifact身份、尺寸、SHA-256和目录边界。当前GDI provider仍发v1，原生provider尚未接线。
 - `FrameArtifactMaterializer`已落地：相同冻结对象的并发消费者合并为一次物化；一个消费者取消不取消其他消费者；Host generation变化后旧引用失败关闭；超时或坏产物结构化报错且不触发新截图；原生持有在最后消费者释放或TTL到期时回收。
-- 原生工具链现状：本机有.NET 8运行时，但没有.NET SDK、MSBuild或MSVC；WGC原生宿主必须在固定SDK可用并实际编译/测试后才能算实现，不能提交未编译的伪完成代码。
+- 原始工具链审计时本机只有.NET 8运行时，没有系统级.NET SDK、MSBuild或MSVC；因此原生宿主统一使用仓库本地固定SDK，不能依赖开发者全局环境或提交未编译的伪完成代码。
+- 原生工具链已推进：官方.NET 8.0.423 Windows x64 SDK按发布元数据SHA-512校验后安装在工作树`.tooling`（不提交、不改系统）；`MagicPointer.WindowsHost`已用隔离NuGet配置实际restore/publish为约99.3MB self-contained输出，EXE可运行且manifest SHA-256一致。当前仅是诚实骨架，`protocolReady:false`，尚不能冒充WGC后端。
 - 尚未完成：WGC/D3D 后端、GPU texture/共享句柄后异步编码、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 只是可替换 fallback，不是最终热路径。
 
 ## 一句话

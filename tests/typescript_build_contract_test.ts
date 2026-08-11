@@ -19,8 +19,8 @@ const testScript = read('scripts/run-node-tests.ts');
 
 assert.strictEqual(packageJson.main, 'build/electron/main.js');
 assert(packageJson.scripts.overlay.startsWith('npm run build:electron &&'));
-assert(packageJson.scripts['pack:win'].startsWith('npm run build:electron &&'));
-assert(packageJson.scripts['dist:win'].startsWith('npm run build:electron &&'));
+assert(packageJson.scripts['pack:win'].startsWith('npm run build:windows-host && npm run build:electron &&'));
+assert(packageJson.scripts['dist:win'].startsWith('npm run build:windows-host && npm run build:electron &&'));
 assert(packageJson.scripts.typecheck.includes('tsconfig.electron.json'));
 assert(packageJson.scripts.typecheck.includes('tsconfig.tools.json'));
 assert(packageJson.scripts.typecheck.includes('tsconfig.tests.json'));

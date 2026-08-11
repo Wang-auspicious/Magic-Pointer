@@ -70,7 +70,7 @@ pointerup cutoff
 Use a .NET 8 Windows worker in `native/windows-host/`:
 
 - C# is the shortest maintainable route to WGC, COM, UIA, named pipes, cancellation and Windows package integration.
-- The machine currently has .NET 8 runtime but no SDK/MSBuild/MSVC. The SDK is a build prerequisite, not a reason to check in uncompiled pretend code.
+- The initial audit found .NET 8 runtime but no SDK/MSBuild/MSVC. A pinned repository-local .NET 8.0.423 SDK was subsequently installed from Microsoft's official release asset after SHA-512 verification; the system-level environment remains untouched.
 - Install or provide a repository-local/pinned .NET SDK before implementation. Do not silently depend on a developer-global SDK.
 - Initial transport stays bounded JSONL over stdio so it can replace the Python worker behind the existing client. Phase C may move the same host to named pipes without changing capture semantics.
 - Package the host as an explicit application resource and verify its hash/version during preflight.
@@ -308,4 +308,3 @@ Update `docs/design/MAGIC_POINTER_HARNESS_20260811.md` and `docs/STATUS.md` afte
 3. WGC benchmark data exists;
 4. real Electron desktop acceptance is performed;
 5. before Phase B begins.
-

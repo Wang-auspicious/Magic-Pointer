@@ -66,6 +66,11 @@ extraResources:
 
 win:
   icon: assets/app/icon.ico
+  extraResources:
+    - from: build/windows-host
+      to: windows-host
+      filter:
+        - '**/*'
   target:
     - target: nsis
       arch:

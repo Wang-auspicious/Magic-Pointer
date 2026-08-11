@@ -34,6 +34,9 @@ npm-debug.log*
 *.tsbuildinfo
 /release/
 /build/
+/.tooling/
+/native/windows-host/bin/
+/native/windows-host/obj/
 
 # External reference repos / downloaded archives
 external/
