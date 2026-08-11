@@ -1,0 +1,120 @@
+"""OCR evidence provider for the perception broker.
+
+Wraps the resident OCR worker client into an `EvidenceProvider` so OCR runs
+concurrently with DOM/COM/UIA instead of only after structured layers fail.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.adapters.base import AdapterReadContext
+from app.grounding.perception_broker import EvidenceProvider
+from scripts.ocr_worker_client import (
+    OCR_RESULT_BUSY,
+    OCR_RESULT_UNAVAILABLE,
+    ocr_blocks_to_text,
+    ocr_worker_request,
+)
+
+JsonDict = dict[str, Any]
+
+
+class _OcrAdapter:
+    """Adapter-shaped wrapper: no match_window (the broker adds it directly)."""
+
+    name = "ocr"
+    perception_layer = "ocr"
+
+    def __init__(self, client: Any, capture_path: str) -> None:
+        self._client = client
+        self._capture_path = capture_path
+
+    def read_context(self, window: JsonDict, **kwargs: Any) -> AdapterReadContext:
+        strokes_local = kwargs.get("strokes_local")
+        selection_local = kwargs.get("selection_local")
+        try:
+            result = self._client(
+                self._capture_path,
+                strokes_local=strokes_local,
+                selection_local=selection_local,
+                timeout=float(kwargs.get("ocr_timeout_s", 2.5)),
+            )
+        except Exception as exc:  # noqa: BLE001 - a broken worker must not kill perception
+            return AdapterReadContext(
+                adapter=self.name,
+                app=str(window.get("title") or ""),
+                window=dict(window),
+                error=f"ocr_client_exception: {type(exc).__name__}: {exc}",
+            )
+        if result == OCR_RESULT_BUSY:
+            return AdapterReadContext(
+                adapter=self.name,
+                app=str(window.get("title") or ""),
+                window=dict(window),
+                error="ocr_worker_busy",
+            )
+        if result == OCR_RESULT_UNAVAILABLE:
+            return AdapterReadContext(
+                adapter=self.name,
+                app=str(window.get("title") or ""),
+                window=dict(window),
+                error="ocr_worker_unavailable",
+            )
+        if not result:
+            return AdapterReadContext(
+                adapter=self.name,
+                app=str(window.get("title") or ""),
+                window=dict(window),
+                content=None,
+                method="ocr:resident-worker",
+            )
+        blocks, engine = result
+        text = ocr_blocks_to_text(blocks)
+        rects = []
+        for block in blocks:
+            rect = block.get("rect")
+            if isinstance(rect, (list, tuple)) and len(rect) == 4:
+                try:
+                    rects.append([int(value) for value in rect])
+                except (TypeError, ValueError):
+                    continue
+        return AdapterReadContext(
+            adapter=self.name,
+            app=str(window.get("title") or ""),
+            window=dict(window),
+            content=text or None,
+            label=f"ocr({engine})",
+            method="ocr:resident-worker",
+            artifacts={
+                "blocks": blocks,
+                "engine": engine,
+                "selection_rectangles": rects,
+            },
+        )
+
+
+class OcrProvider:
+    """Builds one OCR evidence provider per capture path."""
+
+    layer = "ocr"
+    priority = 12
+    max_ms = 2500.0
+
+    def __init__(
+        self,
+        client: Any = ocr_worker_request,
+        layer: str = "ocr",
+        max_ms: float = 2500.0,
+    ) -> None:
+        self._client = client
+        self.layer = layer
+        self.max_ms = float(max_ms)
+
+    def for_capture(self, capture_path: str) -> EvidenceProvider:
+        return EvidenceProvider(
+            adapter=_OcrAdapter(self._client, capture_path),
+            layer=self.layer,
+            priority=self.priority,
+            max_ms=self.max_ms,
+        )

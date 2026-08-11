@@ -72,6 +72,13 @@ from app.fabric.context_packet import build_agent_prompt, write_context_packet_a
 from app.fabric.settings import SettingsStore
 from app.file_context import format_local_file_context, read_local_file_context, wants_file_content
 from app.grounding.ocr_mark_selection import select_open_stroke_rect_indexes
+from scripts.ocr_worker_client import (
+    OCR_RESULT_BUSY,
+    OCR_RESULT_UNAVAILABLE,
+    ocr_blocks_to_text,
+    ocr_worker_request,
+    sort_blocks_reading_order,
+)
 from scripts._bridge_common import (
     PayloadTooLargeError,
     read_bounded_json_payload,
@@ -339,7 +346,7 @@ def _enrich_interaction_episode_ocr(
                 blocks, engine = read
                 clipped, _size = _ocr_capture_edge_state(path, list(blocks))
                 cache[path] = (
-                    _ocr_blocks_to_text(list(blocks)).strip(),
+                    ocr_blocks_to_text(list(blocks)).strip(),
                     str(engine or "local_ocr"),
                     clipped,
                 )
@@ -669,51 +676,6 @@ def _block_overlap_ratio(rect: list[int], region_xywh: list[int]) -> float:
     return (inter_w * inter_h) / (rw * rh)
 
 
-def _sort_blocks_reading_order(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Top-to-bottom, then left-to-right, using a row bucket so lines on the
-    same visual row keep their horizontal order instead of jumping around."""
-    return sorted(
-        blocks,
-        key=lambda block: (
-            round(int(block.get("rect")[1]) / 22.0) if isinstance(block.get("rect"), (list, tuple)) and len(block.get("rect")) == 4 else 0,
-            block.get("rect")[0] if isinstance(block.get("rect"), (list, tuple)) and len(block.get("rect")) == 4 else 0,
-        ),
-    )
-
-
-def _ocr_blocks_to_text(blocks: list[dict[str, Any]]) -> str:
-    """Join horizontally split detection boxes as one visual text row."""
-    rows: list[dict[str, Any]] = []
-    for block in _sort_blocks_reading_order(blocks):
-        text = str(block.get("text") or "").strip()
-        if not text:
-            continue
-        rect = block.get("rect")
-        if not isinstance(rect, (list, tuple)) or len(rect) != 4:
-            rows.append({"center": None, "height": 0.0, "parts": [text]})
-            continue
-        try:
-            center = float(rect[1]) + float(rect[3]) / 2.0
-            height = float(rect[3])
-        except (TypeError, ValueError):
-            rows.append({"center": None, "height": 0.0, "parts": [text]})
-            continue
-        row = next((
-            candidate for candidate in reversed(rows)
-            if candidate["center"] is not None
-            and abs(float(candidate["center"]) - center)
-            <= max(8.0, min(float(candidate["height"]), height) * 0.5)
-        ), None)
-        if row is None:
-            rows.append({"center": center, "height": height, "parts": [text]})
-        else:
-            row["parts"].append(text)
-            count = len(row["parts"])
-            row["center"] = (float(row["center"]) * (count - 1) + center) / count
-            row["height"] = max(float(row["height"]), height)
-    return "\n".join(" ".join(row["parts"]) for row in rows if row["parts"])
-
-
 def _filter_ocr_blocks_by_strokes(
     blocks: list[dict[str, Any]],
     strokes: list[list[tuple[int, int]]],
@@ -767,10 +729,10 @@ def _filter_ocr_blocks_by_strokes(
                 selected.append(block)
             segment_blocks.append(block)
         if segment_blocks:
-            segments.append(_sort_blocks_reading_order(segment_blocks))
+            segments.append(sort_blocks_reading_order(segment_blocks))
     if not selected:
         return [], []
-    return _sort_blocks_reading_order(selected), segments
+    return sort_blocks_reading_order(selected), segments
 
 
 def _read_local_ocr_boxes(
@@ -779,16 +741,16 @@ def _read_local_ocr_boxes(
     strokes_local: list[list[tuple[int, int]]] | None = None,
     selection_local: list[int] | None = None,
 ) -> tuple[list[dict[str, Any]], str] | None:
-    worker_result = _ocr_worker_request(
+    worker_result = ocr_worker_request(
         capture_path,
         strokes_local=strokes_local,
         selection_local=selection_local,
     )
-    if worker_result == _OCR_BUSY:
+    if worker_result == OCR_RESULT_BUSY:
         # 忙 ≠ 没文字，也不该触发第二个冷实例（会双份 CPU/内存）。
         # 返回空 + busy 引擎标记；缓存路径据此不缓存（下次重读）。
         return [], "worker-busy"
-    if worker_result == _OCR_UNAVAILABLE:
+    if worker_result == OCR_RESULT_UNAVAILABLE:
         return None
     if worker_result is not None:
         return worker_result
@@ -897,107 +859,6 @@ def _filter_ocr_blocks_by_bbox(
         if bx < right and bx + bw > left and by < bottom and by + bh > top:
             kept.append(block)
     return kept
-
-
-OCR_WORKER_PORT_FILE = ROOT / "data" / "runtime" / "ocr_worker.port"
-OCR_WORKER_SCRIPT = ROOT / "scripts" / "ocr_resident_worker.py"
-
-# OCR worker 请求的三态哨兵：忙（≠没文字）/ 不可用（连接失败）
-_OCR_BUSY = "__ocr_busy__"
-_OCR_UNAVAILABLE = "__ocr_unavailable__"
-
-
-def _ocr_worker_connect(timeout: float = 3.0) -> Any:
-    import time
-
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if not OCR_WORKER_PORT_FILE.is_file():
-            time.sleep(0.2)
-            continue
-        try:
-            meta = json.loads(OCR_WORKER_PORT_FILE.read_text(encoding="utf-8"))
-            port = int(meta.get("port") or 0)
-            if port > 0:
-                return socket.create_connection(("127.0.0.1", port), timeout=2.0)
-        except Exception:
-            # The worker may still be writing its port file (or just starting
-            # to accept); never delete it here, just retry on the next tick.
-            time.sleep(0.2)
-    return None
-
-
-def _spawn_ocr_worker() -> None:
-    try:
-        subprocess.Popen(
-            [sys.executable, str(OCR_WORKER_SCRIPT)],
-            cwd=str(ROOT),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except Exception:
-        pass
-
-
-def _ocr_worker_request(
-    capture_path: str | Path,
-    *,
-    strokes_local: list[list[tuple[int, int]]] | None = None,
-    selection_local: list[int] | None = None,
-    timeout: float = 10.0,
-) -> tuple[list[dict[str, Any]], str] | None | str:
-    """OCR 常驻 worker 请求。返回三态：
-      (blocks, engine) — 成功
-      _OCR_BUSY        — worker 忙（不等于没文字，不缓存空结果）
-      _OCR_UNAVAILABLE — 连接失败/超时（可触发冷实例兜底）
-      None             — 无可用结果
-    """
-    sock = _ocr_worker_connect(timeout=2.0)
-    if sock is None:
-        _spawn_ocr_worker()
-        sock = _ocr_worker_connect(timeout=15.0)
-    if sock is None:
-        return None
-    try:
-        request = {
-            "id": 1,
-            "path": str(capture_path),
-            "strokes_local": [list(stroke) for stroke in (strokes_local or [])],
-            "selection_bbox_local": selection_local,
-        }
-        sock.sendall((json.dumps(request, ensure_ascii=False) + "\n").encode("utf-8"))
-        sock.settimeout(timeout)
-        buffer = b""
-        while b"\n" not in buffer:
-            chunk = sock.recv(65536)
-            if not chunk:
-                break
-            buffer += chunk
-            if len(buffer) > 4 * 1024 * 1024:
-                # A misbehaving worker must not OOM this bridge; treat the
-                # oversized reply as an unavailable worker.
-                raise RuntimeError("ocr worker response too large")
-        line = buffer.split(b"\n", 1)[0].strip()
-        response = json.loads(line.decode("utf-8"))
-        if response.get("ok") is True and response.get("blocks") is not None:
-            return list(response["blocks"]), str(response.get("engine") or "rapidocr-onnx")
-        if response.get("error") == "worker_busy":
-            # 忙 ≠ 没文字。返回 busy 标记，调用方明确知道是「正在读」，
-            # 绝不把空 blocks 当「屏幕上没有文字」缓存下来。
-            return _OCR_BUSY
-        return None
-    except Exception:
-        # A connected resident that missed its budget must not trigger a second
-        # cold RapidOCR instance in this short-lived bridge process. That doubled
-        # CPU/memory and turned one slow request into a minute-long queue.
-        return _OCR_UNAVAILABLE
-    finally:
-        try:
-            sock.close()
-        except Exception:
-            pass
 
 
 _RAPID_OCR_INSTANCE: Any = None
@@ -1267,7 +1128,7 @@ def _enrich_screen_region_context(
     if strokes:
         selected_blocks, segments = _filter_ocr_blocks_by_strokes(blocks, strokes)
         segment_texts = [
-            _ocr_blocks_to_text(segment)
+            ocr_blocks_to_text(segment)
             for segment in segments
             if segment
         ]
