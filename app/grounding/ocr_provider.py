@@ -120,3 +120,39 @@ class OcrProvider:
             priority=self.priority,
             max_ms=self.max_ms,
         )
+
+
+def memoizing_ocr_client(client: Any = ocr_worker_request, cache_size: int = 4):
+    """Wrap an OCR client so one snapshot never OCRs the same capture twice.
+
+    The gesture path reads the same frozen frame once per region probe and
+    again per sampled point; without this cache that is up to ten identical
+    worker requests. The key includes the focus geometry so different strokes
+    on the same capture still re-run.
+    """
+
+    cache: dict[tuple[str, tuple, tuple], Any] = {}
+    order: list[tuple[str, tuple, tuple]] = []
+
+    def key_for(capture_path: str, strokes_local, selection_local) -> tuple[str, tuple, tuple]:
+        strokes = tuple(
+            tuple(tuple(point) for point in stroke) for stroke in (strokes_local or [])
+        )
+        selection = tuple(selection_local) if selection_local else ()
+        return str(capture_path), strokes, selection
+
+    def memoized(capture_path: str, **kwargs: Any) -> Any:
+        key = key_for(capture_path, kwargs.get("strokes_local"), kwargs.get("selection_local"))
+        if key in cache:
+            order.remove(key)
+            order.append(key)
+            return cache[key]
+        result = client(capture_path, **kwargs)
+        cache[key] = result
+        order.append(key)
+        while len(order) > cache_size:
+            oldest = order.pop(0)
+            cache.pop(oldest, None)
+        return result
+
+    return memoized

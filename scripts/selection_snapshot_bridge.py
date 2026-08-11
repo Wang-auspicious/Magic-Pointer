@@ -27,7 +27,7 @@ from app.grounding.perception_cascade import (
     append_perception_attempt,
 )
 from app.grounding.perception_broker import PerceptionBroker, supplementary_context
-from app.grounding.ocr_provider import OcrProvider
+from app.grounding.ocr_provider import OcrProvider, memoizing_ocr_client
 from app.grounding.explorer_adapter import score_item_against_stroke
 from app.grounding.explorer_context import read_explorer_file_context
 from app.grounding.marked_read import rect_is_container, structured_read_covers_mark
@@ -275,7 +275,7 @@ def _read_target_context(
     active_registry = registry or default_adapter_registry()
     active_broker = broker or PerceptionBroker(
         registry=active_registry,
-        ocr_provider=OcrProvider(),
+        ocr_provider=OcrProvider(client=memoizing_ocr_client()),
     )
     bundle = active_broker.compile(
         target_window,
@@ -1678,6 +1678,14 @@ def capture_snapshot(
     gesture_selection_bbox = None
     bundle = None
     capture_decision = None
+    # One broker (and one memoizing OCR client) per snapshot: the gesture path
+    # probes the same frozen frame once per region read and again per sampled
+    # point, and those are the same pixels with the same strokes.
+    if broker is None:
+        broker = PerceptionBroker(
+            registry=registry or default_adapter_registry(),
+            ocr_provider=OcrProvider(client=memoizing_ocr_client()),
+        )
     if default_capture_mode is not None:
         capture_decision = CapturePolicyEngine(
             upload_screenshots is True,
