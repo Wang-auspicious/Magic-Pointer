@@ -63,9 +63,12 @@ class EvidenceProvider:
     priority: int
     max_ms: float
     enabled: bool = True
+    provider_id: str | None = None
 
     @property
     def id(self) -> str:
+        if self.provider_id:
+            return self.provider_id
         return f"{self.layer}:{str(getattr(self.adapter, 'name', 'unknown'))}"
 
 
@@ -507,7 +510,20 @@ class PerceptionBroker:
         if ocr_capture_path and self.ocr_provider is not None:
             providers.append(self.ocr_provider.for_capture(ocr_capture_path))
         providers.sort(key=lambda provider: (-provider.priority, provider.id))
-        return providers
+        # Two adapters can share layer+name (e.g. future UIA variants). The id
+        # is the selection key and appears in fused-context exclusions, so it
+        # must be unique per compile.
+        seen: dict[str, int] = {}
+        unique: list[EvidenceProvider] = []
+        for provider in providers:
+            base = provider.id
+            count = seen.get(base, 0)
+            seen[base] = count + 1
+            if count:
+                unique.append(replace(provider, provider_id=f"{base}#{count + 1}"))
+            else:
+                unique.append(provider)
+        return unique
 
     def _finish(
         self,

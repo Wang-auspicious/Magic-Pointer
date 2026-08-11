@@ -289,6 +289,23 @@ def test_bundle_serializes_and_fused_context_contains_primary_and_supplement() -
     assert data["compiled_ms"] >= 0
 
 
+def test_duplicate_layer_and_name_providers_get_unique_ids() -> None:
+    broker = PerceptionBroker(registry=_DuplicateNameRegistry(), clock=time.monotonic)
+    bundle = broker.compile({"hwnd": 1}, deadline_ms=1000)
+    ids = [candidate.provider for candidate in bundle.evidence]
+    assert len(ids) == len(set(ids)), f"provider ids collided: {ids}"
+    assert len(bundle.evidence) == 2
+
+
+class _DuplicateNameAdapter(FakeAdapter):
+    pass
+
+
+class _DuplicateNameRegistry:
+    def matching_adapters(self, _window):
+        return [FakeAdapter(name="same", content="one"), FakeAdapter(name="same", content="two")]
+
+
 def test_fused_context_never_duplicates_the_primary_candidate() -> None:
     broker = PerceptionBroker(clock=time.monotonic)
     bundle = broker.compile(
