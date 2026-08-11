@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "frameLeaseId": "frame-2",
+  "frozenArtifactId": "frozen-2",
+  "artifact": {
+    "path": "D:/tmp/frame-leases/frame-2.png",
+    "mimeType": "image/png",
+    "width": 1920,
+    "height": 1080
+  },
+  "contentHash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "materializedAtUtc": "2026-08-11T00:00:00.050Z",
+  "materializationLatencyMs": 46
+}
