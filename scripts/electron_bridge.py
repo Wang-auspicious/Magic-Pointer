@@ -61,11 +61,15 @@ ACTION_PROMPTS = {
 
 
 def _broker_context(windows: list[dict[str, Any]], **kwargs: Any) -> Any:
-    """Concurrent broker read of the first window; returns the winner context."""
-    if not windows:
+    """Concurrent broker read of the first readable window."""
+    target = next(
+        (item for item in windows if str(item.get("title") or "") != "Magic Pointer Overlay"),
+        None,
+    )
+    if target is None:
         return None
     registry = default_adapter_registry()
-    bundle = PerceptionBroker(registry=registry).compile(windows[0], **kwargs)
+    bundle = PerceptionBroker(registry=registry).compile(target, **kwargs)
     winner = next((candidate for candidate in bundle.evidence if candidate.selected), None)
     return winner.context if winner is not None else None
 

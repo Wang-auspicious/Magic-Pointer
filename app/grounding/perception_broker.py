@@ -588,7 +588,7 @@ class PerceptionBroker:
         supplements = [
             candidate
             for candidate in succeeded
-            if candidate is not winner and (candidate.content or "").strip()
+            if candidate.provider != winner.provider and (candidate.content or "").strip()
         ]
         supplements.sort(key=lambda candidate: (-candidate.score, candidate.provider))
         for candidate in supplements:

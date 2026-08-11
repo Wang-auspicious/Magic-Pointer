@@ -289,6 +289,23 @@ def test_bundle_serializes_and_fused_context_contains_primary_and_supplement() -
     assert data["compiled_ms"] >= 0
 
 
+def test_fused_context_never_duplicates_the_primary_candidate() -> None:
+    broker = PerceptionBroker(clock=time.monotonic)
+    bundle = broker.compile(
+        {"hwnd": 1},
+        providers=[
+            _provider(FakeAdapter(name="uia1", content="ONLY-ONCE-MARKER", artifacts=_rects([0, 0, 100, 100])), layer="uia"),
+            _provider(FakeAdapter(name="ocr1", content="supplement text"), layer="ocr", max_ms=1000),
+        ],
+        selection_bbox=[0, 0, 100, 100],
+        deadline_ms=3000,
+    )
+    context = bundle.fused_context or ""
+    # The primary appears exactly once: in the formatted primary section, never
+    # again as a "supplementary evidence" echo.
+    assert context.count("ONLY-ONCE-MARKER") == 1
+
+
 def test_fused_context_excludes_timed_out_and_error_candidates() -> None:
     broker = PerceptionBroker(clock=time.monotonic)
     bundle = broker.compile(

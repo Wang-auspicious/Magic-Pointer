@@ -941,6 +941,10 @@ def _read_gesture_target_context(
         "width": max(0, int(raw_bbox.get("width") or 0)),
         "height": max(0, int(raw_bbox.get("height") or 0)),
     }
+    # The mark bbox is the geometry reference for the broker's fusion scoring;
+    # compute it once so both the region probe and every sampled point use the
+    # same reference instead of drifting across reads.
+    mark_bbox = _gesture_mark_bbox(gesture)
     if target_region["width"] >= 8 and target_region["height"] >= 8:
         semantic = (gesture or {}).get("semanticPoint")
         region_window, region_context, region_trace, region_bundle = _read_target_context(
@@ -950,6 +954,7 @@ def _read_gesture_target_context(
             target_point=semantic if isinstance(semantic, dict) else fallback_point,
             target_region=target_region,
             gesture=gesture,
+            selection_bbox=mark_bbox,
             ocr_capture_path=ocr_capture_path,
             strokes_local=strokes_local,
             selection_local=selection_local,
@@ -1136,6 +1141,7 @@ def _read_gesture_target_context(
             registry=registry,
             broker=broker,
             target_point=sample,
+            selection_bbox=mark_bbox,
             ocr_capture_path=ocr_capture_path,
             strokes_local=strokes_local,
             selection_local=selection_local,
@@ -1591,6 +1597,7 @@ def capture_snapshot(
     target_hwnd: int = 0,
     active_context: dict[str, Any] | None = None,
     active_review: dict[str, Any] | None = None,
+    broker: PerceptionBroker | None = None,
     visual_capture: Any | None = None,
     global_capture_bbox: tuple[int, int, int, int] | None = None,
     capture_dir: Path | str | None = None,
@@ -1721,6 +1728,7 @@ def capture_snapshot(
                 _read_gesture_target_context(
                     available_windows,
                     registry=registry,
+                    broker=broker,
                     gesture=normalized_gesture,
                     fallback_point=normalized_target_point,
                     ocr_capture_path=ocr_capture_path,

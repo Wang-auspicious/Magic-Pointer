@@ -87,8 +87,10 @@ class _OcrAdapter:
             label=f"ocr({engine})",
             method="ocr:resident-worker",
             artifacts={
-                "blocks": blocks,
+                # Deliberately no raw `blocks`: a full-surface OCR can hold
+                # hundreds of boxes that would blow up the model prompt.
                 "engine": engine,
+                "block_count": len(blocks),
                 "selection_rectangles": rects,
             },
         )
