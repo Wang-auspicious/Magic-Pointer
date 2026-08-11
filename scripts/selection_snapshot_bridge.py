@@ -25,8 +25,9 @@ from app.fabric.audit import AuditStore
 from app.fabric.capture_policy import CapturePolicyEngine
 from app.grounding.perception_cascade import (
     append_perception_attempt,
-    resolve_structured_perception,
 )
+from app.grounding.perception_broker import PerceptionBroker, supplementary_context
+from app.grounding.ocr_provider import OcrProvider
 from app.grounding.explorer_adapter import score_item_against_stroke
 from app.grounding.explorer_context import read_explorer_file_context
 from app.grounding.marked_read import rect_is_container, structured_read_covers_mark
@@ -244,9 +245,15 @@ def _read_target_context(
     windows: list[dict[str, Any]],
     *,
     registry: Any | None = None,
+    broker: PerceptionBroker | None = None,
     target_point: dict[str, int] | None = None,
     target_region: dict[str, int] | None = None,
-) -> tuple[dict[str, Any] | None, Any, dict[str, Any]]:
+    gesture: dict[str, Any] | None = None,
+    selection_bbox: list[int] | None = None,
+    ocr_capture_path: str | None = None,
+    strokes_local: list[list[tuple[int, int]]] | None = None,
+    selection_local: list[int] | None = None,
+) -> tuple[dict[str, Any] | None, Any, dict[str, Any], Any]:
     target_window = windows[0] if windows else None
     if target_window is None:
         return None, None, {
@@ -264,16 +271,31 @@ def _read_target_context(
                 "status": "unavailable",
                 "reason": "foreground_window_unavailable",
             }],
-        }
+        }, None
     active_registry = registry or default_adapter_registry()
-    resolution = resolve_structured_perception(
+    active_broker = broker or PerceptionBroker(
+        registry=active_registry,
+        ocr_provider=OcrProvider(),
+    )
+    bundle = active_broker.compile(
         target_window,
-        active_registry,
+        gesture=gesture,
+        selection_bbox=selection_bbox,
+        ocr_capture_path=ocr_capture_path,
         command="",
         target_point=target_point,
         target_region=target_region,
+        strokes_local=strokes_local,
+        selection_local=selection_local,
     )
-    return target_window, resolution.context, resolution.trace
+    winner = next((candidate for candidate in bundle.evidence if candidate.selected), None)
+    if winner is not None:
+        return target_window, winner.context, bundle.trace, bundle
+    # Nothing succeeded: surface the most informative failed read (mirrors the
+    # historical best-empty behaviour) so callers can report the real error
+    # instead of pretending the window was unsupported.
+    fallback = next((candidate for candidate in bundle.evidence if candidate.context is not None), None)
+    return target_window, (fallback.context if fallback is not None else None), bundle.trace, bundle
 
 
 def _has_capability(app_ctx: Any, name: str) -> bool:
@@ -894,11 +916,23 @@ def _read_gesture_target_context(
     registry: Any | None,
     gesture: dict[str, Any] | None,
     fallback_point: dict[str, int] | None,
-) -> tuple[dict[str, Any] | None, Any, dict[str, Any], dict[str, Any] | None, list[int] | None]:
+    broker: PerceptionBroker | None = None,
+    ocr_capture_path: str | None = None,
+    strokes_local: list[list[tuple[int, int]]] | None = None,
+    selection_local: list[int] | None = None,
+) -> tuple[dict[str, Any] | None, Any, dict[str, Any], dict[str, Any] | None, list[int] | None, Any]:
     points = _gesture_points(gesture)
     if not points or str((gesture or {}).get("coordinateSpace") or "") != "physical_screen_pixels":
-        window, context, trace = _read_target_context(windows, registry=registry, target_point=fallback_point)
-        return window, context, trace, None, None
+        window, context, trace, bundle = _read_target_context(
+            windows,
+            registry=registry,
+            broker=broker,
+            target_point=fallback_point,
+            ocr_capture_path=ocr_capture_path,
+            strokes_local=strokes_local,
+            selection_local=selection_local,
+        )
+        return window, context, trace, None, None, bundle
 
     raw_bbox = dict((gesture or {}).get("bbox") or {})
     target_region = {
@@ -909,11 +943,16 @@ def _read_gesture_target_context(
     }
     if target_region["width"] >= 8 and target_region["height"] >= 8:
         semantic = (gesture or {}).get("semanticPoint")
-        region_window, region_context, region_trace = _read_target_context(
+        region_window, region_context, region_trace, region_bundle = _read_target_context(
             windows,
             registry=registry,
+            broker=broker,
             target_point=semantic if isinstance(semantic, dict) else fallback_point,
             target_region=target_region,
+            gesture=gesture,
+            ocr_capture_path=ocr_capture_path,
+            strokes_local=strokes_local,
+            selection_local=selection_local,
         )
         region_artifacts = dict(getattr(region_context, "artifacts", {}) or {})
         region_rectangles = _context_rectangles(region_context) if region_context is not None else []
@@ -926,13 +965,14 @@ def _read_gesture_target_context(
         if (
             not region_trace.get("selectedLayer")
             and region_attempts
-            and all(str(item.get("status") or "") == "error" for item in region_attempts)
+            and all(str(item.get("status") or "") in ("error", "timed_out", "cancelled") for item in region_attempts)
         ):
-            # A bounded read already exercised the complete adapter cascade and
-            # every provider failed. Repeating that same expensive failure at
-            # each point on the stroke cannot reveal a semantic candidate; it
-            # only multiplies a 1-3s provider timeout. Preserve the real error
-            # trace once and hand the literal stroke to the pixel fallback.
+            # A bounded read already exercised the complete provider set and
+            # every provider failed or missed its slice. Repeating that same
+            # expensive failure at each point on the stroke cannot reveal a
+            # semantic candidate; it only multiplies provider timeouts.
+            # Preserve the real error trace once and hand the literal stroke
+            # to the pixel fallback.
             return region_window, region_context, region_trace, {
                 "schemaVersion": 1,
                 "state": "unresolved",
@@ -940,7 +980,7 @@ def _read_gesture_target_context(
                 "candidate_count": 0,
                 "sample_count": 0,
                 "reason": "structured_region_hard_failure",
-            }, mark_bbox
+            }, mark_bbox, region_bundle
         if (
             region_context is not None
             and region_trace.get("selectedLayer")
@@ -969,7 +1009,7 @@ def _read_gesture_target_context(
                     "score": 1.0,
                     "margin": 1.0,
                     "reason": coverage.reason,
-                }, mark_bbox
+                }, mark_bbox, region_bundle
         if (
             region_context is not None
             and region_trace.get("selectedLayer")
@@ -987,7 +1027,7 @@ def _read_gesture_target_context(
                 "candidate_count": 1,
                 "sample_count": 0,
                 "reason": "structured_container_only",
-            }, mark_bbox
+            }, mark_bbox, region_bundle
         if (
             region_context is not None
             and region_trace.get("selectedLayer")
@@ -1036,6 +1076,7 @@ def _read_gesture_target_context(
                         region_trace,
                         grounding,
                         resolved_bbox,
+                        region_bundle,
                     )
                 # The line crossed nothing the structured layer knows about. That
                 # is a real outcome, not a reason to hand back everything in the
@@ -1055,9 +1096,10 @@ def _read_gesture_target_context(
                     region_trace,
                     grounding,
                     _gesture_mark_bbox(gesture),
+                    region_bundle,
                 )
             grounding["candidate_count"] = len(list(region_artifacts.get("region_elements") or []))
-            return region_window, region_context, region_trace, grounding, _union_xywh(region_rectangles)
+            return region_window, region_context, region_trace, grounding, _union_xywh(region_rectangles), region_bundle
 
     sampled = _sample_gesture_points(points)
     candidates: dict[str, dict[str, Any]] = {}
@@ -1083,12 +1125,23 @@ def _read_gesture_target_context(
         "policyMode": None,
         "attempts": [],
     }
+    loop_bundle = None
     for sample in sampled:
         if samples_attempted and time.monotonic() >= deadline:
             unresolved_trace["sampleBudgetExhausted"] = True
             break
         samples_attempted += 1
-        window, context, trace = _read_target_context(windows, registry=registry, target_point=sample)
+        window, context, trace, sample_bundle = _read_target_context(
+            windows,
+            registry=registry,
+            broker=broker,
+            target_point=sample,
+            ocr_capture_path=ocr_capture_path,
+            strokes_local=strokes_local,
+            selection_local=selection_local,
+        )
+        if sample_bundle is not None:
+            loop_bundle = sample_bundle
         if window is not None:
             target_window = window
         unresolved_trace["attempts"].extend(list(trace.get("attempts") or [])[:2])
@@ -1117,7 +1170,7 @@ def _read_gesture_target_context(
             "sample_count_planned": len(sampled),
             "budget_exhausted": bool(unresolved_trace.get("sampleBudgetExhausted")),
             "reason": "gesture_no_bounded_candidate",
-        }, None
+        }, None, loop_bundle
 
     selection_bbox = (
         int(raw_bbox.get("x") or 0),
@@ -1175,7 +1228,7 @@ def _read_gesture_target_context(
         "score": round(best_score, 3),
         "margin": round(best_score - second_score, 3),
     }
-    return target_window, best["context"], best["trace"], grounding, chosen_rect
+    return target_window, best["context"], best["trace"], grounding, chosen_rect, loop_bundle
 
 
 def _pointer_anchor_ltrb(target_point: dict[str, int]) -> list[int]:
@@ -1286,12 +1339,16 @@ def _structured_context_with_visual_evidence(
     app_ctx: Any,
     visual: dict[str, Any] | None,
     structured_succeeded: bool,
+    extra_supplements: str | None = None,
 ) -> dict[str, Any]:
     """Keep the structured read as the authoritative context; attach any
-    full-screen visual record as supporting evidence instead of replacing it."""
+    full-screen visual record and supplementary evidence instead of
+    replacing it."""
     if not structured_succeeded or app_ctx is None:
         return dict(app_ctx.to_dict()) if app_ctx is not None else {}
     structured_dict = dict(app_ctx.to_dict())
+    if extra_supplements:
+        structured_dict["supplementary_evidence"] = extra_supplements
     if visual is not None:
         artifacts = dict(structured_dict.get("artifacts") or {})
         artifacts.update({
@@ -1568,10 +1625,34 @@ def capture_snapshot(
             backend=normalized_frame_lease["source"],
         )
 
+    # OCR reads the frozen full-surface capture, focused on the gesture region
+    # expressed in the capture's local coordinates.
+    ocr_capture_path = None
+    strokes_local = None
+    selection_local = None
+
     captured = datetime.now(timezone.utc)
     live_window_source = windows is None
     normalized_target_point = _normalized_point(target_point)
     normalized_gesture = _normalized_gesture(gesture)
+    if frozen_visual is not None and normalized_frame_lease is not None:
+        ocr_capture_path = frozen_visual["path"]
+        surface = normalized_frame_lease["surfaceBoundsPx"]
+        origin_x, origin_y = int(surface[0]), int(surface[1])
+        gesture_strokes = _gesture_strokes(normalized_gesture)
+        if gesture_strokes:
+            strokes_local = [
+                [(int(x) - origin_x, int(y) - origin_y) for x, y in stroke]
+                for stroke in gesture_strokes
+            ]
+        mark_bbox = _gesture_mark_bbox(normalized_gesture)
+        if mark_bbox:
+            selection_local = [
+                int(mark_bbox[0]) - origin_x,
+                int(mark_bbox[1]) - origin_y,
+                int(mark_bbox[2]),
+                int(mark_bbox[3]),
+            ]
     requested_hwnd = int(target_hwnd or 0)
     available_windows = (
         _window_dicts(requested_hwnd, normalized_target_point)
@@ -1588,6 +1669,7 @@ def capture_snapshot(
     mark("windows_enumerated", n=len(available_windows), live=live_window_source)
     gesture_grounding = None
     gesture_selection_bbox = None
+    bundle = None
     capture_decision = None
     if default_capture_mode is not None:
         capture_decision = CapturePolicyEngine(
@@ -1635,12 +1717,15 @@ def capture_snapshot(
             gesture_grounding = explorer_grounding
             gesture_selection_bbox = _gesture_mark_bbox(normalized_gesture)
         else:
-            target_window, app_ctx, perception_trace, gesture_grounding, gesture_selection_bbox = (
+            target_window, app_ctx, perception_trace, gesture_grounding, gesture_selection_bbox, bundle = (
                 _read_gesture_target_context(
                     available_windows,
                     registry=registry,
                     gesture=normalized_gesture,
                     fallback_point=normalized_target_point,
+                    ocr_capture_path=ocr_capture_path,
+                    strokes_local=strokes_local,
+                    selection_local=selection_local,
                 )
             )
         perception_trace["policyMode"] = (
@@ -2017,7 +2102,10 @@ def capture_snapshot(
         ),
         "source_window": target_window,
         "context": _structured_context_with_visual_evidence(
-            app_ctx, visual, structured_succeeded
+            app_ctx,
+            visual,
+            structured_succeeded,
+            extra_supplements=supplementary_context(bundle) if bundle is not None else None,
         ) if structured_succeeded else (
             visual_context if visual_context is not None else (
                 None if app_ctx is None else app_ctx.to_dict()

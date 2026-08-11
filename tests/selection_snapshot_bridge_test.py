@@ -543,7 +543,7 @@ def test_unsupported_foreground_becomes_local_visual_object_at_pointer(tmp_path)
     trace = snapshot["perception_trace"]
     assert trace["selectedLayer"] == "screen_region"
     assert trace["pixelFallbackUsed"] is True
-    assert trace["fallbackReason"] == "structured_context_unavailable"
+    assert trace["fallbackReason"] == "no_matching_adapter"
     assert trace["attempts"][-1]["status"] == "succeeded"
     assert [item["label"] for item in payload["suggestedCommands"]] == [
         "生成视觉提示",

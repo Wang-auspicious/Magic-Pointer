@@ -215,6 +215,18 @@ def provider_read(
     context = holder["context"]
     method = str(getattr(context, "method", None) or "unknown")
     usable = context_has_usable_structure(context)
+    if getattr(context, "error", None):
+        return EvidenceCandidate(
+            provider=provider.id,
+            layer=perception_layer(provider.adapter, context),
+            method=method,
+            status="error",
+            reason="adapter_error",
+            context=context,
+            started_ms=started * 1000,
+            finished_ms=finished * 1000,
+            latency_ms=latency_ms,
+        )
     if not usable:
         return EvidenceCandidate(
             provider=provider.id,
@@ -481,7 +493,12 @@ class PerceptionBroker:
         providers: list[EvidenceProvider] = []
         if self.registry is not None:
             matching = getattr(self.registry, "matching_adapters", None)
-            adapters = list(matching(window) if callable(matching) else [])
+            if callable(matching):
+                adapters = list(matching(window) or [])
+            else:
+                single = getattr(self.registry, "matching_adapter", None)
+                adapter = single(window) if callable(single) else None
+                adapters = [adapter] if adapter is not None else []
             for adapter in adapters:
                 layer = perception_layer(adapter)
                 priority = int(getattr(adapter, "perception_priority", 0) or self.layer_weights.get(layer, 50))
@@ -588,3 +605,28 @@ class PerceptionBroker:
 
 def _adapter_name(candidate: EvidenceCandidate) -> str:
     return candidate.provider.rsplit(":", 1)[-1] if ":" in candidate.provider else candidate.provider
+
+
+def supplementary_context(bundle: SelectionBundle) -> str:
+    """Only the non-selected succeeded evidence, ordered by score.
+
+    Used by consumers that already format the primary context themselves.
+    """
+    if bundle is None or not bundle.evidence:
+        return ""
+    supplements = [
+        candidate
+        for candidate in bundle.evidence
+        if not candidate.selected and candidate.status == "succeeded" and (candidate.content or "").strip()
+    ]
+    supplements.sort(key=lambda candidate: (-candidate.score, candidate.provider))
+    parts: list[str] = []
+    for candidate in supplements:
+        content = str(candidate.content or "").strip()[:_SUPPLEMENT_SECTION_CAP]
+        label = str(candidate.label or "").strip()
+        header = f"[supplementary evidence: {candidate.layer}/{candidate.provider}"
+        if label:
+            header += f" ({label})"
+        header += "]"
+        parts.append(f"{header}\n{content}")
+    return "\n\n".join(parts)[:_FUSED_CONTEXT_CAP]

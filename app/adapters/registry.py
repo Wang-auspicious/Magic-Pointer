@@ -29,16 +29,6 @@ class AppAdapterRegistry:
         matches = self.matching_adapters(window)
         return matches[0] if matches else None
 
-    def read_first_context(self, windows: list[JsonDict], **kwargs: Any) -> AdapterReadContext | None:
-        for window in windows:
-            title = str(window.get("title") or "")
-            if title == "Magic Pointer Overlay":
-                continue
-            adapter = self.matching_adapter(window)
-            if adapter:
-                return adapter.read_context(window, **kwargs)
-        return None
-
 
 def default_adapter_registry(
     *,

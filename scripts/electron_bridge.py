@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 from PIL import Image, ImageGrab
 
 from app.adapters import default_adapter_registry, format_adapter_context
+from app.grounding.perception_broker import PerceptionBroker
 from app.actions.office import clean_replacement_text, make_word_replace_selection_proposal, wants_word_rewrite
 from app.ai_client import ask_vision_model
 from app.context_pack import (
@@ -59,8 +60,17 @@ ACTION_PROMPTS = {
 }
 
 
-def _runtime_issue_mode(payload: dict[str, Any]) -> bool:
-    return str(payload.get("workflow") or "").strip() == "runtime_issue"
+def _broker_context(windows: list[dict[str, Any]], **kwargs: Any) -> Any:
+    """Concurrent broker read of the first window; returns the winner context."""
+    if not windows:
+        return None
+    registry = default_adapter_registry()
+    bundle = PerceptionBroker(registry=registry).compile(windows[0], **kwargs)
+    winner = next((candidate for candidate in bundle.evidence if candidate.selected), None)
+    return winner.context if winner is not None else None
+
+
+def _runtime_issue_mode(payload: dict[str, Any]) -> bool:    return str(payload.get("workflow") or "").strip() == "runtime_issue"
 
 
 def _capture_settings():
@@ -624,7 +634,7 @@ def main() -> int:
             source="electron_overlay",
             metadata={"capture_bbox": capture_bbox},
         )
-        structured_context = default_adapter_registry().read_first_context(
+        structured_context = _broker_context(
             before_windows,
             selection=structured_selection,
             command=_prompt_for(payload),
@@ -708,7 +718,7 @@ def main() -> int:
     if primary_path and not wants_copy_path(prompt) and (wants_file_content(prompt) or (primary_grounded and primary_grounded.kind in {"file", "folder", "archive"})):
         local_file_context = read_local_file_context(primary_path)
     local_file_text = format_local_file_context(local_file_context)
-    app_adapter_context = default_adapter_registry().read_first_context(window_dicts, selection=pointer_selection, command=prompt)
+    app_adapter_context = _broker_context(window_dicts, selection=pointer_selection, command=prompt)
     app_adapter_text = format_adapter_context(app_adapter_context)
     word_rewrite_mode = bool(
         not runtime_issue_mode

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 from app.adapters.base import AdapterReadContext
@@ -24,13 +23,6 @@ _MEANINGFUL_ARTIFACT_KEYS = frozenset({
     "selection_rectangles",
     "value",
 })
-_DEFAULT_PRIORITIES = {
-    "native_app": 10,
-    "dom": 20,
-    "uia": 30,
-    "ax": 30,
-}
-
 
 def perception_layer(adapter: Any, context: AdapterReadContext | None = None) -> str:
     explicit = str(getattr(adapter, "perception_layer", "") or "").strip().casefold()
@@ -78,101 +70,6 @@ def _attempt(
         "status": str(status or "unknown")[:40],
         "reason": str(reason or "unknown")[:120],
     }
-
-
-@dataclass(frozen=True)
-class StructuredPerceptionResult:
-    context: AdapterReadContext | None
-    trace: dict[str, Any]
-
-
-def _matching_adapters(registry: Any, window: dict[str, Any]) -> list[Any]:
-    matcher = getattr(registry, "matching_adapters", None)
-    if callable(matcher):
-        candidates = list(matcher(window) or [])
-    else:
-        adapter = registry.matching_adapter(window)
-        candidates = [adapter] if adapter is not None else []
-    return sorted(
-        candidates,
-        key=lambda adapter: (
-            int(getattr(adapter, "perception_priority", _DEFAULT_PRIORITIES.get(
-                perception_layer(adapter), 50
-            ))),
-            str(getattr(adapter, "name", "")),
-        ),
-    )
-
-
-def resolve_structured_perception(
-    window: dict[str, Any],
-    registry: Any,
-    **kwargs: Any,
-) -> StructuredPerceptionResult:
-    attempts: list[dict[str, str]] = []
-    best_empty: AdapterReadContext | None = None
-    candidates = _matching_adapters(registry, window)
-    for adapter in candidates:
-        layer = perception_layer(adapter)
-        adapter_name = str(getattr(adapter, "name", "") or "unknown")
-        try:
-            context = adapter.read_context(window, **kwargs)
-        except Exception:
-            attempts.append(_attempt(
-                layer=layer,
-                adapter=adapter_name,
-                method="unknown",
-                status="error",
-                reason="adapter_exception",
-            ))
-            continue
-        method = str(context.method or "unknown")
-        resolved_layer = perception_layer(adapter, context)
-        if context_has_usable_structure(context):
-            attempts.append(_attempt(
-                layer=resolved_layer,
-                adapter=adapter_name,
-                method=method,
-                status="succeeded",
-                reason="structured_context_available",
-            ))
-            return StructuredPerceptionResult(context, {
-                "schemaVersion": 1,
-                "selectedLayer": resolved_layer,
-                "selectedAdapter": adapter_name,
-                "selectedMethod": method,
-                "pixelFallbackUsed": False,
-                "fallbackReason": None,
-                "policyMode": None,
-                "attempts": attempts,
-            })
-        if best_empty is None:
-            best_empty = context
-        attempts.append(_attempt(
-            layer=resolved_layer,
-            adapter=adapter_name,
-            method=method,
-            status="error" if context.error else "empty",
-            reason="adapter_error" if context.error else "no_usable_structure",
-        ))
-    if not candidates:
-        attempts.append(_attempt(
-            layer="structured",
-            adapter="registry",
-            method="none",
-            status="unavailable",
-            reason="no_matching_adapter",
-        ))
-    return StructuredPerceptionResult(best_empty, {
-        "schemaVersion": 1,
-        "selectedLayer": None,
-        "selectedAdapter": None,
-        "selectedMethod": None,
-        "pixelFallbackUsed": False,
-        "fallbackReason": "structured_context_unavailable",
-        "policyMode": None,
-        "attempts": attempts,
-    })
 
 
 def append_perception_attempt(
