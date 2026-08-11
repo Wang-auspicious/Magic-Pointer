@@ -148,11 +148,15 @@ def memoizing_ocr_client(client: Any = ocr_worker_request, cache_size: int = 4):
             order.append(key)
             return cache[key]
         result = client(capture_path, **kwargs)
-        cache[key] = result
-        order.append(key)
-        while len(order) > cache_size:
-            oldest = order.pop(0)
-            cache.pop(oldest, None)
+        if isinstance(result, tuple):
+            # Only successful (blocks, engine) results are stable facts. A
+            # busy/unavailable worker can become healthy within the same
+            # snapshot; caching those sentinels would starve the evidence.
+            cache[key] = result
+            order.append(key)
+            while len(order) > cache_size:
+                oldest = order.pop(0)
+                cache.pop(oldest, None)
         return result
 
     return memoized
