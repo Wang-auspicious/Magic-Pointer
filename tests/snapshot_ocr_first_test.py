@@ -125,6 +125,12 @@ def test_ocr_only_snapshot_selects_ocr_and_marks_pixel_fallback(tmp_path: Path) 
         [120, 300, 520, 340],
         [120, 360, 460, 400],
     ]
+    # The fused context must survive the AdapterReadContext.from_dict round
+    # trip used by the command bridge.
+    from app.adapters.base import AdapterReadContext
+
+    round_tripped = AdapterReadContext.from_dict(context)
+    assert "supplementary_evidence" in (round_tripped.artifacts or {})
     trace = snapshot["perception_trace"]
     assert trace["selectedLayer"] == "ocr"
     assert trace["pixelFallbackUsed"] is True

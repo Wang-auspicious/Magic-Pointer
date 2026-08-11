@@ -1354,7 +1354,11 @@ def _structured_context_with_visual_evidence(
         return dict(app_ctx.to_dict()) if app_ctx is not None else {}
     structured_dict = dict(app_ctx.to_dict())
     if extra_supplements:
-        structured_dict["supplementary_evidence"] = extra_supplements
+        artifacts = dict(structured_dict.get("artifacts") or {})
+        # Kept inside artifacts so AdapterReadContext.from_dict round-trips it
+        # into the command bridge; a top-level key would be dropped.
+        artifacts["supplementary_evidence"] = extra_supplements
+        structured_dict["artifacts"] = artifacts
     if visual is not None:
         artifacts = dict(structured_dict.get("artifacts") or {})
         artifacts.update({
