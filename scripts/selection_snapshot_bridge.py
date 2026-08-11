@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import os
 import sys
@@ -12,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from PIL import ImageGrab
+from PIL import Image, ImageGrab
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -35,6 +36,7 @@ from scripts.bridge_progress import PhaseClock
 from app.system_context import enable_dpi_awareness, get_foreground_window_handle, list_visible_windows
 from app.visual_annotation import make_pointer_annotated_image
 from scripts._bridge_common import PayloadTooLargeError, read_bounded_json_payload
+from scripts.frame_lease import FrameLeaseError, normalize_frame_lease
 
 enable_dpi_awareness()
 
@@ -55,6 +57,42 @@ class TargetMismatchError(RuntimeError):
     def __init__(self, attestation: dict[str, Any]) -> None:
         super().__init__("target_mismatch")
         self.attestation = attestation
+
+
+def _visual_from_frame_lease(
+    value: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    lease = normalize_frame_lease(value)
+    artifact = lease["localArtifact"]
+    artifact_path = Path(artifact["path"]).resolve()
+    if not artifact_path.is_file():
+        raise FrameLeaseError("localArtifact.path does not exist")
+    digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+    if lease["contentHash"] != f"sha256:{digest}":
+        raise FrameLeaseError("contentHash does not match localArtifact")
+    try:
+        with Image.open(artifact_path) as image:
+            width, height = image.size
+    except (OSError, ValueError) as exc:
+        raise FrameLeaseError("localArtifact is not a readable image") from exc
+    if width != artifact["width"] or height != artifact["height"]:
+        raise FrameLeaseError("localArtifact dimensions do not match FrameLease")
+    visual = {
+        "path": str(artifact_path),
+        "annotated_path": None,
+        "bbox": list(lease["surfaceBoundsPx"]),
+        "width": width,
+        "height": height,
+        "capture_attestation": {
+            "status": "verified",
+            "phase": "frame_lease",
+            "usedBackend": lease["source"],
+            "contentHash": lease["contentHash"],
+            "overlayExcluded": lease["overlayExcluded"],
+            "frameLeaseId": lease["frameLeaseId"],
+        },
+    }
+    return lease, visual
 
 
 def _window_identity(window: dict[str, Any] | None) -> dict[str, Any]:
@@ -1444,6 +1482,7 @@ def capture_snapshot(
     target_point: Any | None = None,
     target_point_space: str | None = "physical_screen_pixels",
     gesture: dict[str, Any] | None = None,
+    frame_lease: dict[str, Any] | None = None,
     target_hwnd: int = 0,
     active_context: dict[str, Any] | None = None,
     active_review: dict[str, Any] | None = None,
@@ -1464,6 +1503,20 @@ def capture_snapshot(
     def mark(phase: str, **fields: Any) -> None:
         if clock is not None:
             clock.mark(phase, **fields)
+
+    normalized_frame_lease = None
+    frozen_visual = None
+    if frame_lease is not None:
+        try:
+            normalized_frame_lease, frozen_visual = _visual_from_frame_lease(frame_lease)
+        except (FrameLeaseError, OSError, ValueError) as exc:
+            return {"ok": False, "error": "invalid_frame_lease", "detail": str(exc)}
+        mark(
+            "pixels_frozen",
+            w=frozen_visual["width"],
+            h=frozen_visual["height"],
+            backend=normalized_frame_lease["source"],
+        )
 
     captured = datetime.now(timezone.utc)
     live_window_source = windows is None
@@ -1633,10 +1686,14 @@ def capture_snapshot(
         sensitive_apps=sensitive_apps,
         foreground_app=foreground_app,
     )
-    visual = None
-    capture_attestation = structured_attestation
+    visual = frozen_visual
+    capture_attestation = (
+        frozen_visual.get("capture_attestation")
+        if frozen_visual is not None
+        else structured_attestation
+    )
     target_mismatch = structured_target_mismatch
-    visual_attempt_recorded = False
+    visual_attempt_recorded = frozen_visual is not None
     visual_target_point = normalized_target_point
     gesture_points = _gesture_points(normalized_gesture)
     screen_bbox = global_capture_bbox or _global_screen_bbox() if gesture_points else None
@@ -1652,7 +1709,8 @@ def capture_snapshot(
             "y": int(raw_gesture_bbox.get("y") or 0) + int(raw_gesture_bbox.get("height") or 0) // 2,
         }
     should_capture_visual = bool(
-        allow_visual_fallback
+        frozen_visual is None
+        and allow_visual_fallback
         and not target_mismatch
         and not sensitive_target
         and (capture_decision is None or capture_decision.allow_local_pixels)
@@ -1665,6 +1723,17 @@ def capture_snapshot(
         and not summary["hasActiveContext"]
         and not summary["hasActiveReview"]
     )
+    if frozen_visual is not None:
+        perception_trace = append_perception_attempt(
+            perception_trace,
+            layer="surface_frame",
+            adapter="frame-lease",
+            method="capture:immutable-surface",
+            status="succeeded",
+            reason="pointerup_frame_committed",
+            select=not structured_succeeded,
+            policy_mode=capture_decision.mode if capture_decision is not None else "unconfigured",
+        )
     if should_capture_visual:
         try:
             visual = _capture_visual_region(
@@ -1919,6 +1988,8 @@ def capture_snapshot(
         "pointer_anchor_bbox": pointer_anchor,
         "selection_gesture": normalized_gesture,
         "gesture_grounding": gesture_grounding,
+        "frame_lease": normalized_frame_lease,
+        "model_view_path": None,
     }
     if audit_store is not None:
         try:
@@ -2007,6 +2078,7 @@ def main() -> int:
         target_point=payload.get("cursor"),
         target_point_space=payload.get("cursorSpace"),
         gesture=payload.get("gesture"),
+        frame_lease=payload.get("frameLease"),
         target_hwnd=int(payload.get("foregroundHwnd") or 0),
         active_context=active_context,
         active_review=active_review,
