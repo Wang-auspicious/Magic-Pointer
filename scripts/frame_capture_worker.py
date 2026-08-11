@@ -65,6 +65,7 @@ class TestCaptureBackend:
 @dataclass
 class _BufferedFrame:
     captured_at_monotonic_ms: float
+    captured_at_utc_ms: float
     image: Image.Image
 
 
@@ -87,6 +88,7 @@ class FrameCaptureService:
         backend: CaptureBackend,
         output_root: Path,
         clock: Callable[[], float] | None = None,
+        wall_clock: Callable[[], float] | None = None,
         capture_interval_seconds: float | None = 1 / 60,
         ring_size: int = 4,
     ) -> None:
@@ -97,6 +99,7 @@ class FrameCaptureService:
         self.backend = backend
         self.output_root = Path(output_root).resolve()
         self.clock = clock or (lambda: time.monotonic() * 1000)
+        self.wall_clock = wall_clock or (lambda: time.time() * 1000)
         self.capture_interval_seconds = capture_interval_seconds
         self.ring_size = ring_size
         self._lock = threading.RLock()
@@ -178,6 +181,9 @@ class FrameCaptureService:
         commit_at = _finite_number(
             params.get("committedAtMonotonicMs"), "committedAtMonotonicMs", minimum=0
         )
+        commit_at_utc = params.get("committedAtUtcMs")
+        if commit_at_utc is not None:
+            commit_at_utc = _finite_number(commit_at_utc, "committedAtUtcMs", minimum=0)
         gesture = params.get("gesture")
         selected: _BufferedFrame | None = None
         old_thread: threading.Thread | None
@@ -190,7 +196,15 @@ class FrameCaptureService:
                     "stale_epoch", f"active epoch is {self._active.epoch_id}, not {epoch_id}"
                 )
             epoch = self._active
-            eligible = [frame for frame in self._frames if frame.captured_at_monotonic_ms <= commit_at]
+            eligible = [
+                frame
+                for frame in self._frames
+                if (
+                    frame.captured_at_utc_ms <= commit_at_utc
+                    if commit_at_utc is not None
+                    else frame.captured_at_monotonic_ms <= commit_at
+                )
+            ]
             if not eligible:
                 raise CaptureWorkerError(
                     "frame_unavailable", "no buffered frame exists at or before pointerup"
@@ -201,7 +215,7 @@ class FrameCaptureService:
         self._join_if_needed(old_thread)
 
         try:
-            return self._persist_lease(epoch, selected, gesture, commit_at)
+            return self._persist_lease(epoch, selected, gesture, commit_at, commit_at_utc)
         finally:
             selected.image.close()
 
@@ -228,13 +242,14 @@ class FrameCaptureService:
             return
         image = self.backend.capture(epoch.surface_bounds_px)
         captured_at = float(self.clock())
+        captured_at_utc = float(self.wall_clock())
         with self._lock:
             if self._active is None or self._active.epoch_id != epoch.epoch_id:
                 image.close()
                 return
             while len(self._frames) >= self.ring_size:
                 self._frames.popleft().image.close()
-            self._frames.append(_BufferedFrame(captured_at, image))
+            self._frames.append(_BufferedFrame(captured_at, captured_at_utc, image))
 
     def _capture_loop(self, epoch_id: str, stop: threading.Event) -> None:
         while not stop.is_set():
@@ -255,6 +270,7 @@ class FrameCaptureService:
         frame: _BufferedFrame,
         gesture: Any,
         commit_at: float,
+        commit_at_utc: float | None,
     ) -> dict[str, Any]:
         self.output_root.mkdir(parents=True, exist_ok=True)
         lease_id = f"frame-{uuid4().hex}"
@@ -272,7 +288,9 @@ class FrameCaptureService:
         overlay_excluded = bool(
             epoch.overlay_excluded_requested and os.name == "nt"
         )
-        captured_at_utc = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace(
+        captured_at_utc = datetime.fromtimestamp(
+            frame.captured_at_utc_ms / 1000, timezone.utc
+        ).isoformat(timespec="milliseconds").replace(
             "+00:00", "Z"
         )
         return normalize_frame_lease(
@@ -296,7 +314,12 @@ class FrameCaptureService:
                 },
                 "contentHash": f"sha256:{digest}",
                 "overlayExcluded": overlay_excluded,
-                "captureLatencyMs": max(0, commit_at - frame.captured_at_monotonic_ms),
+                "captureLatencyMs": max(
+                    0,
+                    (commit_at_utc - frame.captured_at_utc_ms)
+                    if commit_at_utc is not None
+                    else (commit_at - frame.captured_at_monotonic_ms),
+                ),
             }
         )
 

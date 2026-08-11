@@ -20,7 +20,10 @@ export interface CaptureArmEnvelope extends CaptureArmRequest {
 export interface GestureCompletion {
   gestureToken: string;
   committedAtMonotonicMs: number;
+  committedAtUtcMs?: number;
   gesture: GestureGeometry;
+  reason?: string;
+  sessionGesture?: unknown;
 }
 
 export interface CaptureProvider {
@@ -120,6 +123,7 @@ export class CaptureCommitCoordinator {
       const rawLease = await this.provider.commit({
         epochId: active.epochId,
         committedAtMonotonicMs: completion.committedAtMonotonicMs,
+        committedAtUtcMs: completion.committedAtUtcMs,
         gesture: completion.gesture,
       });
       if (this.completionWasCancelled(active)) return null;

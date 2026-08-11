@@ -40,6 +40,7 @@ const {
 const { canAutoExecuteInternalProposal } = require('./internal_action_policy');
 const {
   normalizeGroundingGeometry,
+  physicalDisplayBounds,
   physicalGestureBoundingBox,
   physicalGestureTrace,
   physicalRectToDip,
@@ -73,6 +74,8 @@ const { isTransientShell } = require('./stash_store');
 const { evaluateRule } = require('./proactive_rules');
 const { createProactiveOnceStore } = require('./proactive_once_store');
 const { createConversationStore } = require('./conversation_store');
+const { createFrameCaptureWorkerClient } = require('./frame_capture_worker_client');
+const { CaptureCommitCoordinator } = require('./capture_commit_coordinator');
 
 let overlayWindow: InstanceType<typeof BrowserWindow> | null = null;
 let dashboardWindow: InstanceType<typeof BrowserWindow> | null = null;
@@ -93,6 +96,10 @@ let selectionGestureArm: {
   expiresAt: number;
   armDelayMs: number;
   timeoutMs: number;
+  epochId: string;
+  displayId: string;
+  scaleFactor: number;
+  physicalDisplayBounds: [number, number, number, number];
   displayBounds: { x: number; y: number; width: number; height: number };
   source: {
     foregroundApp: string;
@@ -102,10 +109,6 @@ let selectionGestureArm: {
 } | null = null;
 let selectionGestureArmTimer: NodeJS.Timeout | null = null;
 let selectionGestureExpiryTimer: NodeJS.Timeout | null = null;
-// 划线完成 → 会话开始之间隔一帧合成器。这个定时器必须跟着手势取消走，
-// 否则用户在 34ms 内按 Escape/重新划线的操作会被一个迟到的 beginSelectionSession
-// 静默覆盖（又开一个新会话、又 spawn 一个探针）。
-let selectionGestureCommitTimer: NodeJS.Timeout | null = null;
 let passThroughChainTimer: NodeJS.Timeout | null = null;
 let passThroughChainDeadlineAt = 0;
 let passThroughChainLastPoint: { x: number; y: number; t?: number } | null = null;
@@ -185,6 +188,33 @@ if (ELECTRON_USER_DATA_DIR) {
 const DEFAULT_USER_DATA_DIR = app.isPackaged ? app.getPath('userData') : DEVELOPMENT_RUNTIME_DIR;
 const FABRIC_DATA_DIR = path.resolve(EXPLICIT_USER_DATA_DIR || DEFAULT_USER_DATA_DIR);
 const RUNTIME_DIR = FABRIC_DATA_DIR;
+const frameCaptureWorkerClient = createFrameCaptureWorkerClient({
+  root: ROOT,
+  pythonExecutable: PYTHON_EXECUTABLE,
+  pythonIsolated: PYTHON_ISOLATED,
+  outputRoot: path.join(RUNTIME_DIR, 'frame-leases'),
+  requestTimeoutMs: 1200,
+  logger: (event: any) => log(
+    `frame capture rpc direction=${event.direction}`
+    + ` method=${event.method || 'none'} code=${event.code || 'none'}`,
+  ),
+});
+const captureCommitCoordinator = new CaptureCommitCoordinator({
+  provider: frameCaptureWorkerClient,
+  releaseOverlay: () => {
+    cancelSelectionGesture('capture_released', { cancelCapture: false });
+  },
+  beginSession: (completion: any, frameLease: import('./frame_lease').FrameLease) => {
+    beginSelectionSession(
+      String(completion.reason || 'manual'),
+      (completion.sessionGesture || completion.gesture) as SelectionGesture,
+      frameLease,
+    );
+  },
+  reportFailure: (failure: any) => {
+    log(`frame capture failure code=${failure.code} epoch=${failure.epochId} message=${failure.message}`);
+  },
+});
 const LOG_PATH = path.join(RUNTIME_DIR, 'electron.log');
 const PID_PATH = path.join(RUNTIME_DIR, 'electron.pid');
 const ONBOARDING_MARKER_PATH = path.join(FABRIC_DATA_DIR, 'onboarding.json');
@@ -734,6 +764,13 @@ function createOverlayWindow() {
 
   overlayWindow.setAlwaysOnTop(true, 'screen-saver');
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  if (CAPSULE_CONTENT_PROTECTED) {
+    try {
+      overlayWindow.setContentProtection(true);
+    } catch (error) {
+      log(`overlay content protection unavailable: ${(error as { message?: string })?.message || error}`);
+    }
+  }
   overlayWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   overlayWindow.setIgnoreMouseEvents(true, { forward: true });
   overlayOwnsPointerInput = false;
@@ -2206,7 +2243,10 @@ function hideOverlay() {
   log('hideOverlay');
 }
 
-function cancelSelectionGesture(reason = 'cancelled', { hideSurface = true } = {}) {
+function cancelSelectionGesture(
+  reason = 'cancelled',
+  { hideSurface = true, cancelCapture = true }: { hideSurface?: boolean; cancelCapture?: boolean } = {},
+) {
   const active = selectionGestureArm;
   if (passThroughChainTimer) clearTimeout(passThroughChainTimer);
   passThroughChainTimer = null;
@@ -2216,11 +2256,14 @@ function cancelSelectionGesture(reason = 'cancelled', { hideSurface = true } = {
   sendPointerInputCommand('idle');
   if (selectionGestureArmTimer) clearTimeout(selectionGestureArmTimer);
   if (selectionGestureExpiryTimer) clearTimeout(selectionGestureExpiryTimer);
-  if (selectionGestureCommitTimer) clearTimeout(selectionGestureCommitTimer);
   selectionGestureArmTimer = null;
   selectionGestureExpiryTimer = null;
-  selectionGestureCommitTimer = null;
   selectionGestureArm = null;
+  if (active && cancelCapture) {
+    void captureCommitCoordinator.cancel(active.token).catch((error: unknown) => {
+      log(`frame capture cancel failed token=${active.token} error=${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
   disarmTemporaryGestureSubmitShortcut();
   if (hideSurface) hideOverlay();
   if (!stageWindow || stageWindow.isDestroyed() || !stageWindow.isVisible()) {
@@ -2235,8 +2278,14 @@ function armSelectionGesture(reason = 'wiggle') {
   ensureFreshGestureOverlay();
   const cursor = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(cursor);
+  const displayBoundsPx = physicalDisplayBounds(display);
+  if (!displayBoundsPx) {
+    log('selection gesture arm failed: invalid physical display bounds');
+    return false;
+  }
   const now = Date.now();
   const token = crypto.randomUUID();
+  const epochId = `epoch-${token}`;
   const runtime = gestureRuntimeContract(fabricSettings);
   const armDelayMs = runtime.armDelayMs;
   const timeoutMs = runtime.timeoutMs;
@@ -2249,6 +2298,10 @@ function armSelectionGesture(reason = 'wiggle') {
     expiresAt: now + timeoutMs,
     armDelayMs,
     timeoutMs,
+    epochId,
+    displayId: String(display.id),
+    scaleFactor: Number(display.scaleFactor || 1),
+    physicalDisplayBounds: displayBoundsPx,
     displayBounds: { ...display.bounds },
     source: {
       foregroundApp: String(pointerInputState.foregroundApp || ''),
@@ -2256,16 +2309,6 @@ function armSelectionGesture(reason = 'wiggle') {
       foregroundProcessId: Number(pointerInputState.foregroundProcessId || 0),
     },
   };
-  if (runtime.interactionMode === 'pass_through') {
-    passThroughGestureCapture.arm({
-      token,
-      displayBounds: display.bounds,
-      initialButtons: Number(pointerInputState.buttons || 0),
-      source: selectionGestureArm.source,
-      multiStroke: true,
-    });
-    sendPointerInputCommand(`capture-next:${timeoutMs}:${runtime.chainGapMs}`);
-  }
   // Warm the hidden capsule renderer during the arm grace period. By the time
   // the user releases a stroke it can paint immediately without startup jank.
   createStageWindow();
@@ -2316,10 +2359,38 @@ function armSelectionGesture(reason = 'wiggle') {
     stageReadiness.whenReady(() => overlayReadiness.whenReady(show));
   };
 
-  // Capture the next pointerdown immediately. The renderer honors readyAt for
-  // visual grace, but an early press-and-hold is retained instead of lost.
-  log(`selection gesture armed reason=${reason} token=${token}`);
-  reveal();
+  log(`selection gesture capture arming reason=${reason} token=${token} epoch=${epochId}`);
+  void captureCommitCoordinator.arm({
+    gestureToken: token,
+    epochId,
+    targetWindow: {
+      hwnd: selectionGestureArm.source.foregroundHwnd,
+      processId: selectionGestureArm.source.foregroundProcessId,
+      processName: selectionGestureArm.source.foregroundApp,
+      title: '',
+    },
+    surfaceBoundsPx: displayBoundsPx,
+    displayId: String(display.id),
+    scaleFactor: Number(display.scaleFactor || 1),
+    overlayExcluded: CAPSULE_CONTENT_PROTECTED,
+  }).then(() => {
+    const active = selectionGestureArm;
+    if (!active || active.token !== token) return;
+    if (runtime.interactionMode === 'pass_through') {
+      passThroughGestureCapture.arm({
+        token,
+        displayBounds: display.bounds,
+        initialButtons: Number(pointerInputState.buttons || 0),
+        source: active.source,
+        multiStroke: true,
+      });
+      sendPointerInputCommand(`capture-next:${timeoutMs}:${runtime.chainGapMs}`);
+    }
+    log(`selection gesture armed reason=${reason} token=${token} epoch=${epochId}`);
+    reveal();
+  }).catch((error: unknown) => {
+    log(`selection gesture capture arm failed token=${token} error=${error instanceof Error ? error.message : String(error)}`);
+  });
   selectionGestureExpiryTimer = setTimeout(() => {
     if (selectionGestureArm?.token === token) cancelSelectionGesture('expired');
   }, timeoutMs);
@@ -2338,12 +2409,14 @@ function markSelectionGestureDrawing(token: string, { timeoutMs = null, reason =
   return true;
 }
 
-function completeSelectionGesture(payload: any) {
+async function completeSelectionGesture(payload: any) {
   const arm = selectionGestureArm;
   if (!arm || String(payload?.selectionGestureToken || '') !== arm.token) {
     cancelSelectionGesture('stale');
     return false;
   }
+  const pointerUpAtUtcMs = Date.now();
+  const pointerUpAtMonotonicMs = performance.now();
   const summary = summarizeGesture(payload?.points, payload?.strokes);
   if (!summary.valid) {
     cancelSelectionGesture(summary.reason || 'invalid');
@@ -2411,16 +2484,20 @@ function completeSelectionGesture(payload: any) {
     source: { ...arm.source },
   };
   const reason = arm.reason;
-  cancelSelectionGesture('completed');
-  // One compositor frame after hiding the drawing canvas prevents it from
-  // entering pixel fallback captures. Stage remains absent during this gap.
-  // The timer is owned by cancelSelectionGesture: a dismiss/re-arm inside the
-  // gap cancels it instead of opening a stale session.
-  selectionGestureCommitTimer = setTimeout(() => {
-    selectionGestureCommitTimer = null;
-    beginSelectionSession(reason, gesture);
-  }, 34);
-  return true;
+  try {
+    await captureCommitCoordinator.complete({
+      gestureToken: arm.token,
+      committedAtMonotonicMs: pointerUpAtMonotonicMs,
+      committedAtUtcMs: pointerUpAtUtcMs,
+      gesture,
+      reason,
+      sessionGesture: gesture,
+    });
+    return true;
+  } catch (error) {
+    log(`selection gesture frame commit failed token=${arm.token} error=${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
 }
 
 function schedulePassThroughChainFinalize() {
@@ -2826,7 +2903,11 @@ type SelectionGesture = {
   source?: { foregroundApp?: string | null; foregroundHwnd?: string | number | null };
 };
 
-function beginSelectionSession(reason = 'manual', gesture: SelectionGesture | null = null) {
+function beginSelectionSession(
+  reason = 'manual',
+  gesture: SelectionGesture | null = null,
+  frameLease: import('./frame_lease').FrameLease | null = null,
+) {
   if (activeSelectionSessionToken) invalidateSelectionSession(activeSelectionSessionToken);
   lastStageResult = null;
 
@@ -2933,6 +3014,7 @@ function beginSelectionSession(reason = 'manual', gesture: SelectionGesture | nu
       cursor: physicalCursor,
       cursorSpace: physicalCursor ? 'physical_screen_pixels' : null,
       gesture: physicalGesture ? safeClone(physicalGesture) : null,
+      frameLease: safeClone(frameLease),
       screenBounds: display.bounds,
       scaleFactor: display.scaleFactor || 1,
       foregroundApp: gesture?.source?.foregroundApp || pointerInputState.foregroundApp,
@@ -3142,6 +3224,9 @@ app.whenReady().then(() => {
   }
   createOverlayWindow();
   createStageWindow();
+  void frameCaptureWorkerClient.start().catch((error: unknown) => {
+    log(`frame capture worker warmup failed: ${error instanceof Error ? error.message : String(error)}`);
+  });
   createTray();
   registerConfigurableHotkeys();
   const deliveryHotkeyOk = globalShortcut.register('Control+Alt+Enter', () => {
@@ -3302,6 +3387,9 @@ app.on('will-quit', () => {
   stopTitleBarSampling();
   if (wiggleCalibrationTimer) clearTimeout(wiggleCalibrationTimer);
   voiceRuntime?.shutdown();
+  void frameCaptureWorkerClient.shutdown().catch((error: unknown) => {
+    log(`frame capture worker shutdown failed: ${error instanceof Error ? error.message : String(error)}`);
+  });
   try { if (pointerStateChild && !pointerStateChild.killed) pointerStateChild.kill(); } catch (_) {}
   pointerStateChild = null;
   for (const child of dictationChildren.values()) {

@@ -89,6 +89,31 @@ def test_commit_returns_latest_frame_at_or_before_pointerup(tmp_path: Path) -> N
         worker.close()
 
 
+def test_cross_process_utc_deadline_excludes_a_frame_captured_after_pointerup(
+    tmp_path: Path,
+) -> None:
+    worker = FrameCaptureService(
+        backend=FakeCaptureBackend(colors=["red", "blue"]),
+        output_root=tmp_path,
+        clock=SequenceClock([100.0, 200.0]),
+        wall_clock=SequenceClock([1000.0, 3000.0]),
+        capture_interval_seconds=None,
+    )
+    try:
+        worker.handle({"id": "1", "method": "arm", "params": _arm_params()})
+        worker.capture_once_for_test()
+        worker.capture_once_for_test()
+        params = _commit_params(at_ms=99999.0)
+        params["committedAtUtcMs"] = 2000.0
+        response = worker.handle({"id": "2", "method": "commit", "params": params})
+
+        artifact = Path(response["result"]["localArtifact"]["path"])
+        assert Image.open(artifact).getpixel((0, 0)) == (255, 0, 0)
+        assert response["result"]["capturedAtUtc"] == "1970-01-01T00:00:01.000Z"
+    finally:
+        worker.close()
+
+
 def test_commit_before_arm_is_a_structured_error(tmp_path: Path) -> None:
     worker = FrameCaptureService(
         backend=FakeCaptureBackend(), output_root=tmp_path, capture_interval_seconds=None

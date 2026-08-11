@@ -26,6 +26,7 @@ export interface CaptureArmRequest {
 export interface CaptureCommitRequest {
   epochId: string;
   committedAtMonotonicMs: number;
+  committedAtUtcMs?: number;
   gesture: GestureGeometry;
 }
 
