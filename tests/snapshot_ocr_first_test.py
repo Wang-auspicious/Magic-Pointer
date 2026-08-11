@@ -130,7 +130,10 @@ def test_ocr_only_snapshot_selects_ocr_and_marks_pixel_fallback(tmp_path: Path) 
     from app.adapters.base import AdapterReadContext
 
     round_tripped = AdapterReadContext.from_dict(context)
-    assert "supplementary_evidence" in (round_tripped.artifacts or {})
+    assert round_tripped.artifacts["selection_rectangles"] == [
+        [120, 300, 520, 340],
+        [120, 360, 460, 400],
+    ]
     trace = snapshot["perception_trace"]
     assert trace["selectedLayer"] == "ocr"
     assert trace["pixelFallbackUsed"] is True
@@ -160,3 +163,64 @@ def test_ocr_only_snapshot_without_capture_path_skips_ocr(tmp_path: Path) -> Non
     trace = result["selectionSnapshot"]["perception_trace"]
     assert trace["selectedLayer"] is None
     assert ocr.calls == 0
+
+
+class _FakeStructuredAdapter:
+    name = "uia_text_selection"
+    perception_layer = "uia"
+
+    def match_window(self, _window):
+        return True
+
+    def read_context(self, window, **_kwargs):
+        from app.adapters.base import AdapterReadContext
+
+        return AdapterReadContext(
+            adapter=self.name,
+            app="browser",
+            window=dict(window),
+            content="Document title here",
+            method="uia:region-elements",
+            artifacts={"selection_rectangles": [[130, 300, 370, 100]]},
+        )
+
+
+class _StructuredRegistry:
+    def matching_adapters(self, _window):
+        return [_FakeStructuredAdapter()]
+
+
+def test_structured_winner_carries_ocr_supplement_through_round_trip(tmp_path: Path) -> None:
+    """UIA wins; the OCR text rides along as supplementary evidence and must
+    survive the AdapterReadContext.from_dict round trip into the command
+    bridge."""
+    lease = _lease(tmp_path)
+    ocr = _FakeOcrProvider(_BLOCKS)
+    broker = PerceptionBroker(registry=_StructuredRegistry(), ocr_provider=ocr)
+
+    result = capture_snapshot(
+        [_window()],
+        registry=_StructuredRegistry(),
+        broker=broker,
+        frame_lease=lease,
+        gesture=lease["gesture"],
+        capture_dir=tmp_path,
+        allow_visual_fallback=True,
+        default_capture_mode="local_screenshot",
+        upload_screenshots=False,
+        foreground_app="wechat",
+    )
+
+    assert result["ok"] is True
+    snapshot = result["selectionSnapshot"]
+    assert snapshot["perception_trace"]["selectedLayer"] == "uia"
+    context = snapshot["context"]
+    supplements = str((context.get("artifacts") or {}).get("supplementary_evidence") or "")
+    assert "早上好，今天开例会" in supplements
+
+    from app.adapters.base import AdapterReadContext
+
+    round_tripped = AdapterReadContext.from_dict(context)
+    assert "早上好，今天开例会" in str(
+        (round_tripped.artifacts or {}).get("supplementary_evidence") or ""
+    )
