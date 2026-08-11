@@ -13,6 +13,8 @@
 - Python selection bridge 会在结构化读取前验证 FrameLease 路径、尺寸和 SHA-256；无效 lease 明确返回 `invalid_frame_lease`，绝不回退到截取用户切换后的当前屏幕。
 - 完整 `capture_bbox` 是 SurfaceFrame，`selection_bbox` 仍是手势语义范围，二者不再混用；`usedBackend` 保持真实的 `gdi-fallback`。
 - 本机 1560×1040、20 轮 headless GDI 基准：20/20 成功，单 worker 复用；cold 302.047ms，warm p50 239.951ms，整轮 p95 264.832ms，max 302.047ms。此数据包含等待首帧与 PNG 落盘，证明时序链可用，也证明 GDI 不满足最终速度目标。
+- WGC计划已写入 `docs/superpowers/plans/2026-08-11-wgc-freeze-materialization.md`。关键迁移是把“GPU/原始帧已冻结”与“PNG已编码并校验”拆成两个不可变事实，pointerup不再等待PNG。Everywhere源码受BSL 1.1竞品限制，仅用于理解API顺序，禁止复制。
+- 原生工具链现状：本机有.NET 8运行时，但没有.NET SDK、MSBuild或MSVC；WGC原生宿主必须在固定SDK可用并实际编译/测试后才能算实现，不能提交未编译的伪完成代码。
 - 尚未完成：WGC/D3D 后端、GPU texture/共享句柄后异步编码、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 只是可替换 fallback，不是最终热路径。
 
 ## 一句话
