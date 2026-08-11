@@ -100,11 +100,22 @@ Re-read every changed file plus their callers/consumers line by line:
 
 ## Plan self-review checklist
 
-- [ ] Every production behavior has a preceding failing test.
-- [ ] No test launches the Electron UI.
-- [ ] No production path keeps first-nonempty semantics.
-- [ ] Late evidence is never selected.
-- [ ] Fused context order is deterministic.
-- [ ] OCR worker contract unchanged for existing callers.
-- [ ] `perception_trace` schema remains consumable by existing snapshot consumers.
-- [ ] Docs updated; ledger checkboxes honest.
+- [x] Every production behavior has a preceding failing test.
+- [x] No test launches the Electron UI.
+- [x] No production path keeps first-nonempty semantics.
+- [x] Late evidence is never selected.
+- [x] Fused context order is deterministic.
+- [x] OCR worker contract unchanged for existing callers.
+- [x] `perception_trace` schema remains consumable by existing snapshot consumers.
+- [x] Docs updated; ledger checkboxes honest.
+
+## Review-pass findings (Task 7, all fixed + regression-tested)
+
+1. `_compose_fused_context` duplicated the primary candidate as a supplement (identity comparison after `dataclasses.replace`); fixed by provider-id exclusion.
+2. OCR provider dumped raw full-surface `blocks` into artifacts (hundreds of boxes -> prompt blow-up); replaced with engine/block_count/rects.
+3. Same layer+name adapters collided on provider ids; ids now unique per compile.
+4. Memoizing OCR client cached busy/unavailable sentinels, starving evidence for the whole snapshot; now only successful results are cached.
+5. `supplementary_evidence` lived at the context top level where `AdapterReadContext.from_dict` drops it; moved into artifacts so the command bridge round-trips it.
+6. Region/sample broker calls now share one `mark_bbox` for geometry scoring.
+7. `electron_bridge._broker_context` skips the overlay window (parity with the removed `read_first_context`).
+8. Full-suite regressions: 1155 Python / 133 Node / typecheck / lint green; real-window smoke 468ms; frozen-frame+real-OCR E2E 2531ms.
