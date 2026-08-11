@@ -15,13 +15,19 @@ from pathlib import Path
 from app.adapters.base import AdapterReadContext
 from scripts.selection_bridge import _local_image_file_answer
 
-IMAGE = Path("D:/Desktop/参考/1d9473e9adbf41e3bbbf0b59ef4dc480.jpg")
+def _image_fixture(tmp_path: Path) -> Path:
+    from PIL import Image
+
+    image = tmp_path / "local-image-vision.jpg"
+    Image.new("RGB", (32, 24), "navy").save(image)
+    return image
 
 
-def test_full_path_content_resolves_to_image() -> None:
+def test_full_path_content_resolves_to_image(tmp_path: Path) -> None:
+    image = _image_fixture(tmp_path)
     ctx = AdapterReadContext(
         adapter="uia", app="explorer", method="selection",
-        content=str(IMAGE),
+        content=str(image),
     )
     # 不真正调模型：monkeypatch ask_vision_model 收参验证
     calls = {}
@@ -41,7 +47,7 @@ def test_full_path_content_resolves_to_image() -> None:
         bridge.ask_vision_model = original
 
     assert answer == "FAKE-VISION-ANSWER"
-    assert calls["path"] == str(IMAGE)
+    assert calls["path"] == str(image)
     assert "这张图里有什么" in calls["prompt"]
 
 
@@ -89,7 +95,8 @@ def test_missing_file_returns_none() -> None:
     assert _local_image_file_answer("这张图", ctx, None) is None
 
 
-def test_snapshot_context_path_is_used(monkeypatch) -> None:
+def test_snapshot_context_path_is_used(monkeypatch, tmp_path: Path) -> None:
+    image = _image_fixture(tmp_path)
     calls = {}
 
     import scripts.selection_bridge as bridge
@@ -99,7 +106,7 @@ def test_snapshot_context_path_is_used(monkeypatch) -> None:
         return "OK"
 
     monkeypatch.setattr(bridge, "ask_vision_model", fake)
-    snapshot = {"context": {"document_path": str(IMAGE)}}
+    snapshot = {"context": {"document_path": str(image)}}
     answer = _local_image_file_answer("这张图", None, snapshot)
     assert answer == "OK"
-    assert calls["path"] == str(IMAGE)
+    assert calls["path"] == str(image)

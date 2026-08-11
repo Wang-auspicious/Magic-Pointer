@@ -824,7 +824,12 @@ DOM、COM、UIA、Fabric等现有模块也不自动保留，只优先保存经�
 - [x] 核实迟到截图、串行感知、UIA子进程、微信解析未接线、Fabric单工具限制。
 - [x] 核实 Pi稳定 agent-loop与上游实验 AgentHarness边界。
 - [x] 完成 Phase A实施计划：`docs/superpowers/plans/2026-08-11-frame-lease-foundation.md`。
-- [ ] 建立 FrameLease第一条失败测试。
-- [ ] 完成 pointerup先冻结的端到端生产链。
+- [x] 建立 FrameLease跨语言契约、worker、client、协调器和桥接失败测试。
+- [x] 删除 34ms 晚截屏路径，代码链改为 pointerup先提交 FrameLease再开始感知。
+- [x] 用 UTC 截止戳解决 Electron/Python monotonic零点不可比较的问题。
+- [x] 20轮真实 GDI headless基准 20/20；cold 302.047ms、warm p50 239.951ms、p95 264.832ms、max 302.047ms。
+- [x] 全量验证：Python 1099项；Node 89个源文件/131项；TypeScript strict与ESLint全部通过。
+- [ ] 在真实 Electron交互会话验证 overlay排除、立即切屏和多显示器；自动化不能替代这一项。
+- [ ] 用 WGC/D3D + GPU冻结/异步编码替换生产热路径；`gdi-fallback`不满足30ms目标。
 
-下一步唯一主线：执行 `docs/superpowers/plans/2026-08-11-frame-lease-foundation.md`，完成后更新本账本，再编写 Phase B计划。
+下一步唯一主线：先做 Phase A真实桌面验收与 WGC后端计划；通过后进入 Phase B `AccessibilityHost + PerceptionBroker`，不得提前做视觉层。

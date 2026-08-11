@@ -144,11 +144,13 @@ const overlayDone = main.slice(
 assert.match(overlayDone, /selection_gesture[\s\S]*?completeSelectionGesture/,
   'the renderer path must enter the shared completed-gesture gate');
 const completeGesture = main.slice(
-  main.indexOf('function completeSelectionGesture('),
+  main.indexOf('async function completeSelectionGesture('),
   main.indexOf('function processPassThroughGestureSample('),
 );
-assert.match(completeGesture, /summarizeGesture[\s\S]*?beginSelectionSession/,
-  'only a validated completed gesture may start grounding');
+assert.match(completeGesture, /summarizeGesture[\s\S]*?await captureCommitCoordinator\.complete/,
+  'only a validated completed gesture may commit its historical frame');
+assert.doesNotMatch(completeGesture, /beginSelectionSession/,
+  'gesture completion must enter grounding only through the commit coordinator');
 
 assert.match(overlay, /gestureMode\s*=\s*payload\?\.gestureMode\s*===\s*true/);
 assert.match(overlay, /if\s*\(gestureMode\)[\s\S]*?drawSmoothPath/,

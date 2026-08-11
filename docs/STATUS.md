@@ -1,8 +1,19 @@
 # 当前状态
 
-> 最后核实：2026-08-09。改了行为就回来改这里，别新建一份日期文件。
+> 最后核实：2026-08-11。改了行为就回来改这里，别新建一份日期文件。
 
-分支 `codex/multi-stroke-and-voice-fix`，未推送。当前全量测试：**Python 1073 项、Node 127 项（86 个 JS/TS 源文件）**，ESLint 与 TypeScript strict typecheck 通过；Electron/Node 非测试源码已全部迁移为 TypeScript（**87 个非测试 `.ts`，非测试 `.js` 为 0**），重构前 Node 基线为 145 项。
+当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-11 全量验证：**Python 1099 项全绿；Node 89 个源文件、131 项测试全绿；TypeScript strict 与 ESLint 全绿**。原来依赖 `D:/Desktop/参考/1d9473e9adbf41e3bbbf0b59ef4dc480.jpg` 的两个图片测试已改成自建临时夹具，不再把某台机器上的桌面文件冒充单元测试前置条件。
+
+## 2026-08-11 FrameLease Phase A
+
+- 已建立 TypeScript/Python 共用的 FrameLease v1 契约、深冻结与输入副本隔离。
+- 已建立一个进程复用的常驻捕获 worker；空闲不抓屏，arm 后只保留有界内存环，commit 只落盘一张不可变 PNG。
+- pointerup 先记录跨进程可比较的 UTC 截止戳，再提交历史帧；Electron/Python 各自 monotonic 仍用于本进程耗时，避免错误比较不同进程的 `performance.now()` 与 `time.monotonic()`。
+- Electron 已删除旧 34ms 晚截屏定时器；overlay 与 stage 使用同一捕获保护策略；只有 FrameLease commit 成功后才释放 overlay 并开始 selection session。
+- Python selection bridge 会在结构化读取前验证 FrameLease 路径、尺寸和 SHA-256；无效 lease 明确返回 `invalid_frame_lease`，绝不回退到截取用户切换后的当前屏幕。
+- 完整 `capture_bbox` 是 SurfaceFrame，`selection_bbox` 仍是手势语义范围，二者不再混用；`usedBackend` 保持真实的 `gdi-fallback`。
+- 本机 1560×1040、20 轮 headless GDI 基准：20/20 成功，单 worker 复用；cold 302.047ms，warm p50 239.951ms，整轮 p95 264.832ms，max 302.047ms。此数据包含等待首帧与 PNG 落盘，证明时序链可用，也证明 GDI 不满足最终速度目标。
+- 尚未完成：WGC/D3D 后端、GPU texture/共享句柄后异步编码、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 只是可替换 fallback，不是最终热路径。
 
 ## 一句话
 
