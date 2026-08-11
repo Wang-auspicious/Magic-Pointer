@@ -839,7 +839,8 @@ DOM、COM、UIA、Fabric等现有模块也不自动保留，只优先保存经�
 - [x] Electron 捕获提供者选择器（Task 6）：`capture_provider.ts` 纯决策（已验证宿主+WGC 可用→native-wgc，否则 python-gdi+结构化原因）、宿主 manifest SHA-256 校验、ping 探针；main.ts 启动时异步探测并记日志；client 按决策选择原生宿主或 Python worker。当前机器 WGC 不可用→自动走 python-gdi，路由安全。
 - [x] bridge v2 迁移（Task 7）：`selection_snapshot_bridge` 接受 v2 FrameLease + `FrameArtifactReady`，校验身份/尺寸/SHA-256 后读取像素，缺记录或哈希不符失败关闭，绝不晚截屏；v1 迁移期继续可用。
 - [x] 冻结延迟门禁（Task 8 无桌面部分）：宿主 `--freeze-bench N` 进程内 200 轮实测 p50=0ms/p95=1ms/max=3ms（目标 p95≤5ms），Python 门禁测试固化。
+- [x] Phase B 并发 PerceptionBroker（2026-08-11）：统一 Provider 契约（`EvidenceProvider`+deadline+取消 event+trace）、证据候选（`EvidenceCandidate`：layer/status/reason/geometry/latency/late）、确定性融合评分（层权重+内容+几何覆盖 vs 选区，late/error 永不入选）、`SelectionBundle` 编译（全部候选+选中项+融合上下文+trace）。DOM/CDP、Office COM、UIA 子进程探针、OCR 常驻 worker 并发竞速，单次 compile 墙钟 = 最慢提供者而非总和（冒烟 p50=110ms/p95=125ms）。共享 `scripts/ocr_worker_client.py` 从 selection_bridge 提取，wire 语义不变。生产 first-nonempty 路径全部删除：`resolve_structured_perception`、`read_first_context` 移除；snapshot/electron 桥均走 broker，快照 context 携带 `supplementary_evidence`（未选中但成功的候选，如 OCR 佐证结构化读取）。全量 Python 1149、Node 133、typecheck/lint 绿。真实桌面端到端（真实窗口+真实 OCR worker）待用户允许后冒烟。
 - [ ] 在真实 Electron交互会话验证 overlay排除、立即切屏和多显示器；自动化不能替代这一项。
 - [ ] WGC 像素回读需在 D3D11 互操作正常的标准机器上复验（本机 26100 版 OS 行为异常）；完成后 Electron 选择器自动启用 native-wgc。
 
-下一步主线：先在某台标准 Windows 机器复验 WGC 像素回读，或进入 Phase B `AccessibilityHost + PerceptionBroker`；真实桌面验收等待用户允许启动 UI。
+下一步主线：Phase C 常驻 AccessibilityHost（named-pipe 协议、常驻 COM/UIA、CacheRequest/失效/熔断），或先做真实桌面端到端冒烟；真实桌面验收等待用户允许启动 UI。

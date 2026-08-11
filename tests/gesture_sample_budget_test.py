@@ -85,7 +85,7 @@ def _window() -> dict:
 def test_the_sample_fallback_stops_at_the_budget_instead_of_running_all_nine() -> None:
     adapter = _SlowAdapter(delay_s=2.1)
     started = time.monotonic()
-    window, context, trace, grounding, bbox = bridge._read_gesture_target_context(
+    window, context, trace, grounding, bbox, _bundle = bridge._read_gesture_target_context(
         [_window()],
         registry=_Registry([adapter]),
         gesture=_gesture(),
@@ -103,7 +103,7 @@ def test_the_sample_fallback_stops_at_the_budget_instead_of_running_all_nine() -
 
 def test_the_unresolved_report_says_how_many_samples_actually_ran() -> None:
     adapter = _SlowAdapter(delay_s=2.1)
-    _, _, _, grounding, _ = bridge._read_gesture_target_context(
+    _, _, _, grounding, _, _bundle = bridge._read_gesture_target_context(
         [_window()],
         registry=_Registry([adapter]),
         gesture=_gesture(),
@@ -117,22 +117,25 @@ def test_the_unresolved_report_says_how_many_samples_actually_ran() -> None:
 
 
 def test_at_least_one_sample_always_runs_even_on_a_pathological_window() -> None:
-    # A single adapter slower than the whole budget must still be tried once:
-    # giving up without reading anything would be worse than being slow.
+    # A single adapter slower than the whole budget must still be tried at
+    # least once: giving up without reading anything would be worse than being
+    # slow. The broker caps each sample at its provider slice, so a budget of
+    # 3.5s may fit two slice-capped attempts of a 3.9s adapter.
     adapter = _SlowAdapter(delay_s=bridge.GESTURE_SAMPLE_BUDGET_S + 0.4)
-    _, _, _, grounding, _ = bridge._read_gesture_target_context(
+    _, _, _, grounding, _, _bundle = bridge._read_gesture_target_context(
         [_window()],
         registry=_Registry([adapter]),
         gesture=_gesture(),
         fallback_point={"x": 100, "y": 100},
     )
-    assert adapter.calls == 1
-    assert grounding["sample_count"] == 1
+    assert adapter.calls >= 1
+    assert grounding["sample_count"] >= 1
+    assert grounding["sample_count"] == adapter.calls
 
 
 def test_a_fast_window_still_gets_every_sample() -> None:
     adapter = _SlowAdapter(delay_s=0.0)
-    _, _, _, grounding, _ = bridge._read_gesture_target_context(
+    _, _, _, grounding, _, _bundle = bridge._read_gesture_target_context(
         [_window()],
         registry=_Registry([adapter]),
         gesture=_gesture(),

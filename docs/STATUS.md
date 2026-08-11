@@ -24,6 +24,7 @@
 - Electron 捕获提供者选择器（Task 6）已接入：`electron/capture_provider.ts` 纯决策 + manifest SHA-256 校验 + ping 探针；main.ts 启动异步探测并记日志；client 按决策选择原生宿主或 Python worker。本机自动 python-gdi。
 - bridge v2 迁移（Task 7）已完成：`selection_snapshot_bridge` 接受 v2 FrameLease + `FrameArtifactReady`（校验身份/尺寸/SHA-256 后读像素，缺记录/哈希不符失败关闭，绝不晚截屏）；v1 继续可用。
 - 冻结延迟门禁（Task 8 无桌面部分）：`--freeze-bench 200` 进程内实测 p50=0ms / p95=1ms / max=3ms，`native_host_freeze_gate_test.py` 固化 p95≤5ms 门禁。
+- **Phase B 并发 PerceptionBroker 已完成**（2026-08-11）：统一 Provider 契约（deadline/取消/trace）、EvidenceCandidate、确定性融合评分（层权重+内容+几何覆盖，late/error 永不入选）、SelectionBundle/ObjectGraph（全部候选+融合上下文）；DOM/COM/UIA/OCR 并发竞速，墙钟=最慢提供者（冒烟 p50=110ms/p95=125ms）。OCR 走共享 `scripts/ocr_worker_client.py`（从 selection_bridge 提取，wire 语义不变）。生产 first-nonempty 全部删除（resolve_structured_perception/read_first_context 移除），snapshot/electron 桥接 broker，快照 context 带 `supplementary_evidence`。全量 Python 1149 / Node 133 / typecheck / lint 全绿。真实桌面端到端（真实窗口+真实 OCR worker）待用户允许后冒烟。
 - 尚未完成：WGC 像素回读在标准机器的复验（本机 26100 OS 行为异常）、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 是可替换 fallback，不是最终热路径。
 
 ## 一句话
