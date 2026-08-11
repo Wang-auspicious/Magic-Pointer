@@ -14,6 +14,11 @@ interface Rect extends Point {
   width: number;
 }
 
+interface DisplayLike {
+  bounds?: unknown;
+  scaleFactor?: unknown;
+}
+
 interface ScreenApi {
   dipToScreenPoint?(point: Point): unknown;
   screenToDipPoint?(point: Point): unknown;
@@ -44,6 +49,27 @@ interface GeometryInput {
 
 function recordOf(value: unknown): UnknownRecord | null {
   return value !== null && typeof value === 'object' ? (value as UnknownRecord) : null;
+}
+
+function physicalDisplayBounds(display: DisplayLike | null | undefined): [number, number, number, number] | null {
+  const bounds = recordOf(display?.bounds);
+  const x = Number(bounds?.x);
+  const y = Number(bounds?.y);
+  const width = Number(bounds?.width);
+  const height = Number(bounds?.height);
+  const scaleFactor = Number(display?.scaleFactor);
+  if (![x, y, width, height, scaleFactor].every(Number.isFinite)
+    || width <= 0
+    || height <= 0
+    || scaleFactor <= 0) {
+    return null;
+  }
+  const left = Math.round(x * scaleFactor);
+  const top = Math.round(y * scaleFactor);
+  const widthPx = Math.round(width * scaleFactor);
+  const heightPx = Math.round(height * scaleFactor);
+  if (widthPx <= 0 || heightPx <= 0) return null;
+  return [left, top, left + widthPx, top + heightPx];
 }
 
 function physicalScreenPoint(screenApi: ScreenApi | null | undefined, dipPoint: unknown): Point | null {
@@ -328,6 +354,7 @@ function normalizeGroundingGeometry({
 module.exports = {
   finiteRect,
   normalizeGroundingGeometry,
+  physicalDisplayBounds,
   physicalGestureBoundingBox,
   physicalGestureTrace,
   physicalRectToDip,

@@ -1,10 +1,27 @@
 const assert = require('assert');
 const fs = require('fs');
 const {
+  physicalDisplayBounds,
   physicalGestureBoundingBox,
   physicalScreenPoint,
   normalizeGroundingGeometry,
 } = require('../electron/coordinate_space');
+
+assert.deepStrictEqual(
+  physicalDisplayBounds({ bounds: { x: 1920, y: 0, width: 1707, height: 960 }, scaleFactor: 1.5 }),
+  [2880, 0, 5441, 1440],
+  'secondary display DIP bounds are scaled into physical LTRB coordinates',
+);
+assert.deepStrictEqual(
+  physicalDisplayBounds({ bounds: { x: -1280, y: -200, width: 1280, height: 1024 }, scaleFactor: 1.25 }),
+  [-1600, -250, 0, 1030],
+  'negative origins are scaled independently from display size',
+);
+assert.strictEqual(physicalDisplayBounds({ bounds: {}, scaleFactor: 1 }), null);
+assert.strictEqual(
+  physicalDisplayBounds({ bounds: { x: 0, y: 0, width: 100, height: 100 }, scaleFactor: 0 }),
+  null,
+);
 
 assert.deepStrictEqual(
   physicalGestureBoundingBox([
