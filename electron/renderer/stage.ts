@@ -147,9 +147,6 @@
   // never rebuilt (see renderThread).
   let renderedTurnSignature = '';
   let renderedReceiptSignature = '';
-  // Wall clock for the pending turn's elapsed label.
-  let waitTimer: ReturnType<typeof setTimeout> | null = null;
-  let waitStartedAt = 0;
   // Live wiring context from main (stage:show / stage:update payloads).
   const session: {
     token: string | null;
@@ -1703,18 +1700,59 @@
     return runningCards.get(id)!;
   }
 
+  function renderStreamPage(card: any, pageName: string) {
+    const page = document.createElement('section');
+    page.className = 'stream-page';
+    page.dataset.page = pageName;
+
+    const heading = document.createElement('p');
+    heading.className = 'stream-page-title';
+    heading.textContent = pageName === 'project-memory' ? 'PROJECT MEMORY' : 'FRESH VERIFICATION';
+    page.appendChild(heading);
+
+    const rows = streamModel.rowsForPage(card.steps || []);
+    if (!rows.length) {
+      const waiting = document.createElement('p');
+      waiting.className = 'stream-waiting';
+      waiting.textContent = pageName === 'project-memory'
+        ? '正在整理与这次任务有关的上下文'
+        : '正在读取当前画面并核对变化';
+      page.appendChild(waiting);
+    }
+    for (const step of rows) {
+      const row = document.createElement('div');
+      row.className = 'stream-action-row';
+      const mark = document.createElement('span');
+      mark.className = 'stream-action-mark';
+      mark.textContent = '✓';
+      const label = document.createElement('span');
+      label.className = 'stream-action-label';
+      label.textContent = String(step.label || step.phase || '完成一步');
+      row.append(mark, label);
+      page.appendChild(row);
+      const note = String(step.note || '').trim();
+      if (note) {
+        const fact = document.createElement('p');
+        fact.className = 'stream-fact-row';
+        fact.textContent = `↳ ${note}`;
+        page.appendChild(fact);
+      }
+    }
+    if (pageName === 'verified') {
+      const verified = document.createElement('p');
+      verified.className = 'stream-verified';
+      verified.textContent = '✓ VERIFIED';
+      page.appendChild(verified);
+    }
+    return page;
+  }
+
   function paintRunningCard(container: HTMLElement, turn: any) {
     const card = runningCardFor(turn);
-    card.runningLabel = CardModel.runningLabel(card);
     const nextPage = streamModel.pageForSteps(card.steps || []);
     const paintPage = () => {
-      const pageCard = {
-        ...card,
-        steps: streamModel.rowsForPage(card.steps || []),
-      };
-      pageCard.runningLabel = CardModel.runningLabel(pageCard);
       streamViewport.dataset.page = nextPage;
-      container.replaceChildren(renderCard(pageCard, { density: 'capsule' }));
+      container.replaceChildren(renderStreamPage(card, nextPage));
       streamScroller.scrollTo({
         top: streamScroller.scrollHeight,
         behavior: state.config.reducedMotion ? 'auto' : 'smooth',
@@ -1765,28 +1803,6 @@
     return node;
   }
 
-  // 秒数仍然要走——一个两分钟的卡死和一个两秒的等待，只靠步骤行是分不出来的。
-  // 但它现在只是卡上的一个附注，不再是唯一的信息。
-  function syncWaitClock(hasPending: boolean) {
-    if (!hasPending) {
-      if (waitTimer) clearInterval(waitTimer);
-      waitTimer = null;
-      waitStartedAt = 0;
-      return;
-    }
-    if (!waitStartedAt) waitStartedAt = Date.now();
-    const paint = () => {
-      const label = resultCard.querySelector<HTMLElement>('.thread-turn[data-status="pending"] [data-elapsed]');
-      if (!label) return;
-      const seconds = Math.max(0, Math.round((Date.now() - waitStartedAt) / 1000));
-      label.textContent = seconds >= 1 ? `${seconds}s` : '';
-      label.dataset.slow = seconds >= 8 ? 'true' : 'false';
-    };
-    paint();
-    if (waitTimer) return;
-    waitTimer = setInterval(paint, 500);
-  }
-
   function renderStreamShell(liveTurn: any) {
     const turns = [liveTurn];
     const signature = `${liveTurn.id}:${liveTurn.status}`;
@@ -1809,7 +1825,6 @@
     threadCount.textContent = turns.length > 1 ? `${turns.length} 轮` : '';
     threadCount.hidden = turns.length <= 1;
     threadPanel.dataset.turnCount = String(turns.length);
-    syncWaitClock(true);
     const firstAsk = String(turns[0]?.ask || '').trim();
     threadTitle.textContent = firstAsk || '选中的内容';
     threadTitle.title = firstAsk;
@@ -1833,7 +1848,6 @@
       renderedReceiptSignature = signature;
       receiptResult.replaceChildren(...settledTurns.map((turn) => buildTurn(turn)));
     }
-    syncWaitClock(false);
     const firstAsk = String(settledTurns[0]?.ask || '').trim();
     const newest = settledTurns.at(-1);
     const failed = newest?.status === 'failed';
@@ -1988,7 +2002,6 @@
     resultCard.replaceChildren();
     renderedTurnSignature = '';
     renderedReceiptSignature = '';
-    syncWaitClock(false);
   }
 
   function render() {
@@ -2118,7 +2131,6 @@
       renderedReceiptSignature = '';
       resultCard.replaceChildren();
       receiptResult.replaceChildren();
-      syncWaitClock(false);
     }
 
     // Errors that belong to a turn already render inside the thread. The

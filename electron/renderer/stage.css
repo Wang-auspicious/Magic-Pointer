@@ -782,43 +782,74 @@ body {
 .stage-result .mcard[data-density='capsule'] > .mcard-top:only-child { display: none; }
 .stage-result .mcard[data-density='capsule'] .mcard-eyebrow { display: none; }
 
-/* 未知进度不是一条“走到哪”的轨道。胶囊密度里把 indeterminate rail 收成
- * 一枚石墨单点沿细圆运行；真实百分比仍走 cards.css 的 determinate 实条。 */
-.stage-result .mcard[data-density='capsule'][data-state='running'] .mcard-rail {
-  position: relative;
-  min-height: 20px;
+.stream-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
 
-.stage-result .mcard[data-density='capsule'][data-state='running'] .mbar[data-mode='indeterminate'] {
-  position: absolute;
-  top: 2px;
-  left: 0;
-  width: 15px;
-  height: 15px;
-  overflow: visible;
-  border: 1px solid rgba(22, 24, 29, .2);
-  border-radius: 50%;
-  background: transparent;
+.stream-page-title {
+  margin: 0 0 18px;
+  color: rgba(19, 22, 27, .48);
+  font-family: var(--mp-font-mono, ui-monospace, Consolas, monospace);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: .2em;
 }
 
-.stage-result .mcard[data-density='capsule'][data-state='running'] .mbar[data-mode='indeterminate'] > i {
-  inset: 1px auto auto 5px;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--stage-process-ink);
-  box-shadow: none;
-  transform-origin: 1.5px 5.5px;
-  animation: stage-orbit-dot 1.25s linear infinite;
+.stream-waiting {
+  margin: 0;
+  color: rgba(19, 22, 27, .52);
+  font-size: 13px;
+  line-height: 1.65;
 }
 
-.stage-result .mcard[data-density='capsule'][data-state='running'] .mcard-stage {
-  min-height: 19px;
-  padding-left: 24px;
+.stream-action-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
+  padding: 8px 0 4px;
+  border-top: 1px solid rgba(19, 22, 27, .065);
+  color: #17191d;
+  font-size: 13.5px;
+  font-weight: 570;
+  line-height: 1.5;
+  animation: stream-row-in 190ms cubic-bezier(.22, 1, .36, 1) both;
 }
 
-@keyframes stage-orbit-dot {
-  to { transform: rotate(1turn); }
+.stream-action-mark {
+  color: rgba(19, 22, 27, .72);
+  font-family: var(--mp-font-mono, ui-monospace, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.stream-fact-row {
+  margin: 0 0 7px 25px;
+  color: rgba(19, 22, 27, .5);
+  font-family: var(--mp-font-mono, ui-monospace, Consolas, monospace);
+  font-size: 10.75px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  animation: stream-row-in 190ms cubic-bezier(.22, 1, .36, 1) 24ms both;
+}
+
+.stream-verified {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid rgba(19, 22, 27, .07);
+  color: #18864b;
+  font-family: var(--mp-font-mono, ui-monospace, Consolas, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .15em;
+  animation: stream-row-in 190ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+@keyframes stream-row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .turn-answer[data-kind='error'] {
@@ -2269,7 +2300,7 @@ body {
     filter: none;
   }
 
-  .stage-result .mcard[data-density='capsule'][data-state='running'] .mbar[data-mode='indeterminate'] > i {
-    animation: none;
-  }
+  .stream-action-row,
+  .stream-fact-row,
+  .stream-verified { animation: none; }
 }

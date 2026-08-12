@@ -96,9 +96,8 @@ assert(!processCss.includes('rgba(134, 239, 172'),
   'the disliked green/orange/pink/blue sweep must not return');
 assert(!processCss.includes('filter: blur'),
   'transparent stage processing must not depend on a blurred rainbow layer');
-assert(css.includes(".stage-result .mcard[data-density='capsule'][data-state='running'] .mbar[data-mode='indeterminate']"));
-assert(css.includes('animation: stage-orbit-dot'),
-  'unknown progress inside the panel must use one neutral orbit dot, not a fake progress strip');
+assert(!css.includes('animation: stage-orbit-dot'),
+  'the main process flow must use document rows, not an AI-style orbit indicator');
 assert(css.includes(".stage-thread[data-side='left']"));
 assert(css.includes(".stage-thread[data-side='right']"));
 assert(css.includes('--stage-panel-reveal-ms: 360ms'));
@@ -121,12 +120,22 @@ assert(source.includes("element.style.setProperty('--stage-thread-width'"));
 assert(source.includes("element.style.setProperty('--stage-thread-height'"));
 assert(source.includes('streamModel.pageForSteps('));
 assert(source.includes('streamModel.rowsForPage('));
+assert(source.includes("page.className = 'stream-page'"));
+assert(source.includes("row.className = 'stream-action-row'"));
+assert(source.includes("fact.className = 'stream-fact-row'"));
+assert(source.includes("verified.className = 'stream-verified'"));
+assert(!source.includes('syncWaitClock('),
+  'the main process flow must not grow around a running seconds chip');
 assert(source.includes("streamViewport.dataset.page = 'refreshing'"));
 assert(source.includes('container.replaceChildren();'));
 assert(source.includes('requestAnimationFrame(paintPage)'));
 assert.match(css, /\.stream-viewport\s*\{[^}]*min-height:\s*0[^}]*overflow:\s*hidden/s);
 assert.match(css, /\.stream-scroller\s*\{[^}]*height:\s*100%[^}]*overflow-y:\s*auto/s);
 assert(css.includes(".stream-viewport[data-page='refreshing']"));
+assert(css.includes('.stream-action-row'));
+assert(css.includes('.stream-fact-row'));
+assert(css.includes('.stream-verified'));
+assert(css.includes('translateY(6px)'));
 assert(source.includes('threadPanel.dataset.turnCount = String(turns.length)'));
 assert(source.includes("deliveryReceipt.dataset.consent = want ? 'true' : 'false'"),
   'the receipt must expose whether its approval footer is active');

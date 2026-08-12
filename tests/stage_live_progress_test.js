@@ -34,7 +34,8 @@ assert(stage.includes('CardModel.applyPatch('), '补丁要走契约，进度只�
 // 数据契约可以延续同一个 card id，但视觉表面必须分开：等待在固定 StreamShell，
 // 最终产物进入独立 DeliveryReceipt，不能把外壳拉宽/缩高。
 assert(stage.includes('function runningCardFor('));
-assert(stage.includes("renderCard(pageCard, { density: 'capsule' })"));
+assert(stage.includes('function renderStreamPage('));
+assert(stage.includes("row.className = 'stream-action-row'"));
 assert(html.includes('id="delivery-receipt"'));
 assert(stage.includes('function renderStreamShell('));
 assert(stage.includes('function renderDeliveryReceipt('));
@@ -45,8 +46,8 @@ assert(stage.includes('threadPanel.hidden = liveTurn == null'));
 assert(stage.includes('deliveryReceipt.hidden = liveTurn != null'));
 assert(!stage.includes('tplTurnWait'),
   '通用的转圈模板已经被会说话的卡取代，不该还留着第二条渲染路径');
-// 秒数仍然要有：只靠步骤行分不出「两秒」和「卡死两分钟」
-assert(stage.includes('[data-elapsed]'));
+assert(!stage.includes('[data-elapsed]'),
+  'the fixed process shell should show trustworthy work rows, not a timer chip');
 
 // ---- 端到端跑一遍契约：桥报三步 → 卡上就该有三步和一个真进度 ----
 let card = CardModel.normalizeCard({ id: 't1', kind: 'prose', state: 'running' });
