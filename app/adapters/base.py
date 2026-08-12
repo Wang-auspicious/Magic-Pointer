@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.grounding.document_context import format_document_context
+
 JsonDict = dict[str, Any]
 
 
@@ -52,25 +54,42 @@ class AdapterReadContext:
         return bool((self.content or "").strip()) or bool(self.artifacts)
 
     def to_dict(self) -> JsonDict:
+        artifacts = dict(self.artifacts)
+        document_context = artifacts.get("document_context")
+        wire_content = self.content
+        if (
+            isinstance(document_context, dict)
+            and wire_content is not None
+            and wire_content == document_context.get("content")
+        ):
+            # The compiled artifact is the canonical wire representation. Keep
+            # the convenient content alias in memory, but never send the same
+            # document body twice through a bounded bridge payload.
+            wire_content = None
         return {
             "adapter": self.adapter,
             "app": self.app,
             "window": dict(self.window),
-            "content": self.content,
+            "content": wire_content,
             "label": self.label,
             "method": self.method,
             "capabilities": [cap.to_dict() for cap in self.capabilities],
-            "artifacts": dict(self.artifacts),
+            "artifacts": artifacts,
             "error": self.error,
         }
 
     @classmethod
     def from_dict(cls, data: JsonDict) -> "AdapterReadContext":
+        artifacts = dict(data.get("artifacts") or {})
+        content = data.get("content")
+        document_context = artifacts.get("document_context")
+        if content is None and isinstance(document_context, dict):
+            content = document_context.get("content")
         return cls(
             adapter=str(data.get("adapter") or ""),
             app=str(data.get("app") or ""),
             window=dict(data.get("window") or {}),
-            content=data.get("content"),
+            content=content,
             label=data.get("label"),
             method=data.get("method"),
             capabilities=[
@@ -78,7 +97,7 @@ class AdapterReadContext:
                 for item in list(data.get("capabilities") or [])
                 if isinstance(item, dict)
             ],
-            artifacts=dict(data.get("artifacts") or {}),
+            artifacts=artifacts,
             error=data.get("error"),
         )
 
@@ -120,14 +139,20 @@ def format_adapter_context(ctx: AdapterReadContext | None) -> str:
         safe_artifacts = {
             k: v
             for k, v in ctx.artifacts.items()
-            if k not in {"raw", "selection_context"}
+            if k not in {"raw", "selection_context", "document_context"}
         }
-        lines.append(f"artifacts={safe_artifacts!r}")
+        if safe_artifacts:
+            lines.append(f"artifacts={safe_artifacts!r}")
     if ctx.capabilities:
         lines.append("capabilities:")
         for cap in ctx.capabilities:
             lines.append(f"- {cap.name}: {cap.description} safety={cap.safety_level} confirm={cap.requires_confirmation} enabled={cap.enabled}")
-    if ctx.content:
+    document_context = ctx.artifacts.get("document_context")
+    if isinstance(document_context, dict):
+        rendered_document = format_document_context(document_context)
+        if rendered_document:
+            lines.append(rendered_document)
+    elif ctx.content:
         lines.append("selected_text_exact:")
         lines.append("```text")
         lines.append(ctx.content[:16000])

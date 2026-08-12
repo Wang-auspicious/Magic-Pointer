@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.adapters.base import AdapterCapability, AdapterReadContext, AppAdapter
-from app.file_context import wants_file_content
+from app.grounding.document_context import compile_document_context
 from app.adapters.pdf_selection_recovery import recover_local_pdf_selection
 from app.grounding.terminal_evidence import TerminalEvidenceExtractor
 
@@ -65,7 +65,13 @@ UIA_EXCLUDED_WINDOW_CLASSES = {
     "Windows.UI.Core.CoreWindow",   # shell overlays (Start, Search)
     "XamlExplorerHostIslandWindow",
 }
-MAGIC_WINDOW_TITLES = {"Magic Pointer Overlay", "Magic Pointer Panel"}
+MAGIC_WINDOW_TITLES = {
+    "Magic Pointer",
+    "Magic Pointer Overlay",
+    "Magic Pointer Panel",
+    "Magic Pointer Stage",
+    "设置 Magic Pointer",
+}
 
 CSC_CANDIDATES = (
     Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
@@ -398,7 +404,6 @@ class UiaTextSelectionAdapter(AppAdapter):
         raw_target_region = kwargs.get("target_region")
         target_point = None
         target_region = None
-        include_document = wants_file_content(str(kwargs.get("command") or ""))
         if isinstance(raw_target_point, dict):
             try:
                 target_point = {
@@ -419,6 +424,19 @@ class UiaTextSelectionAdapter(AppAdapter):
                     target_region = None
             except (TypeError, ValueError):
                 target_region = None
+
+        # Document scope is a property of the pointed object, not of whatever
+        # command the user may type later. Snapshot capture runs before that
+        # command exists, so command-gated acquisition can never be reliable.
+        include_document = bool(
+            kwargs.get("include_document_context") is True
+            or target_point is not None
+            or target_region is not None
+        )
+        # A point identifies the document object; it is not a text selection.
+        # A bounded stroke/region (or a native selection with no point anchor)
+        # carries a separate marked-text annotation.
+        has_text_mark = target_region is not None or target_point is None
 
         def _run_probe(**probe_kwargs: Any) -> UiaProbeResult:
             if include_document:
@@ -590,10 +608,31 @@ class UiaTextSelectionAdapter(AppAdapter):
         )
         rectangles_truncated = bool(data.get("rectangles_truncated"))
         raw_text = text
+        marked_text = raw_text if has_text_mark else ""
         document_text = str(data.get("document_text") or "").strip()
-        if include_document and document_text:
-            text = document_text
-            method = "uia:document-range-from-point"
+        document_context = None
+        if include_document and (
+            result_kind == "point_text_range"
+            or bool(document_text)
+            or bool(str(data.get("document_context_text") or "").strip())
+        ):
+            document_context = compile_document_context(
+                document_text=document_text,
+                marked_text=marked_text,
+                document_truncated=bool(data.get("document_truncated")),
+                nearby_text=data.get("document_context_text"),
+                mark_geometry=selection_rectangles if has_text_mark else [],
+                source_ref={
+                    "kind": "document",
+                    "title": str(window.get("title") or data.get("element_name") or ""),
+                    "hwnd": hwnd,
+                    "pid": expected_pid,
+                },
+                read_method="uia:document-range-from-point",
+            )
+            if document_context.get("content_mode") in {"full", "focused_window"}:
+                text = str(document_context["content"])
+                method = "uia:document-range-from-point"
         recovery_artifacts: JsonDict = {}
         if result_kind == "terminal_buffer":
             terminal_evidence = TerminalEvidenceExtractor().extract(
@@ -718,6 +757,8 @@ class UiaTextSelectionAdapter(AppAdapter):
             "truncated": bool(data.get("truncated")),
             "probe_elapsed_ms": data.get("elapsed_ms"),
             "document_content_chars": len(document_text) if include_document else 0,
+            "marked_text": marked_text if document_context is not None and marked_text else None,
+            "document_context": document_context,
             **recovery_artifacts,
         }
         return AdapterReadContext(

@@ -57,6 +57,20 @@ def test_explorer_file_question_reads_the_actual_file_body(tmp_path) -> None:
     assert enriched.artifacts["local_file_context"]["path"] == str(selected_file)
 
 
+def test_grounded_text_file_is_read_before_intent_interpretation(tmp_path) -> None:
+    selected_file = tmp_path / "notes.txt"
+    selected_file.write_text("WHOLE FILE SENTINEL", encoding="utf-8")
+    app_ctx = AdapterReadContext(
+        adapter="explorer_file",
+        app="explorer",
+        artifacts={"local_file": {"path": str(selected_file), "kind": "file"}},
+    )
+
+    enriched = selection_bridge._enrich_local_file_context("帮我弄一下", app_ctx, {"context": app_ctx.to_dict()})
+
+    assert "WHOLE FILE SENTINEL" in str(enriched.content or "")
+
+
 def test_explorer_image_question_sends_the_original_file_to_vision(monkeypatch, tmp_path) -> None:
     image_file = tmp_path / "reference.png"
     image_file.write_bytes(b"original-image-file")
@@ -256,7 +270,7 @@ def test_screen_region_vision_uses_original_and_locator_only_when_upload_is_enab
     answer = _screen_region_vision_answer(
         "这是什么版本？",
         {"title": "Magic Pointer"},
-        AdapterReadContext(adapter="local_ocr", app="screen", content="Magic Pointer 1.0.0"),
+        AdapterReadContext(adapter="screen_region", app="screen", content=""),
         {
             "source_kind": "screen_region",
             "capture_path": str(raw),
@@ -268,7 +282,7 @@ def test_screen_region_vision_uses_original_and_locator_only_when_upload_is_enab
     assert answer == "视觉回答"
     assert seen["image"] == raw
     assert seen["extras"] == [("IMAGE A LOCATOR / user-marked target", locator)]
-    assert "Magic Pointer 1.0.0" in seen["context"]
+    assert "User-marked target bbox" in seen["context"]
 
 
 class _FakeAdapter:
@@ -598,6 +612,13 @@ def test_bridges_accept_utf8_bom(monkeypatch) -> None:
     assert electron_bridge._read_payload()["command"] == "explain"
 
 
+def test_selection_bridge_accepts_compiled_document_payload_over_64k(monkeypatch) -> None:
+    payload = json.dumps({"command": "summarize", "document": "x" * (70 * 1024)})
+    monkeypatch.setattr(selection_bridge.sys, "stdin", io.StringIO(payload))
+
+    assert len(selection_bridge.read_payload()["document"]) == 70 * 1024
+
+
 @pytest.mark.parametrize(
     "reader",
     [selection_bridge.read_payload, electron_bridge._read_payload],
@@ -607,13 +628,13 @@ def test_reviewed_bridges_reject_oversized_utf8_payload_with_bounded_read(
     monkeypatch,
     reader,
 ) -> None:
-    max_payload_bytes = 64 * 1024
+    max_payload_bytes = 256 * 1024 if reader is selection_bridge.read_payload else 64 * 1024
     encoded = b'{"command":"' + ("\u754c" * max_payload_bytes).encode("utf-8") + b'"}'
 
     stdin = _GuardedStdin(encoded, max_payload_bytes + 1)
     monkeypatch.setattr(selection_bridge.sys, "stdin", stdin)
 
-    with pytest.raises(ValueError, match="65536 UTF-8 bytes"):
+    with pytest.raises(ValueError, match=rf"{max_payload_bytes} UTF-8 bytes"):
         reader()
 
     assert stdin.buffer.tell() == len(encoded)
@@ -630,7 +651,7 @@ def test_reviewed_bridge_main_reports_payload_limit_without_processing(
     capsys,
     bridge,
 ) -> None:
-    max_payload_bytes = 64 * 1024
+    max_payload_bytes = 256 * 1024 if bridge is selection_bridge else 64 * 1024
     encoded = b'{"command":"' + ("\u754c" * max_payload_bytes).encode("utf-8") + b'"}'
 
     stdin = _GuardedStdin(encoded, max_payload_bytes + 1)
@@ -1096,8 +1117,22 @@ def test_local_image_vision_failure_uses_local_sentence(monkeypatch, tmp_path) -
     assert "视觉模型端点暂时不可用" in str(result)
 
 
-def test_local_image_roi_without_image_intent_never_calls_vision(monkeypatch, tmp_path) -> None:
-    """A marked text/file question must read the file, not "look at the picture"."""
+def test_delivery_gate_rejects_model_failure_and_missing_grounded_content() -> None:
+    assert selection_bridge._delivery_gap_reason(
+        "AI 调用失败：HTTP 500",
+        AdapterReadContext(adapter="uia", app="application", content="real text"),
+    ) == "model_output_unavailable"
+    assert selection_bridge._delivery_gap_reason(
+        "看起来像一个文件",
+        AdapterReadContext(adapter="uia", app="application", content="", error="uia_probe_timeout_1200ms"),
+    ) == "grounded_content_unavailable"
+    assert selection_bridge._delivery_gap_reason(
+        "这是可靠回答",
+        AdapterReadContext(adapter="uia", app="application", content="real text"),
+    ) is None
+
+
+def test_text_object_never_calls_local_image_vision_even_when_a_crop_exists(monkeypatch, tmp_path) -> None:
     from PIL import Image
 
     capture = tmp_path / "screen.png"
@@ -1129,11 +1164,11 @@ def test_local_image_roi_without_image_intent_never_calls_vision(monkeypatch, tm
         snapshot,
     )
 
-    assert result is None, "非看图命令不得调用视觉模型"
+    assert result is None, "文本对象不得调用本地图片视觉路径"
     assert calls == [], "文本/文件问题必须走文件读取与文本模型，而不是看图"
 
 
-def test_local_image_roi_with_explicit_image_intent_uses_vision(monkeypatch, tmp_path) -> None:
+def test_unresolved_screen_region_is_not_misrepresented_as_a_local_image_file(monkeypatch, tmp_path) -> None:
     from PIL import Image
 
     capture = tmp_path / "screen.png"
@@ -1164,5 +1199,43 @@ def test_local_image_roi_with_explicit_image_intent_uses_vision(monkeypatch, tmp
         snapshot,
     )
 
-    assert result == "视觉回答"
-    assert len(calls) == 1, "明确看图命令才允许调用视觉模型"
+    assert result is None
+    assert calls == [], "只有已解析出的本地图片文件才能走 local_image_file"
+
+
+def test_ocr_text_object_keeps_text_primary_even_if_command_mentions_image(monkeypatch, tmp_path) -> None:
+    from PIL import Image
+
+    capture = tmp_path / "screen.png"
+    Image.new("RGB", (100, 100), "white").save(capture)
+    calls = []
+
+    class _Privacy:
+        upload_screenshots = True
+
+    class _Settings:
+        privacy = _Privacy()
+
+    monkeypatch.setattr(selection_bridge, "_capture_settings", lambda: _Settings())
+    monkeypatch.setattr(
+        selection_bridge,
+        "ask_vision_model",
+        lambda *_args, **_kwargs: calls.append(_args) or "视觉回答",
+    )
+    text_ctx = AdapterReadContext(
+        adapter="local_ocr",
+        app="screen",
+        content="文件里的真实文字",
+        method="local:test-ocr",
+        artifacts={"ocr_block_count_selected": 1},
+    )
+
+    result = selection_bridge._screen_region_vision_answer(
+        "解释这张图里这段文字",
+        {"title": "text surface"},
+        text_ctx,
+        {"capture_path": str(capture), "selection_bbox": [1, 1, 10, 10], "capture_bbox": [0, 0, 100, 100]},
+    )
+
+    assert result is None
+    assert calls == []

@@ -217,8 +217,8 @@ def test_a_dead_gateway_still_shows_the_line_that_was_read() -> None:
         read,
     )
     assert read in answer
-    # 原因也要留着，否则用户不知道为什么只有原文没有回答。
-    assert "连不上模型端点" in answer
+    assert not answer.startswith("AI 调用失败")
+    assert "连不上模型端点" not in answer
 
 
 def test_a_successful_answer_is_never_padded_with_the_raw_text() -> None:
@@ -232,8 +232,8 @@ def test_nothing_was_read_means_nothing_to_add() -> None:
     from scripts.selection_bridge import answer_with_read_text_on_model_failure
 
     failure = "AI 调用失败：连不上模型端点。"
-    assert answer_with_read_text_on_model_failure(failure, "") == failure
-    assert answer_with_read_text_on_model_failure(failure, "   \n ") == failure
+    assert answer_with_read_text_on_model_failure(failure, "") == ""
+    assert answer_with_read_text_on_model_failure(failure, "   \n ") == ""
 
 
 def test_a_very_long_read_is_trimmed_rather_than_dumped() -> None:

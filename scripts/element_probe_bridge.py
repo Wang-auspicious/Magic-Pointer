@@ -35,7 +35,13 @@ from app.system_context import enable_dpi_awareness, list_visible_windows
 
 enable_dpi_awareness()
 
-MAGIC_WINDOW_TITLES = {"Magic Pointer Overlay", "Magic Pointer Panel", "Magic Pointer Stage"}
+MAGIC_WINDOW_TITLES = {
+    "Magic Pointer",
+    "Magic Pointer Overlay",
+    "Magic Pointer Panel",
+    "Magic Pointer Stage",
+    "设置 Magic Pointer",
+}
 
 # The pointer moves while we work, so a stale answer is worthless. Better to
 # return nothing than to outline where the cursor used to be.

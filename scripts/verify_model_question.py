@@ -24,13 +24,77 @@ sys.path.insert(0, str(ROOT))
 from app.adapters.uia_text_adapter import UiaTextSelectionAdapter  # noqa: E402
 from app.system_context import list_visible_windows  # noqa: E402
 
+DEFAULT_COMMAND = "概况总结我点中的这个完整文件，并说明它主要在讨论什么。"
+_FAILURE_ANSWER_MARKERS = (
+    "AI 调用失败",
+    "未读到任何文本",
+    "没有从",
+    "未能提取",
+    "无法读取",
+    "uia_probe_timeout",
+    "UIA 超时",
+)
+
+
+def evaluate_verdict(
+    context: object,
+    output: dict,
+    *,
+    expected_mark: str = "",
+    require_mark: bool = False,
+) -> list[str]:
+    """Return machine-checkable reasons why a live answer is not acceptable."""
+    reasons: list[str] = []
+    content = str(getattr(context, "content", None) or "").strip()
+    error = str(getattr(context, "error", None) or "").strip()
+    artifacts = dict(getattr(context, "artifacts", None) or {})
+    document_context = artifacts.get("document_context")
+    marked_text = ""
+    if isinstance(document_context, dict):
+        marked_text = str(document_context.get("marked_text") or "").strip()
+        if document_context.get("content_mode") not in {"full", "focused_window"}:
+            reasons.append("document_scope_incomplete")
+    if not content:
+        reasons.append("grounded_content_missing")
+    if error or artifacts.get("probe_error"):
+        reasons.append("grounding_error")
+    if require_mark and isinstance(document_context, dict) and not marked_text:
+        reasons.append("marked_text_missing")
+    if output.get("ok") is not True:
+        reasons.append("bridge_not_ok")
+    answer = str(output.get("answer") or "").strip()
+    if not answer:
+        reasons.append("answer_missing")
+    if any(marker.casefold() in answer.casefold() for marker in _FAILURE_ANSWER_MARKERS):
+        reasons.append("answer_reports_pipeline_failure")
+    route = output.get("route")
+    if isinstance(route, dict):
+        if route.get("action") not in {None, "model_answer"}:
+            reasons.append("wrong_answer_route")
+        if route.get("reason") == "local_image_file":
+            reasons.append("wrong_modality")
+    if expected_mark and expected_mark not in answer:
+        reasons.append("answer_mark_canary_missing")
+    return list(dict.fromkeys(reasons))
+
 
 def _pick_window(title_contains: str) -> dict:
+    from app.adapters.uia_text_adapter import MAGIC_WINDOW_TITLES
     for item in list_visible_windows():
         title = str(item.get("title") or "")
-        if title_contains.casefold() in title.casefold():
-            return dict(item)
-    raise SystemExit(f"no visible window whose title contains {title_contains!r}")
+        if title in MAGIC_WINDOW_TITLES:
+            continue
+        if title_contains.casefold() not in title.casefold():
+            continue
+        bbox = item.get("bbox") or []
+        if len(bbox) == 4:
+            left, top, right, bottom = (int(v) for v in bbox)
+            # Minimised windows keep a negative off-screen rect yet still report
+            # IsWindowVisible; a probe there reads nothing and fails the check.
+            if left < 0 or top < 0 or right - left < 200 or bottom - top < 100:
+                continue
+        return dict(item)
+    raise SystemExit(f"no readable visible window whose title contains {title_contains!r}")
 
 
 def _read_context(window: dict) -> tuple:
@@ -51,7 +115,7 @@ def main() -> int:
     global COMMAND
     parser = argparse.ArgumentParser()
     parser.add_argument("--title-contains", default="Notepad")
-    parser.add_argument("--command", default="这个文件里读到了啥。概况总结。")
+    parser.add_argument("--command", default=DEFAULT_COMMAND)
     args = parser.parse_args()
     COMMAND = str(args.command)
 
@@ -103,12 +167,15 @@ def main() -> int:
 
     answer = str(out.get("answer") or "")
     print(f"ok          : {out.get('ok')}")
+    if out.get("ok") is not True:
+        print(f"error       : {out.get('error')}")
     print(f"route       : {json.dumps(out.get('route'), ensure_ascii=False)}")
     print(f"proposals   : {len(out.get('actionProposals') or [])}")
     print(f"answer      : {answer[:400]}")
-    failed = str(answer).startswith("AI 调用失败") or out.get("ok") is not True
-    print("VERDICT     : FAIL" if failed else "VERDICT     : PASS")
-    return 1 if failed else 0
+    reasons = evaluate_verdict(context, out)
+    print(f"verdict why : {', '.join(reasons) if reasons else 'grounded document + answer'}")
+    print("VERDICT     : FAIL" if reasons else "VERDICT     : PASS")
+    return 1 if reasons else 0
 
 
 if __name__ == "__main__":

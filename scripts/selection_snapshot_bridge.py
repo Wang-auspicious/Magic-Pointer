@@ -36,7 +36,11 @@ from app.fabric.settings import FabricSettings, SettingsError, SettingsStore
 from scripts.bridge_progress import PhaseClock
 from app.system_context import enable_dpi_awareness, get_foreground_window_handle, list_visible_windows
 from app.visual_annotation import make_pointer_annotated_image
-from scripts._bridge_common import PayloadTooLargeError, read_bounded_json_payload
+from scripts._bridge_common import (
+    MAX_SELECTION_CONTEXT_PAYLOAD_BYTES,
+    PayloadTooLargeError,
+    read_bounded_json_payload,
+)
 from scripts.frame_lease import (
     FrameLeaseError,
     normalize_frame_artifact_ready,
@@ -45,7 +49,13 @@ from scripts.frame_lease import (
 
 enable_dpi_awareness()
 
-MAGIC_WINDOW_TITLES = {"Magic Pointer Overlay", "Magic Pointer Panel", "Magic Pointer Stage"}
+MAGIC_WINDOW_TITLES = {
+    "Magic Pointer",
+    "Magic Pointer Overlay",
+    "Magic Pointer Panel",
+    "Magic Pointer Stage",
+    "设置 Magic Pointer",
+}
 SNAPSHOT_TTL_SECONDS = 120
 VISUAL_REGION_WIDTH = 640
 VISUAL_REGION_HEIGHT = 420
@@ -195,7 +205,7 @@ def _same_window_geometry(expected: dict[str, Any], actual: dict[str, Any]) -> b
 def read_payload() -> dict[str, Any]:
     # Bounded like every other bridge: an oversized payload (a corrupt gesture,
     # a malicious caller) must be rejected, not buffered without limit.
-    return read_bounded_json_payload()
+    return read_bounded_json_payload(MAX_SELECTION_CONTEXT_PAYLOAD_BYTES)
 
 
 def _window_dicts(
@@ -1677,6 +1687,21 @@ def capture_snapshot(
         )
         available_windows = [preferred] if preferred is not None else []
     target_window = available_windows[0] if available_windows else None
+    own_surface_hit = False
+    if not available_windows and windows is None and normalized_target_point is not None:
+        try:
+            point_x = int(normalized_target_point["x"])
+            point_y = int(normalized_target_point["y"])
+        except (KeyError, TypeError, ValueError):
+            point_x = point_y = None
+        if point_x is not None:
+            for item in list_visible_windows():
+                bbox = item.get("bbox")
+                if not (isinstance(bbox, (list, tuple)) and len(bbox) == 4):
+                    continue
+                if int(bbox[0]) <= point_x < int(bbox[2]) and int(bbox[1]) <= point_y < int(bbox[3]):
+                    own_surface_hit = str(item.get("title") or "") in MAGIC_WINDOW_TITLES
+                    break
     mark("windows_enumerated", n=len(available_windows), live=live_window_source)
     gesture_grounding = None
     gesture_selection_bbox = None
@@ -1752,6 +1777,28 @@ def capture_snapshot(
             capture_decision.mode if capture_decision is not None else "unconfigured"
         )
     mark("structured_read", layer=perception_trace.get("selectedLayer") or "none")
+    if own_surface_hit:
+        # The user's gesture landed on Magic Pointer's own window (studio
+        # shows historical message text that looks like real content). Never
+        # read our own surface as evidence: record the reason and surface a
+        # clear message instead of MP's own UI text.
+        perception_trace = {
+            **perception_trace,
+            "selectedLayer": None,
+            "selectedAdapter": None,
+            "selectedMethod": None,
+            "pixelFallbackUsed": False,
+            "fallbackReason": "magic_pointer_own_surface",
+        }
+        perception_trace = append_perception_attempt(
+            perception_trace,
+            layer="structured",
+            adapter="window-filter",
+            method="magic-pointer-own-surface",
+            status="blocked",
+            reason="magic_pointer_own_surface",
+            policy_mode=capture_decision.mode if capture_decision is not None else "unconfigured",
+        )
     active_identity_probe = identity_probe
     if active_identity_probe is None and live_window_source:
         def active_identity_probe() -> dict[str, Any]:
@@ -1823,6 +1870,14 @@ def capture_snapshot(
             reason=mark_coverage.reason,
         )
     summary = _summary_for(target_window, app_ctx)
+    if own_surface_hit and app_ctx is None:
+        summary = {
+            **summary,
+            "state": "own-surface",
+            "label": "Magic Pointer 自身界面",
+            "detail": "点到的是 Magic Pointer 自己的窗口",
+            "excerpt": "要总结文件或应用内容，请在其它窗口中点击或划线；Magic Pointer 不会读取自己的界面。",
+        }
     if not mark_coverage.covers:
         summary["hasContent"] = False
         summary["excerpt"] = ""

@@ -28,6 +28,7 @@ def test_full_path_content_resolves_to_image(tmp_path: Path) -> None:
     ctx = AdapterReadContext(
         adapter="uia", app="explorer", method="selection",
         content=str(image),
+        artifacts={"local_file": {"path": str(image), "kind": "file"}},
     )
     # 不真正调模型：monkeypatch ask_vision_model 收参验证
     calls = {}
@@ -64,6 +65,7 @@ def test_filename_only_content_searches_desktop_and_cwd(monkeypatch, tmp_path) -
         ctx = AdapterReadContext(
             adapter="uia", app="explorer", method="selection",
             content=probe.name,
+            artifacts={"local_file": {"path": probe.name, "kind": "file"}},
         )
         calls = {}
 

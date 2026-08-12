@@ -7,6 +7,7 @@ from app.adapters.pdf_selection_recovery import PdfSelectionRecovery
 from app.adapters.uia_text_adapter import (
     UiaProbeResult,
     UiaTextSelectionAdapter,
+    clipboard_fallback_forbidden,
     uia_app_from_window,
 )
 
@@ -49,6 +50,19 @@ def test_uia_window_matching_and_app_classification() -> None:
         "class_name": "Chrome_WidgetWin_1",
         "title": "Magic Pointer Panel",
     }) is False
+    # 2026-08-12 真机回归：用户点击的坐标落在 MP 主窗口（title="Magic
+    # Pointer"）上时，适配器必须拒绝读取 MP 自己的界面，而不是把
+    # "Opus 5" 模型选择器等 studio UI 文本当作被选中的证据。
+    assert adapter.match_window({
+        "class_name": "Chrome_WidgetWin_1",
+        "title": "Magic Pointer",
+    }) is False
+    forbidden, reason = clipboard_fallback_forbidden({
+        "class_name": "Chrome_WidgetWin_1",
+        "title": "Magic Pointer",
+    })
+    assert forbidden is True
+    assert reason == "magic_pointer_own_surface"
     # Word is admitted now. match_window used to gate on UIA_WINDOW_CLASSES, so
     # OpusApp was refused along with Notepad, Explorer and WeChat. Admission is
     # not routing: OfficeAdapter has perception_priority 10 against this
@@ -77,8 +91,9 @@ def test_uia_window_matching_and_app_classification() -> None:
 
 
 def test_uia_terminal_buffer_becomes_bounded_structural_evidence(monkeypatch) -> None:
-    def probe(hwnd, *, target_region=None):
+    def probe(hwnd, *, target_region=None, include_document=False):
         assert target_region == {"x": 560, "y": 468, "width": 160, "height": 24}
+        assert include_document is True
         return UiaProbeResult(True, {
             "ok": True,
             "result_kind": "terminal_buffer",
@@ -155,8 +170,8 @@ def test_uia_context_exposes_read_only_native_selection(monkeypatch) -> None:
 def test_uia_context_reads_meaningful_element_under_pointer_before_pixels(monkeypatch) -> None:
     calls = []
 
-    def probe(hwnd, *, target_point=None):
-        calls.append((hwnd, target_point))
+    def probe(hwnd, *, target_point=None, include_document=False):
+        calls.append((hwnd, target_point, include_document))
         return UiaProbeResult(True, {
             "ok": True,
             "result_kind": "point_element",
@@ -180,7 +195,7 @@ def test_uia_context_reads_meaningful_element_under_pointer_before_pixels(monkey
         target_point={"x": 120, "y": 216},
     )
 
-    assert calls == [(1234, {"x": 120, "y": 216})]
+    assert calls == [(1234, {"x": 120, "y": 216}, True)]
     assert ctx.content == "Save"
     assert ctx.method == "uia:element-from-point"
     assert ctx.artifacts["element_name"] == "Save"
@@ -189,7 +204,7 @@ def test_uia_context_reads_meaningful_element_under_pointer_before_pixels(monkey
     assert ctx.artifacts["perception_result_kind"] == "point_element"
 
 
-def test_file_question_expands_a_point_text_range_to_the_document(monkeypatch) -> None:
+def test_point_text_range_compiles_document_without_inventing_a_text_mark(monkeypatch) -> None:
     calls = []
 
     def probe(hwnd, *, target_point=None, include_document=False):
@@ -202,6 +217,7 @@ def test_file_question_expands_a_point_text_range_to_the_document(monkeypatch) -
             "root_hwnd": 1234,
             "text": "当前行",
             "document_text": "文件第一行\n文件第二行\n文件第三行",
+            "document_truncated": False,
             "rectangles": [[100, 200, 160, 28]],
             "rectangle_count_total": 1,
             "elapsed_ms": 12,
@@ -211,20 +227,51 @@ def test_file_question_expands_a_point_text_range_to_the_document(monkeypatch) -
     ctx = UiaTextSelectionAdapter().read_context(
         _browser_window(),
         target_point={"x": 120, "y": 216},
-        command="这个文件里读到了啥。概况总结。",
     )
 
     assert calls == [(1234, {"x": 120, "y": 216}, True)]
     assert ctx.content == "文件第一行\n文件第二行\n文件第三行"
     assert ctx.method == "uia:document-range-from-point"
     assert ctx.artifacts["document_content_chars"] == 17
+    assert ctx.artifacts["document_context"]["content_mode"] == "full"
+    assert ctx.artifacts["document_context"]["marked_text"] == ""
+    assert ctx.artifacts["marked_text"] is None
+
+
+def test_truncated_document_uses_probe_window_around_mark(monkeypatch) -> None:
+    def probe(hwnd, *, target_point=None, include_document=False):
+        assert include_document is True
+        return UiaProbeResult(True, {
+            "ok": True,
+            "result_kind": "point_text_range",
+            "hwnd": 1234,
+            "process_id": 5678,
+            "root_hwnd": 1234,
+            "text": "MARKED",
+            "document_text": "prefix that is not near the mark",
+            "document_context_text": "near before\nMARKED\nnear after",
+            "document_truncated": True,
+            "rectangles": [[100, 200, 160, 28]],
+            "rectangle_count_total": 1,
+        })
+
+    monkeypatch.setattr(uia_module, "_run_uia_selection_probe", probe)
+    ctx = UiaTextSelectionAdapter().read_context(
+        _browser_window(),
+        target_point={"x": 120, "y": 216},
+    )
+
+    compiled = ctx.artifacts["document_context"]
+    assert compiled["content_mode"] == "focused_window"
+    assert compiled["content"] == "near before\nMARKED\nnear after"
+    assert compiled["marked_text"] == ""
 
 
 def test_uia_context_reads_all_bounded_elements_in_an_enclosed_region(monkeypatch) -> None:
     calls = []
 
-    def probe(hwnd, *, target_region=None):
-        calls.append((hwnd, target_region))
+    def probe(hwnd, *, target_region=None, include_document=False):
+        calls.append((hwnd, target_region, include_document))
         return UiaProbeResult(True, {
             "ok": True,
             "result_kind": "region_elements",
@@ -245,7 +292,7 @@ def test_uia_context_reads_all_bounded_elements_in_an_enclosed_region(monkeypatc
     region = {"x": 80, "y": 180, "width": 240, "height": 110}
     ctx = UiaTextSelectionAdapter().read_context(_browser_window(), target_region=region)
 
-    assert calls == [(1234, region)]
+    assert calls == [(1234, region, True)]
     assert ctx.content == "当前版本\nMagic Pointer 1.0.0"
     assert ctx.method == "uia:region-elements"
     assert ctx.artifacts["perception_result_kind"] == "region_elements"
@@ -267,6 +314,32 @@ def test_uia_probe_source_supports_bounded_element_from_point() -> None:
     assert "anchor.GetBoundingRectangles()" in source
     assert "TryRegionElements" in source
     assert 'result.ResultKind = "region_elements"' in source
+
+
+def test_probe_adds_document_flag_before_any_result_exists(monkeypatch) -> None:
+    calls = []
+
+    monkeypatch.setattr(uia_module, "_ensure_uia_probe", lambda: UiaProbeResult(True, {}))
+
+    class _Completed:
+        returncode = 0
+        stdout = '{"ok":true,"hwnd":1234,"root_hwnd":1234,"process_id":5678,"text":"line"}\n'
+        stderr = ""
+
+    def run(argv, **_kwargs):
+        calls.append(argv)
+        return _Completed()
+
+    monkeypatch.setattr(uia_module.subprocess, "run", run)
+
+    result = uia_module._run_uia_selection_probe(
+        1234,
+        target_point={"x": 10, "y": 20},
+        include_document=True,
+    )
+
+    assert result.ok is True
+    assert calls and calls[0][-1] == "--document"
 
 
 def test_uia_context_rejects_foreground_identity_mismatch(monkeypatch) -> None:

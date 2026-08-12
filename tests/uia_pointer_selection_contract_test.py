@@ -11,10 +11,10 @@ def test_native_text_selection_must_cover_the_supplied_pointer() -> None:
     assert "selection_outside_target_point" in SOURCE
 
 
-def test_rejected_stale_selection_falls_through_to_element_from_point() -> None:
-    rejection = SOURCE.index("RejectSelectionOutsideTargetPoint")
+def test_gesture_point_resolves_before_global_selection_scan() -> None:
     point_fallback = SOURCE.index("TryPointElement(root, targetPoint.Value, includeDocument, result)")
-    assert rejection < point_fallback
+    document_scan = SOURCE.index("FindDocumentSelection(root, result)")
+    assert point_fallback < document_scan
 
 
 def test_element_from_point_never_returns_a_catch_all_window_rectangle() -> None:

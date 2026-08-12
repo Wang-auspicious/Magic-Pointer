@@ -12,6 +12,8 @@ using System.Windows.Automation.Text;
 internal static class UiaSelectionProbe
 {
     private const int MaxTextChars = 65536;
+    private const int FullDocumentChars = 60000;
+    private const int FocusedDocumentChars = 24000;
     // Measured 2026-08-03 against live windows with the cap lifted to 3000ms:
     // RunProbeCore needs 199-975ms depending on the target. Most of it is the
     // FindDocumentSelection phase waiting on the app's automation provider
@@ -33,6 +35,8 @@ internal static class UiaSelectionProbe
         public string ResultKind = "";
         public string Text = "";
         public string DocumentText = "";
+        public string DocumentContextText = "";
+        public bool DocumentTruncated;
         public bool Truncated;
         public string ElementName = "";
         public string AutomationId = "";
@@ -212,6 +216,13 @@ internal static class UiaSelectionProbe
                     }
                     if (!result.Ok)
                     {
+                        // A stroke over a document is still a document target.
+                        // Resolve its centre through TextPattern first; generic
+                        // region elements often return only an empty container.
+                        TryPointElement(root, RegionCenter(targetRegion.Value), includeDocument, result);
+                    }
+                    if (!result.Ok)
+                    {
                         TryRegionElements(root, targetRegion.Value, result);
                     }
                 }
@@ -222,6 +233,15 @@ internal static class UiaSelectionProbe
                         TryTerminalBufferAtPoint(root, targetPoint.Value, result);
                     }
                     TracePhase("terminal_buffer");
+                    if (!result.Ok && targetPoint.HasValue)
+                    {
+                        // The gesture point is the semantic anchor. Resolve it
+                        // before scanning focused/root/document selections: the
+                        // old order spent the entire hard timeout in a global
+                        // scan and never reached RangeFromPoint.
+                        TryPointElement(root, targetPoint.Value, includeDocument, result);
+                    }
+                    TracePhase("point_element");
                     AutomationElement focused = null;
                     try
                     {
@@ -232,7 +252,7 @@ internal static class UiaSelectionProbe
                     }
                     TracePhase("focused_element");
 
-                    if (
+                    if (!result.Ok &&
                         focused != null
                         && BelongsToWindowTree(focused, root))
                     {
@@ -264,11 +284,6 @@ internal static class UiaSelectionProbe
                     }
                     TracePhase("document_scan");
 
-                    if (!result.Ok && targetPoint.HasValue)
-                    {
-                        TryPointElement(root, targetPoint.Value, includeDocument, result);
-                    }
-                    TracePhase("point_element");
                 }
 
                 if (!result.Ok && string.IsNullOrEmpty(result.Error))
@@ -1093,14 +1108,7 @@ internal static class UiaSelectionProbe
                                 result.Truncated = text.Length >= 2048;
                                 if (includeDocument)
                                 {
-                                    try
-                                    {
-                                        result.DocumentText = (pattern.DocumentRange.GetText(MaxTextChars) ?? "").Trim();
-                                    }
-                                    catch
-                                    {
-                                        result.DocumentText = "";
-                                    }
+                                    PopulateDocumentContext(pattern, range, result);
                                 }
                                 result.ElementName = SafeString(current, AutomationElement.NameProperty);
                                 result.AutomationId = SafeString(current, AutomationElement.AutomationIdProperty);
@@ -1164,6 +1172,47 @@ internal static class UiaSelectionProbe
             }
         }
         return false;
+    }
+
+    private static void PopulateDocumentContext(
+        TextPattern pattern,
+        TextPatternRange markedRange,
+        SelectionResult result)
+    {
+        try
+        {
+            string candidate = (pattern.DocumentRange.GetText(FullDocumentChars + 1) ?? "").Trim();
+            result.DocumentTruncated = candidate.Length > FullDocumentChars;
+            if (!result.DocumentTruncated)
+            {
+                result.DocumentText = candidate;
+                result.DocumentContextText = candidate;
+                return;
+            }
+
+            result.DocumentText = "";
+            TextPatternRange nearby = markedRange.Clone();
+            int half = FocusedDocumentChars / 2;
+            try
+            {
+                nearby.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -half);
+                nearby.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, half);
+            }
+            catch
+            {
+                // Some providers do not implement character movement. A line
+                // window is still centred on the mark and is preferable to the
+                // unrelated beginning of the file.
+                nearby.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Line, -200);
+                nearby.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Line, 200);
+            }
+            result.DocumentContextText = (nearby.GetText(FocusedDocumentChars) ?? "").Trim();
+        }
+        catch
+        {
+            result.DocumentText = "";
+            result.DocumentContextText = "";
+        }
     }
 
     // Walk from `start` up to the window root and take the first element that is
@@ -1879,6 +1928,10 @@ internal static class UiaSelectionProbe
         json.Append(JsonString(result.Text));
         json.Append(",\"document_text\":");
         json.Append(JsonString(result.DocumentText));
+        json.Append(",\"document_context_text\":");
+        json.Append(JsonString(result.DocumentContextText));
+        json.Append(",\"document_truncated\":");
+        json.Append(result.DocumentTruncated ? "true" : "false");
         json.Append(",\"truncated\":");
         json.Append(result.Truncated ? "true" : "false");
         json.Append(",\"range_count\":");

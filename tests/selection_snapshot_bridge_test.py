@@ -1048,6 +1048,70 @@ def test_window_filter_does_not_fall_back_behind_magic_pointer(monkeypatch) -> N
     assert _window_dicts() == []
 
 
+def test_window_filter_excludes_magic_pointer_main_window(monkeypatch) -> None:
+    # 2026-08-12 真机回归：MP 主窗口 title 是 "Magic Pointer"（studio），
+    # 旧排除集合只含 Overlay/Panel/Stage 精确 title，主窗口漏网。用户点击
+    # 坐标落在 MP 主窗口上时（时间线里显示着历史消息文本），点包含判定
+    # 选中 MP 主窗口，UIA 读回 MP 自己的界面，模型答成"Magic Pointer 应用
+    # 的界面区域"。铁证：screen-memory windowTitle="Magic Pointer" + 冻结帧
+    # OCR 显示点击点区域就是 studio 主窗口。
+    monkeypatch.setattr(
+        "scripts.selection_snapshot_bridge.get_foreground_window_handle",
+        lambda: 0,
+    )
+    monkeypatch.setattr(
+        "scripts.selection_snapshot_bridge.list_visible_windows",
+        lambda: [
+            {"title": "Magic Pointer", "hwnd": 1, "bbox": [0, 0, 500, 500]},
+            {"title": "notes.txt - Notepad", "hwnd": 2, "bbox": [0, 0, 1920, 1080]},
+        ],
+    )
+    assert _window_dicts(0, {"x": 300, "y": 300}) == [
+        {"title": "notes.txt - Notepad", "hwnd": 2, "bbox": [0, 0, 1920, 1080]}
+    ]
+
+
+def test_window_filter_returns_empty_when_only_magic_pointer_main_window(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "scripts.selection_snapshot_bridge.get_foreground_window_handle",
+        lambda: 0,
+    )
+    monkeypatch.setattr(
+        "scripts.selection_snapshot_bridge.list_visible_windows",
+        lambda: [
+            {"title": "Magic Pointer", "hwnd": 1, "bbox": [0, 0, 1920, 1080]},
+        ],
+    )
+    assert _window_dicts(0, {"x": 300, "y": 300}) == []
+
+
+def test_capture_snapshot_marks_own_surface_hit(monkeypatch) -> None:
+    # 用户点击坐标落在 MP 主窗口（studio）上：候选窗口被全部排除后，
+    # 快照必须明确标记 magic_pointer_own_surface，并给出"点到 MP 自身
+    # 界面"的摘要，而不是把 MP 自己的 UI 文本当作选中证据。
+    monkeypatch.setattr(
+        "scripts.selection_snapshot_bridge.get_foreground_window_handle",
+        lambda: 0,
+    )
+    monkeypatch.setattr(
+        "scripts.selection_snapshot_bridge.list_visible_windows",
+        lambda: [
+            {"title": "Magic Pointer", "hwnd": 1, "bbox": [0, 0, 500, 1080], "pid": 111},
+            {"title": "notes.txt - Notepad", "hwnd": 2, "bbox": [700, 0, 1920, 1080], "pid": 222},
+        ],
+    )
+    payload = capture_snapshot(
+        None,
+        registry=_FakeRegistry(supported=False),
+        target_point={"x": 300, "y": 300},
+        allow_visual_fallback=False,
+    )
+    assert payload["captureSummary"]["state"] == "own-surface"
+    assert payload["captureSummary"]["label"] == "Magic Pointer 自身界面"
+    trace = payload["selectionSnapshot"]["perception_trace"]
+    assert trace["fallbackReason"] == "magic_pointer_own_surface"
+
+
 def test_probe_error_is_not_reported_as_empty_native_selection() -> None:
     context = AdapterReadContext(
         adapter="uia_text_selection",

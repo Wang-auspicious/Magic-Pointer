@@ -68,7 +68,8 @@ from app.fabric.router import RecipeRouter
 from app.fabric.executors import FabricExecutors
 from app.fabric.context_packet import build_agent_prompt, write_context_packet_artifact
 from app.fabric.settings import SettingsStore
-from app.file_context import format_local_file_context, read_local_file_context, wants_file_content
+from app.file_context import format_local_file_context, read_local_file_context
+from app.grounding.document_context import compile_document_context
 from app.grounding.ocr_mark_selection import select_open_stroke_rect_indexes
 from scripts.ocr_worker_client import (
     OCR_RESULT_BUSY,
@@ -78,6 +79,7 @@ from scripts.ocr_worker_client import (
     sort_blocks_reading_order,
 )
 from scripts._bridge_common import (
+    MAX_SELECTION_CONTEXT_PAYLOAD_BYTES,
     PayloadTooLargeError,
     read_bounded_json_payload,
 )
@@ -111,7 +113,7 @@ def _capture_settings():
 
 
 def read_payload() -> dict[str, Any]:
-    return read_bounded_json_payload()
+    return read_bounded_json_payload(MAX_SELECTION_CONTEXT_PAYLOAD_BYTES)
 
 
 def _window_dicts() -> list[dict[str, Any]]:
@@ -473,7 +475,7 @@ def _enrich_local_file_context(
     snapshot: dict[str, Any] | None,
 ) -> AdapterReadContext | None:
     path = _grounded_local_file_path(app_ctx, snapshot)
-    if path is None or path.suffix.lower() in _IMAGE_FILE_SUFFIXES or not wants_file_content(command):
+    if path is None or path.suffix.lower() in _IMAGE_FILE_SUFFIXES:
         return app_ctx
     local_context = read_local_file_context(str(path), max_chars=60_000)
     artifacts = dict(getattr(app_ctx, "artifacts", {}) or {})
@@ -484,11 +486,31 @@ def _enrich_local_file_context(
         "kind": local_context.kind,
     }
     artifacts["local_file_context"] = local_context.to_dict()
+    document_context = None
+    if local_context.content:
+        document_context = compile_document_context(
+            document_text=local_context.content,
+            marked_text="",
+            document_truncated=local_context.truncated,
+            source_ref={
+                "kind": "local_file",
+                "path": str(path),
+                "name": local_context.name,
+                "size": local_context.size,
+                "mtime": local_context.mtime,
+            },
+            read_method=local_context.method,
+        )
+        artifacts["document_context"] = document_context
     return AdapterReadContext(
         adapter=str(getattr(app_ctx, "adapter", "") or "explorer_file"),
         app=str(getattr(app_ctx, "app", "") or "explorer"),
         window=dict(getattr(app_ctx, "window", {}) or {}),
-        content=format_local_file_context(local_context),
+        content=(
+            str(document_context.get("content") or "")
+            if isinstance(document_context, dict)
+            else format_local_file_context(local_context)
+        ),
         label=str(getattr(app_ctx, "label", "") or path.name),
         method=str(local_context.method or getattr(app_ctx, "method", "") or "local_file:read"),
         capabilities=list(getattr(app_ctx, "capabilities", []) or []),
@@ -969,13 +991,45 @@ def answer_with_read_text_on_model_failure(answer: str, read_text: str) -> str:
     """
     text = str(answer or "")
     excerpt = str(read_text or "").strip()
-    if not text.startswith("AI 调用失败") or not excerpt:
+    if not text.startswith("AI 调用失败"):
         return text
+    if not excerpt:
+        return ""
     truncated = ""
     if len(excerpt) > MODEL_FAILURE_EXCERPT_CHARS:
         excerpt = excerpt[:MODEL_FAILURE_EXCERPT_CHARS]
         truncated = "\n（内容过长，已截断）"
-    return f"{text}\n\n不过你划中的内容已经读到了：\n{excerpt}{truncated}"
+    return f"已读取到以下内容：\n{excerpt}{truncated}"
+
+
+_UNDELIVERABLE_ANSWER_MARKERS = (
+    "AI 调用失败",
+    "视觉模型端点暂时不可用",
+    "未读到任何文本",
+    "uia_probe_timeout",
+)
+
+
+def _delivery_gap_reason(
+    answer: str,
+    app_ctx: AdapterReadContext | None,
+    *,
+    allow_visual: bool = False,
+) -> str | None:
+    """Block a provider failure or evidence gap from masquerading as an answer."""
+    text = str(answer or "").strip()
+    if not text or any(marker.casefold() in text.casefold() for marker in _UNDELIVERABLE_ANSWER_MARKERS):
+        return "model_output_unavailable"
+    if allow_visual:
+        return None
+    content = str(getattr(app_ctx, "content", None) or "").strip()
+    artifacts = dict(getattr(app_ctx, "artifacts", None) or {})
+    document_context = artifacts.get("document_context")
+    if isinstance(document_context, dict):
+        content = content or str(document_context.get("content") or "").strip()
+    if not content:
+        return "grounded_content_unavailable"
+    return None
 
 
 _EXACT_READBACK_PATTERNS = (
@@ -1195,19 +1249,31 @@ def _enrich_screen_region_context(
     )
 
 
-# 选区 ROI 视觉兜底只服务于「明确看图」的请求。点选 txt、划中一段文字、
-# 问文件概况这类请求必须走文件读取与文本模型——选区能裁剪成图不等于
-# 用户要的是图（2026-08-12：点选 txt 问概况全文被 ROI 兜底误送进视觉，
-# 视觉端点瞬时失败时用户看到"看图失败"）。
-_IMAGE_VISION_RE = re.compile(
-    r"图片|截图|看图|这张图|那张图|这张图片|图里|图中的|图上|画面|"
-    r"image|screenshot|photo|describe this image",
-    re.IGNORECASE,
-)
-
-
-def _wants_image_vision(command: str) -> bool:
-    return bool(_IMAGE_VISION_RE.search(str(command or "")))
+def _resolved_content_modality(app_ctx: AdapterReadContext | None) -> str:
+    """Choose the evidence backend from the resolved object, never wording."""
+    if app_ctx is None:
+        return "visual"
+    artifacts = dict(app_ctx.artifacts or {})
+    paths: list[str] = []
+    local_file = artifacts.get("local_file")
+    if isinstance(local_file, dict):
+        paths.append(str(local_file.get("path") or ""))
+    paths.append(str(artifacts.get("path") or ""))
+    for raw in paths:
+        if not raw:
+            continue
+        suffix = Path(raw).suffix.lower()
+        if suffix in _IMAGE_FILE_SUFFIXES:
+            return "image"
+        return "text"
+    document_context = artifacts.get("document_context")
+    if isinstance(document_context, dict) and document_context.get("content_mode") != "unavailable":
+        return "text"
+    if str(app_ctx.content or "").strip():
+        return "text"
+    if int(artifacts.get("ocr_block_count_selected") or 0) > 0:
+        return "text"
+    return "visual"
 
 
 def _vision_failure_message(image_path: Path | str) -> str:
@@ -1235,6 +1301,8 @@ def _screen_region_vision_answer(
     看屏幕指东西——这次截图只用于本次指点，与「截图上传」的默认禁语义不同。
     除此之外（一般问答）仍受 upload_screenshots 门控。
     """
+    if _resolved_content_modality(app_ctx) in {"text", "image"}:
+        return None
     pointing = wants_pointing(command)
     if not pointing and _capture_settings().privacy.upload_screenshots is not True:
         return None
@@ -1368,9 +1436,6 @@ def _local_image_file_answer(
     """If the marked content is a local image file, ask the visual model about it."""
     candidates: list[str] = []
     if app_ctx is not None:
-        content = str(app_ctx.content or "").strip()
-        if content:
-            candidates.append(content)
         artifacts = dict(app_ctx.artifacts or {})
         local_file = artifacts.get("local_file")
         if isinstance(local_file, dict):
@@ -1386,10 +1451,8 @@ def _local_image_file_answer(
     if isinstance(local_file, dict):
         candidates.append(str(local_file.get("path") or ""))
     candidates.append(str(context_artifacts.get("path") or ""))
-    # 注意：capture_path 是全屏截图——绝不能当「用户指向的那张图」。
-    # 用户划的是画布/资源管理器里的某张图，全屏截图里可能同时有好几张图，
-    # 传全屏会让模型回答「另一张图」的内容（点斑马答眼睛就是这么来的）。
-    # 兜底只用选区 ROI（用户划中的那块），ROI 不可用就放弃视觉，走文本。
+    # capture_path is a frame artifact, never proof that the selected object is
+    # a local image file. Only a resolved image SourceRef enters this function.
 
     image_file: Path | None = None
     desktop_dir = _user_desktop_dir()
@@ -1427,35 +1490,7 @@ def _local_image_file_answer(
             return _vision_failure_message(image_file)
         return answer
 
-    # 定位不到本地文件：用选区 ROI（用户划中的那块），而不是全屏截图。
-    # ROI 是「用户明确指向的区域」，全屏是「整个屏幕」——只有前者配得上
-    # 「用户要的是这个图」这个语义。且只服务于明确看图意图的命令：普通
-    # 文本/文件问题（点选 txt、问概况全文）绝不因选区可裁剪就调视觉模型。
-    if not _wants_image_vision(command):
-        return None
-    roi_path = _crop_roi_for_ocr(
-        str((snapshot or {}).get("capture_path") or ""),
-        (snapshot or {}).get("selection_bbox"),
-        (snapshot or {}).get("capture_bbox"),
-    )
-    if roi_path is None:
-        return None
-    try:
-        answer = ask_vision_model(
-            roi_path,
-            command,
-            context_text=_selection_context_text(app_ctx, None),
-        )
-        if str(answer or "").strip().startswith("AI 调用失败"):
-            return _vision_failure_message(roi_path)
-        return answer
-    except Exception:
-        return None
-    finally:
-        try:
-            roi_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+    return None
 
 
 def _context_pack_response(
@@ -2912,6 +2947,27 @@ def main() -> int:
                 print(json.dumps(fabric_response, ensure_ascii=False))
                 return 0 if fabric_response.get("ok") is True else 1
         route_info = {**fast.to_dict(), **general_route}
+
+    delivery_gap = _delivery_gap_reason(
+        answer,
+        app_ctx,
+        allow_visual=bool(local_image_answer or vision_answer),
+    )
+    if delivery_gap is not None:
+        clock.total(ok=False, route="delivery_gate", gap=delivery_gap)
+        print(json.dumps({
+            "ok": False,
+            "prompt": command,
+            "error": delivery_gap,
+            "answer": None,
+            "route": route_info,
+            "selectionContext": None if app_ctx is None else app_ctx.to_dict(),
+            "sourceWindow": target_window,
+            "actionProposals": [],
+            "selectionSessionId": selection_session_id or None,
+            "selectionSnapshotId": selection_snapshot_id,
+        }, ensure_ascii=False))
+        return 1
 
     # An answer may point at the screen while it explains. The markers come out
     # of the text here, at the last moment before it is handed over, so nothing

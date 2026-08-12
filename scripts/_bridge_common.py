@@ -14,6 +14,7 @@ from typing import Any
 
 
 MAX_BRIDGE_PAYLOAD_BYTES = 64 * 1024
+MAX_SELECTION_CONTEXT_PAYLOAD_BYTES = 256 * 1024
 
 
 class PayloadTooLargeError(ValueError):
