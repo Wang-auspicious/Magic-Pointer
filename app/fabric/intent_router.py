@@ -190,9 +190,39 @@ _QUESTION_ACTION_MARKERS = (
     "复制", "提取", "保存", "翻译", "改写", "重写", "总结", "创建", "添加", "发送", "打开", "运行", "识别",
 )
 
+_SUMMARY_REQUEST_MARKERS = (
+    "总结",
+    "概括",
+    "概况",
+    "摘要",
+    "梳理",
+    "summary",
+    "overview",
+)
+
+_SUMMARY_DESTINATION_MARKERS = (
+    "放到",
+    "放入",
+    "写入",
+    "保存到",
+    "存到",
+    "发给",
+    "发到",
+    "填入",
+    "加入",
+    "添加到",
+    "send to",
+    "save to",
+)
+
 
 def _is_information_question(command: str) -> bool:
     value = _normalize(command)
+    # Bare summary/overview requests are answers for the user, not write
+    # recipes. An explicit destination keeps the routed-summary behavior.
+    if any(marker in value for marker in _SUMMARY_REQUEST_MARKERS):
+        if not any(marker in value for marker in _SUMMARY_DESTINATION_MARKERS):
+            return True
     looks_like_question = (
         "?" in value
         or "？" in value

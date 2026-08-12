@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.adapters.base import AdapterCapability, AdapterReadContext, AppAdapter
+from app.file_context import wants_file_content
 from app.adapters.pdf_selection_recovery import recover_local_pdf_selection
 from app.grounding.terminal_evidence import TerminalEvidenceExtractor
 
@@ -211,6 +212,7 @@ def _run_uia_selection_probe(
     *,
     target_point: dict[str, int] | None = None,
     target_region: dict[str, int] | None = None,
+    include_document: bool = False,
     timeout: float = 2.5,
 ) -> UiaProbeResult:
     # 2.5s default, not 1.0s. The probe caps its own UIA work at
@@ -244,6 +246,8 @@ def _run_uia_selection_probe(
                 ])
             except (TypeError, ValueError):
                 pass
+        if include_document:
+            argv.append("--document")
         proc = subprocess.run(
             argv,
             capture_output=True,
@@ -394,6 +398,7 @@ class UiaTextSelectionAdapter(AppAdapter):
         raw_target_region = kwargs.get("target_region")
         target_point = None
         target_region = None
+        include_document = wants_file_content(str(kwargs.get("command") or ""))
         if isinstance(raw_target_point, dict):
             try:
                 target_point = {
@@ -414,20 +419,26 @@ class UiaTextSelectionAdapter(AppAdapter):
                     target_region = None
             except (TypeError, ValueError):
                 target_region = None
+
+        def _run_probe(**probe_kwargs: Any) -> UiaProbeResult:
+            if include_document:
+                probe_kwargs["include_document"] = True
+            return _run_uia_selection_probe(hwnd, **probe_kwargs)
+
         probe = (
-            _run_uia_selection_probe(hwnd, target_region=target_region)
+            _run_probe(target_region=target_region)
             if target_region is not None
-            else _run_uia_selection_probe(hwnd, target_point=target_point)
+            else _run_probe(target_point=target_point)
             if target_point is not None
-            else _run_uia_selection_probe(hwnd)
+            else _run_probe()
         )
 
         def _reprobe() -> UiaProbeResult:
             if target_region is not None:
-                return _run_uia_selection_probe(hwnd, target_region=target_region)
+                return _run_probe(target_region=target_region)
             if target_point is not None:
-                return _run_uia_selection_probe(hwnd, target_point=target_point)
-            return _run_uia_selection_probe(hwnd)
+                return _run_probe(target_point=target_point)
+            return _run_probe()
 
         # 两种重试，原因不同，等的时间也不同。别再把它们并成一条。
         #
@@ -559,6 +570,8 @@ class UiaTextSelectionAdapter(AppAdapter):
             if result_kind == "region_elements"
             else "uia:element-from-point"
             if result_kind == "point_element"
+            else "uia:point-text-range"
+            if result_kind == "point_text_range"
             # Geometry with no readable name: the probe found the box the user
             # pointed at but nothing to read from it. Worth reporting, because it
             # clips the pixel fallback to that box instead of the whole screen.
@@ -577,6 +590,10 @@ class UiaTextSelectionAdapter(AppAdapter):
         )
         rectangles_truncated = bool(data.get("rectangles_truncated"))
         raw_text = text
+        document_text = str(data.get("document_text") or "").strip()
+        if include_document and document_text:
+            text = document_text
+            method = "uia:document-range-from-point"
         recovery_artifacts: JsonDict = {}
         if result_kind == "terminal_buffer":
             terminal_evidence = TerminalEvidenceExtractor().extract(
@@ -700,6 +717,7 @@ class UiaTextSelectionAdapter(AppAdapter):
             "region_elements": list(data.get("region_elements") or [])[:64],
             "truncated": bool(data.get("truncated")),
             "probe_elapsed_ms": data.get("elapsed_ms"),
+            "document_content_chars": len(document_text) if include_document else 0,
             **recovery_artifacts,
         }
         return AdapterReadContext(

@@ -32,6 +32,7 @@ internal static class UiaSelectionProbe
         public bool Ok;
         public string ResultKind = "";
         public string Text = "";
+        public string DocumentText = "";
         public bool Truncated;
         public string ElementName = "";
         public string AutomationId = "";
@@ -82,6 +83,15 @@ internal static class UiaSelectionProbe
         long hwndValue = 0;
         Point? targetPoint = null;
         Rect? targetRegion = null;
+        bool includeDocument = false;
+
+        for (int index = 0; index < args.Length; index++)
+        {
+            if (string.Equals(args[index], "--document", StringComparison.Ordinal))
+            {
+                includeDocument = true;
+            }
+        }
 
         if (args.Length < 1 || !long.TryParse(args[0], out hwndValue) || hwndValue == 0)
         {
@@ -123,7 +133,7 @@ internal static class UiaSelectionProbe
 
         try
         {
-            Task readTask = Task.Run(() => RunProbeCore(hwndValue, targetPoint, targetRegion, result));
+            Task readTask = Task.Run(() => RunProbeCore(hwndValue, targetPoint, targetRegion, includeDocument, result));
             if (!readTask.Wait(UiaProbeHardTimeoutMs))
             {
                 result.Error = "uia_probe_timeout_" + UiaProbeHardTimeoutMs + "ms";
@@ -180,6 +190,7 @@ internal static class UiaSelectionProbe
         long hwndValue,
         Point? targetPoint,
         Rect? targetRegion,
+        bool includeDocument,
         SelectionResult result)
     {
         try
@@ -255,7 +266,7 @@ internal static class UiaSelectionProbe
 
                     if (!result.Ok && targetPoint.HasValue)
                     {
-                        TryPointElement(root, targetPoint.Value, result);
+                        TryPointElement(root, targetPoint.Value, includeDocument, result);
                     }
                     TracePhase("point_element");
                 }
@@ -993,6 +1004,7 @@ internal static class UiaSelectionProbe
     private static void TryPointElement(
         AutomationElement root,
         Point point,
+        bool includeDocument,
         SelectionResult result)
     {
         AutomationElement element = null;
@@ -1015,12 +1027,21 @@ internal static class UiaSelectionProbe
         // answer is not usable, descend the target's own tree instead. This also
         // covers other apps' overlays, IME candidate windows and tooltips.
         bool insideTree = element != null && BelongsToWindowTree(element, root);
+        if (insideTree && TryReadTextRangeAtPoint(element, root, point, includeDocument, result))
+        {
+            return;
+        }
         if (insideTree && TryAcceptPointChain(element, root, point, result))
         {
             return;
         }
 
         AutomationElement descended = FindDeepestElementAtPoint(root, point);
+        if (descended != null && !SameElement(descended, element)
+            && TryReadTextRangeAtPoint(descended, root, point, includeDocument, result))
+        {
+            return;
+        }
         if (descended != null && !SameElement(descended, element) && TryAcceptPointChain(descended, root, point, result))
         {
             return;
@@ -1038,6 +1059,111 @@ internal static class UiaSelectionProbe
             return;
         }
         result.Error = "UI Automation point element had no bounded meaningful ancestor.";
+    }
+
+    private static bool TryReadTextRangeAtPoint(
+        AutomationElement start,
+        AutomationElement root,
+        Point point,
+        bool includeDocument,
+        SelectionResult result)
+    {
+        AutomationElement current = start;
+        TreeWalker walker = TreeWalker.ControlViewWalker;
+        for (int depth = 0; current != null && depth < 16; depth++)
+        {
+            try
+            {
+                object patternObject;
+                if (current.TryGetCurrentPattern(TextPattern.Pattern, out patternObject))
+                {
+                    TextPattern pattern = patternObject as TextPattern;
+                    if (pattern != null)
+                    {
+                        TextPatternRange range = pattern.RangeFromPoint(point);
+                        if (range != null)
+                        {
+                            range.ExpandToEnclosingUnit(TextUnit.Line);
+                            string text = (range.GetText(2048) ?? "").Trim();
+                            if (!string.IsNullOrWhiteSpace(text))
+                            {
+                                result.Ok = true;
+                                result.ResultKind = "point_text_range";
+                                result.Text = text;
+                                result.Truncated = text.Length >= 2048;
+                                if (includeDocument)
+                                {
+                                    try
+                                    {
+                                        result.DocumentText = (pattern.DocumentRange.GetText(MaxTextChars) ?? "").Trim();
+                                    }
+                                    catch
+                                    {
+                                        result.DocumentText = "";
+                                    }
+                                }
+                                result.ElementName = SafeString(current, AutomationElement.NameProperty);
+                                result.AutomationId = SafeString(current, AutomationElement.AutomationIdProperty);
+                                result.ControlType = SafeControlType(current);
+                                result.LocalizedControlType = SafeString(
+                                    current,
+                                    AutomationElement.LocalizedControlTypeProperty);
+                                result.ClassName = SafeString(current, AutomationElement.ClassNameProperty);
+                                // RichEdit Document.Value may repeat the entire
+                                // document. When --document is requested, the
+                                // explicit DocumentRange is the single source of
+                                // truth; do not duplicate it in the metadata
+                                // envelope and trip the bridge payload limit.
+                                result.ElementValue = includeDocument ? "" : SafeValue(current);
+                                result.HelpText = SafeString(current, AutomationElement.HelpTextProperty);
+                                Rect[] rectangles = range.GetBoundingRectangles();
+                                if (rectangles != null)
+                                {
+                                    foreach (Rect rectangle in rectangles)
+                                    {
+                                        if (!rectangle.IsEmpty && rectangle.Width > 0 && rectangle.Height > 0)
+                                        {
+                                            result.RectangleCountTotal++;
+                                            if (result.Rectangles.Count < 32)
+                                            {
+                                                result.Rectangles.Add(rectangle);
+                                            }
+                                            else
+                                            {
+                                                result.RectanglesTruncated = true;
+                                            }
+                                        }
+                                    }
+                                }
+                                result.ElementRectangle = SafeBoundingRectangle(current);
+                                result.RangeCount = 1;
+                                result.Error = "";
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // A provider may expose TextPattern but reject RangeFromPoint;
+                // continue to the next ancestor and preserve point grounding.
+            }
+
+            if (SameElement(current, root))
+            {
+                break;
+            }
+            try
+            {
+                current = walker.GetParent(current);
+            }
+            catch
+            {
+                break;
+            }
+        }
+        return false;
     }
 
     // Walk from `start` up to the window root and take the first element that is
@@ -1751,6 +1877,8 @@ internal static class UiaSelectionProbe
         json.Append(JsonString(dpiAwarenessMode));
         json.Append(",\"text\":");
         json.Append(JsonString(result.Text));
+        json.Append(",\"document_text\":");
+        json.Append(JsonString(result.DocumentText));
         json.Append(",\"truncated\":");
         json.Append(result.Truncated ? "true" : "false");
         json.Append(",\"range_count\":");

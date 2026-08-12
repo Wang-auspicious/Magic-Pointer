@@ -13,7 +13,7 @@ def test_native_text_selection_must_cover_the_supplied_pointer() -> None:
 
 def test_rejected_stale_selection_falls_through_to_element_from_point() -> None:
     rejection = SOURCE.index("RejectSelectionOutsideTargetPoint")
-    point_fallback = SOURCE.index("TryPointElement(root, targetPoint.Value, result)")
+    point_fallback = SOURCE.index("TryPointElement(root, targetPoint.Value, includeDocument, result)")
     assert rejection < point_fallback
 
 
@@ -32,6 +32,14 @@ def test_element_from_point_accepts_chromium_renderer_descendants() -> None:
     assert "SafeProcessId(focused) == result.ProcessId" not in SOURCE
     assert "GetAncestor(candidateHwnd, 2)" in SOURCE
     assert "IsChild(rootHwnd, candidateHwnd)" in SOURCE
+
+
+def test_element_from_point_reads_the_document_line_at_a_point_before_returning_a_container() -> None:
+    point_block = SOURCE.split("private static void TryPointElement", 1)[1].split(
+        "private static bool IsCatchAllPointElement", 1
+    )[0]
+    assert "RangeFromPoint(point)" in point_block
+    assert 'ResultKind = "point_text_range"' in point_block
 
 
 def test_region_enumeration_keeps_elements_touched_by_a_stroke_not_only_centered_inside_it() -> None:

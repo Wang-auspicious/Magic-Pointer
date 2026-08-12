@@ -77,9 +77,30 @@
   transform-origin: left center;
 }
 .mbar[data-mode="determinate"] > i {
-  transform: scaleX(var(--p, 0));
+  transform-origin: left center;
   transition: transform .42s var(--ease-out);
 }
+.mbar-fill-p0 { transform: scaleX(0); }
+.mbar-fill-p5 { transform: scaleX(.05); }
+.mbar-fill-p10 { transform: scaleX(.1); }
+.mbar-fill-p15 { transform: scaleX(.15); }
+.mbar-fill-p20 { transform: scaleX(.2); }
+.mbar-fill-p25 { transform: scaleX(.25); }
+.mbar-fill-p30 { transform: scaleX(.3); }
+.mbar-fill-p35 { transform: scaleX(.35); }
+.mbar-fill-p40 { transform: scaleX(.4); }
+.mbar-fill-p45 { transform: scaleX(.45); }
+.mbar-fill-p50 { transform: scaleX(.5); }
+.mbar-fill-p55 { transform: scaleX(.55); }
+.mbar-fill-p60 { transform: scaleX(.6); }
+.mbar-fill-p65 { transform: scaleX(.65); }
+.mbar-fill-p70 { transform: scaleX(.7); }
+.mbar-fill-p75 { transform: scaleX(.75); }
+.mbar-fill-p80 { transform: scaleX(.8); }
+.mbar-fill-p85 { transform: scaleX(.85); }
+.mbar-fill-p90 { transform: scaleX(.9); }
+.mbar-fill-p95 { transform: scaleX(.95); }
+.mbar-fill-p100 { transform: scaleX(1); }
 .mbar[data-mode="indeterminate"] > i {
   width: 100%; inset: 0 auto 0 0;
   background: transparent;

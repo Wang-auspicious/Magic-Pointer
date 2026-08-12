@@ -54,10 +54,13 @@ assert.deepStrictEqual(state.result, { kind: 'text', answer: 'done' });
 state = transition(state, { type: 'ACTION_START', command: 'confirm result action' });
 assert.strictEqual(state.name, 'processing');
 assert.strictEqual(state.command, 'confirm result action');
-assert.strictEqual(state.result, null);
+assert.deepStrictEqual(state.result, { kind: 'text', answer: 'done' }, 'the original answer remains visible while an action runs');
+assert.strictEqual(state.turns.length, 1, 'confirming an action must not create a second conversation turn');
+assert.strictEqual(state.actionInFlight, true, 'the action must have its own lifecycle flag');
 
-state = transition(state, { type: 'RESULT', result: { kind: 'text', answer: 'confirmed' } });
-assert.strictEqual(state.name, 'result');
+state = transition(state, { type: 'COMPLETE', outcome: { status: 'succeeded', verified: true } });
+assert.strictEqual(state.name, 'dismissing', 'a verified action must close the surface');
+assert.strictEqual(state.turns.length, 1, 'closing an action must preserve the original answer turn');
 
 state = transition(state, { type: 'DISMISS' });
 assert.strictEqual(state.name, 'dismissing');
@@ -206,9 +209,28 @@ chipThread = transition(chipThread, { type: 'SUBMIT', command: '总结' });
 chipThread = transition(chipThread, { type: 'RESULT', result: { text: 'a' } });
 chipThread = transition(chipThread, { type: 'ACTION_START', command: '发到日历' });
 assert.strictEqual(chipThread.name, 'processing');
-assert.strictEqual(chipThread.turns.length, 2, 'a suggested action opens its own turn');
-assert.strictEqual(chipThread.turns[1].ask, '发到日历');
-assert.strictEqual(chipThread.turns[1].status, 'pending');
+assert.strictEqual(chipThread.turns.length, 1, 'a suggested action must not open its own conversational turn');
+assert.strictEqual(chipThread.actionInFlight, true);
+chipThread = transition(chipThread, { type: 'ERROR', error: { message: '动作失败' } });
+assert.strictEqual(chipThread.name, 'result', 'a failed action returns to the original answer surface');
+assert.strictEqual(chipThread.actionInFlight, false);
+assert.strictEqual(chipThread.actionHandled, true, 'a failed action must not show the same approval again');
+
+let agentAction = threadAtCapsule();
+agentAction = transition(agentAction, { type: 'SUBMIT', command: '让 Pi 处理这个' });
+agentAction = transition(agentAction, { type: 'RESULT', result: { kind: 'agent-prompt-draft' } });
+agentAction = transition(agentAction, {
+  type: 'ACTION_START',
+  command: '交给 Pi',
+  actionMode: 'agent_prompt',
+});
+assert.strictEqual(agentAction.turns.length, 2, 'agent dispatch remains a visible second task turn');
+agentAction = transition(agentAction, {
+  type: 'RESULT',
+  result: { kind: 'inline', answer: '已交给 Pi' },
+});
+assert.strictEqual(agentAction.turns[1].status, 'done');
+assert.strictEqual(agentAction.turns[1].result.answer, '已交给 Pi');
 
 // A result with no preceding ask still lands in the thread (runtime-issue
 // capture, ineligible selection) so the surface never renders an orphan card.

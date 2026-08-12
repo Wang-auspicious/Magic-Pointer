@@ -88,10 +88,25 @@ def test_short_human_analysis_commands_skip_capability_classification(tmp_path: 
         decision = router.route(command, object_count=2)
         assert decision.tier == TIER_DETERMINISTIC, (command, decision)
         assert decision.action == ACT_MODEL, (command, decision)
-    summary = router.route("总结下", object_count=2)
-    assert summary.action == ACT_RECIPE
-    assert summary.recipe_id == "text.summarize_route"
+    for command in (
+        "总结下",
+        "这个文件里读到了啥。概况总结。",
+        "帮我概括这段内容",
+    ):
+        summary = router.route(command, object_count=2)
+        assert summary.action == ACT_MODEL, (command, summary)
+        assert summary.recipe_id is None, (command, summary)
+
+    routed = router.route("总结后放到笔记", object_count=2)
+    assert routed.action == ACT_RECIPE
+    assert routed.recipe_id == "text.summarize_route"
     assert classifier_calls == []
+
+
+def test_summary_request_with_explicit_destination_still_routes_to_write_recipe(tmp_path: Path) -> None:
+    decision = _router(tmp_path).route("把总结放到笔记", object_count=1)
+    assert decision.action == ACT_RECIPE
+    assert decision.recipe_id == "text.summarize_route"
 
 
 def test_polite_action_questions_still_run_the_requested_action(tmp_path: Path) -> None:

@@ -222,6 +222,7 @@ const CardRender = (() => {
     if (card.state !== 'running') return null;
     const determinate = Number.isFinite(card.progress);
     const pct = determinate ? Math.round(card.progress * 100) : 0;
+    const progressBucket = Math.max(0, Math.min(100, Math.round(pct / 5) * 5));
     return h('div', { class: 'mcard-rail' }, [
       h('div', {
         class: 'mbar',
@@ -230,7 +231,9 @@ const CardRender = (() => {
         'aria-valuenow': determinate ? String(pct) : null,
         'aria-valuemin': '0',
         'aria-valuemax': '100',
-      }, [h('i', { style: `--p:${determinate ? card.progress.toFixed(3) : 0}` }, [])]),
+      }, [h('i', {
+        class: determinate ? `mbar-fill-p${progressBucket}` : 'mbar-fill-indeterminate',
+      }, [])]),
       h('div', { class: 'mcard-stage' }, [
         h('span', { class: 'mcard-now' }, [card.runningLabel || '正在处理']),
         determinate ? h('em', { class: 'mcard-pct' }, [`${pct}%`]) : null,

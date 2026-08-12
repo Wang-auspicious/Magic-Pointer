@@ -135,7 +135,7 @@
     capsulePlacement: { x: number; y: number; quadrant?: string } | null;
     capsulePlaced: boolean;
     capsuleDragged: boolean;
-    panelPlacement: { side?: string } | null;
+    panelPlacement: { x?: number; y?: number; side?: string } | null;
     resultPlacement: { x: number; y: number } | null;
     resultDragged: boolean;
     consentDismissedForTurn: unknown;
@@ -1019,6 +1019,20 @@
       threadPanel.style.top = `${session.resultPlacement.y}px`;
       return;
     }
+    // Approving a proposal temporarily changes the visible controls, but it
+    // must not cause the completed card to find a new anchor. The old behavior
+    // recalculated after hiding the consent row and could jump over the target
+    // window while the action was running.
+    if (
+      state.actionInFlight
+      && session.panelPlacement
+      && Number.isFinite(session.panelPlacement.x)
+      && Number.isFinite(session.panelPlacement.y)
+    ) {
+      threadPanel.style.left = `${session.panelPlacement.x}px`;
+      threadPanel.style.top = `${session.panelPlacement.y}px`;
+      return;
+    }
     const rect = threadPanel.getBoundingClientRect();
     const width = rect.width || Math.min(380, window.innerWidth - 16);
     const height = rect.height || 96;
@@ -1265,7 +1279,7 @@
       const selected = agentPromptUi.selectedSession;
       const prompt = agentPromptUi.prompt.trim();
       if (!selected || !prompt || !api || typeof api.dispatchAgentPrompt !== 'function') return;
-      dispatch({ type: 'ACTION_START', command: `交给 ${selected.provider}` });
+      dispatch({ type: 'ACTION_START', actionMode: 'agent_prompt', command: `交给 ${selected.provider}` });
       const result = await api.dispatchAgentPrompt({
         selectionSessionToken: session.token,
         prompt,
@@ -1512,6 +1526,7 @@
     const want = answerShape.needsConsent
       && state.name === 'result'
       && !threadPanel.hidden
+      && !state.actionHandled
       && session.consentDismissedForTurn !== currentTurnId
       && Boolean(resultPlainText(resultCard));
     threadPanel.dataset.consent = want ? 'true' : 'false';
@@ -1619,6 +1634,9 @@
       const action = actions.find((a) => a && String(a.id || '') === button.dataset.actionId);
       if (!action) return;
       if (action.kind === 'proposal' && action.actionToken) {
+        button.setAttribute('disabled', 'true');
+        button.dataset.busy = 'true';
+        button.textContent = '处理中';
         dispatch({ type: 'ACTION_START', command: String(action.label || '') });
         if (api && typeof api.executeAction === 'function') {
           api.executeAction({
@@ -1902,6 +1920,7 @@
   function render() {
     const name = state.name;
     stageRoot.dataset.state = name;
+    stageRoot.dataset.actionPending = state.actionInFlight ? 'true' : 'false';
     stageRoot.dataset.selectionVisual = session.selectionVisual;
     renderSelectionStretch();
     stageRoot.dataset.targetGeometryKind = session.targetGeometryKind;
@@ -1953,7 +1972,8 @@
 
     const resultOwnsComposer = (name === 'result' || name === 'error')
       && state.turns.length > 0;
-    const capsuleOpen = name === 'capsule-voice' || name === 'capsule-text' || name === 'processing'
+    const capsuleOpen = name === 'capsule-voice' || name === 'capsule-text'
+      || (name === 'processing' && !state.actionInFlight)
       || ((name === 'result' || name === 'error') && !resultOwnsComposer)
       || (name === 'dismissing' && !capsule.hidden);
     if (capsuleOpen) {

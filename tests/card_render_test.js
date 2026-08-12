@@ -179,6 +179,9 @@ assert.ok(progressCss.includes('var(--ink)'),
   'card processing feedback must use neutral graphite ink');
 assert.ok(!progressCss.includes('linear-gradient'),
   'the disliked colored processing strip must not return in result cards');
+const running = renderCard(cards.normalizeCard({ kind: 'prose', state: 'running', progress: 0.42 }));
+assert.ok(running.includes('mbar-fill-p40'), 'determinate progress should use a CSP-safe class');
+assert.ok(!running.includes('style='), 'card rendering must not inject blocked inline styles');
 
 // ---------------------------------------------------------------------------
 // 失败：要说出哪里断了，并且停在断掉的地方

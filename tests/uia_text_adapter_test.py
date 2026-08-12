@@ -189,6 +189,37 @@ def test_uia_context_reads_meaningful_element_under_pointer_before_pixels(monkey
     assert ctx.artifacts["perception_result_kind"] == "point_element"
 
 
+def test_file_question_expands_a_point_text_range_to_the_document(monkeypatch) -> None:
+    calls = []
+
+    def probe(hwnd, *, target_point=None, include_document=False):
+        calls.append((hwnd, target_point, include_document))
+        return UiaProbeResult(True, {
+            "ok": True,
+            "result_kind": "point_text_range",
+            "hwnd": 1234,
+            "process_id": 5678,
+            "root_hwnd": 1234,
+            "text": "当前行",
+            "document_text": "文件第一行\n文件第二行\n文件第三行",
+            "rectangles": [[100, 200, 160, 28]],
+            "rectangle_count_total": 1,
+            "elapsed_ms": 12,
+        })
+
+    monkeypatch.setattr(uia_module, "_run_uia_selection_probe", probe)
+    ctx = UiaTextSelectionAdapter().read_context(
+        _browser_window(),
+        target_point={"x": 120, "y": 216},
+        command="这个文件里读到了啥。概况总结。",
+    )
+
+    assert calls == [(1234, {"x": 120, "y": 216}, True)]
+    assert ctx.content == "文件第一行\n文件第二行\n文件第三行"
+    assert ctx.method == "uia:document-range-from-point"
+    assert ctx.artifacts["document_content_chars"] == 17
+
+
 def test_uia_context_reads_all_bounded_elements_in_an_enclosed_region(monkeypatch) -> None:
     calls = []
 

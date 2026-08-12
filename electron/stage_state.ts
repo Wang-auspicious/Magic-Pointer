@@ -41,6 +41,9 @@ interface DeliveryProgress {
 }
 
 interface StageMachineState {
+  actionMode: 'agent_prompt' | 'proposal' | null;
+  actionHandled: boolean;
+  actionInFlight: boolean;
   command: string;
   config: { reducedMotion: boolean };
   deliveryProgress: DeliveryProgress | null;
@@ -74,6 +77,9 @@ function recordOf(value: unknown): UnknownRecord | null {
 function initialState(config: unknown = {}): StageMachineState {
   const settings = recordOf(config);
   return {
+    actionMode: null,
+    actionHandled: false,
+    actionInFlight: false,
     name: 'hidden',
     target: null,
     inputMode: null,
@@ -167,13 +173,66 @@ function closeTurn(
 }
 
 function toResult(state: StageMachineState, event: UnknownRecord): StageMachineState {
+  if (state.actionInFlight) {
+    if (state.actionMode === 'agent_prompt') {
+      const result = event.result == null ? null : event.result;
+      return {
+        ...state,
+        name: 'result',
+        actionMode: null,
+        actionHandled: false,
+        actionInFlight: false,
+        result,
+        error: null,
+        notice: null,
+        deliveryProgress: null,
+        ...closeTurn(state, { result }),
+      };
+    }
+    const result = recordOf(event.result);
+    const message = String(result?.statusLabel || result?.answer || '').trim();
+    return {
+      ...state,
+      name: 'result',
+      actionMode: null,
+      actionHandled: true,
+      actionInFlight: false,
+      notice: message ? { message } : state.notice,
+      deliveryProgress: null,
+    };
+  }
   const result = event.result == null ? null : event.result;
-  return { ...state, name: 'result', result, error: null, notice: null, ...closeTurn(state, { result }) };
+  return { ...state, name: 'result', actionHandled: false, result, error: null, notice: null, ...closeTurn(state, { result }) };
 }
 
 function toError(state: StageMachineState, event: UnknownRecord): StageMachineState {
   const error = event.error == null ? { message: 'unknown error' } : event.error;
-  return { ...state, name: 'error', error, notice: null, ...closeTurn(state, { error }) };
+  if (state.actionInFlight) {
+    if (state.actionMode === 'agent_prompt') {
+      return {
+        ...state,
+        name: 'error',
+        actionMode: null,
+        actionHandled: false,
+        actionInFlight: false,
+        error,
+        notice: null,
+        deliveryProgress: null,
+        ...closeTurn(state, { error }),
+      };
+    }
+    const message = String(recordOf(error)?.message || error || '').trim();
+    return {
+      ...state,
+      name: 'result',
+      actionMode: null,
+      actionHandled: true,
+      actionInFlight: false,
+      notice: message ? { message } : state.notice,
+      deliveryProgress: null,
+    };
+  }
+  return { ...state, name: 'error', actionMode: null, actionHandled: false, error, notice: null, ...closeTurn(state, { error }) };
 }
 
 function transition(
@@ -249,7 +308,7 @@ function transition(
     }
 
     case 'processing':
-      if (type === 'COMPLETE') return toDismissing(state);
+      if (type === 'COMPLETE') return toDismissing({ ...state, actionMode: null, actionInFlight: false });
       if (type === 'RESULT') return toResult(state, candidate);
       if (type === 'ERROR') return toError(state, candidate);
       if (type === 'DELIVERY_PROGRESS') {
@@ -273,6 +332,8 @@ function transition(
           name: `capsule-${mode}`,
           inputMode: mode,
           transcript: '',
+          actionMode: null,
+          actionHandled: false,
           result: null,
           error: null,
           deliveryProgress: null,
@@ -286,6 +347,8 @@ function transition(
           ...state,
           name: 'processing',
           command,
+          actionMode: null,
+          actionHandled: false,
           result: null,
           error: null,
           deliveryProgress: null,
@@ -293,14 +356,16 @@ function transition(
         };
       }
       if (state.name === 'result' && type === 'ACTION_START') {        const command = String(candidate.command || '');
+        const actionMode = candidate.actionMode === 'agent_prompt' ? 'agent_prompt' : 'proposal';
         return {
           ...state,
           name: 'processing',
           command,
-          result: null,
-          error: null,
+          actionMode,
+          actionHandled: true,
+          actionInFlight: true,
           deliveryProgress: null,
-          ...openTurn(state, command),
+          ...(actionMode === 'agent_prompt' ? openTurn(state, command) : {}),
         };
       }
       if (state.name === 'result' && type === 'DELIVERY_PROGRESS') {

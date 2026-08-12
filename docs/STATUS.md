@@ -3,7 +3,7 @@
 > 最后核实：2026-08-12。改了行为就回来改这里，别新建一份日期文件。
 > **接手必读**：`docs/HANDOFF_20260812.md`（做什么/从哪继续/警告/Phase D 模板匹配决策）→ `docs/HARNESS_BENCHMARK_20260812.md`（四项目源码基准调研：Hermes/Pi/Kimi Code/OpenHuman，借鉴/规避清单）→ 设计总纲 `docs/design/MAGIC_POINTER_HARNESS_20260811.md`（§15 分阶段、§18 账本、§19 教训、§20 下一步）。
 
-当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-12 最近验证：**Python 全量 1158 项全绿；Node 91 个源文件、133 项测试全绿；TypeScript strict 与 ESLint 全绿；原生宿主 selftest 41/41**。Phase A（画面冻结/捕获时序/WGC 计划 3-8）与 Phase B（并发识别融合）均已完成并通过全量复查；真实冒烟（无界面）：真实窗口 468ms、冻结帧+真实文字识别服务端到端冷 2531ms/温 922ms+562ms。四项目 harness 源码基准调研已完成（`docs/HARNESS_BENCHMARK_20260812.md`，2026-08-12）。下一步：真实桌面验收（用户已同意现在做）→ Phase C 常驻 AccessibilityHost（扩展现有 C# 宿主 uia 服务模式）→ Phase D SurfaceAdapter SDK + 微信适配器 + 模板匹配证据提供者。
+当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-12 最近验证：**Python 全量 1163 项全绿；Node 91 个源文件、133 项测试全绿；TypeScript strict 与 ESLint 全绿；原生宿主 selftest 41/41**。Phase A（画面冻结/捕获时序/WGC 计划 3-8）与 Phase B（并发识别融合）均已完成并通过全量复查；真实冒烟（无界面）：真实窗口 468ms、冻结帧+真实文字识别服务端到端冷 2531ms/温 922ms+562ms。四项目 harness 源码基准调研已完成（`docs/HARNESS_BENCHMARK_20260812.md`，2026-08-12）。真实 Electron 首轮验收已完成但暴露问题，修复已通过 headless + 真实 UIA/桥回放；**修复后的 Electron 真机复验仍是当前门槛**，通过后才进入 Phase C 常驻 AccessibilityHost（扩展现有 C# 宿主 uia 服务模式）→ Phase D SurfaceAdapter SDK + 微信适配器 + 模板匹配证据提供者。
 
 ## 2026-08-11 FrameLease Phase A
 
@@ -28,6 +28,15 @@
 - **Phase B 并发 PerceptionBroker 已完成**（2026-08-11）：统一 Provider 契约（deadline/取消/trace）、EvidenceCandidate、确定性融合评分（层权重+内容+几何覆盖，late/error 永不入选）、SelectionBundle/ObjectGraph（全部候选+融合上下文）；DOM/COM/UIA/OCR 并发竞速，墙钟=最慢提供者（冒烟 p50=110ms/p95=125ms）。OCR 走共享 `scripts/ocr_worker_client.py`（从 selection_bridge 提取，wire 语义不变）。生产 first-nonempty 全部删除（resolve_structured_perception/read_first_context 移除），snapshot/electron 桥接 broker，快照 context 带 `supplementary_evidence`；同快照 OCR 按 (路径,笔迹,选区) 记忆化，region+采样循环不重复 OCR。全量 Python 1155 / Node 133 / typecheck / lint 全绿。
 - 真实冒烟（无 Electron UI）：① 真实窗口（记事本）broker 并发编译 468ms，UIA 探针诚实返回 empty；② 完整链路：真实 GDI 捕获→FrameLease→真实 OCR worker→broker 融合，capture_snapshot 2531ms，UIA 胜出（空白记事本无文档内容），OCR 冷启动首请求超时（诚实 timed_out，worker 常驻后生效）；③ 温 worker 两轮快照：OCR 均并发成功（922ms / 562ms）；④ 微信式场景（无结构化适配器+OCR 唯一证据）已有端到端测试：OCR 文本成主上下文、矩形入选择几何、pixelFallbackUsed 正确；⑤ UIA 胜出+OCR 佐证场景：supplementary_evidence 经 AdapterReadContext.from_dict 往返保留到命令桥。脚本：`scripts/smoke_real_window_broker.py`、`scripts/smoke_e2e_frozen_ocr.py`、`scripts/smoke_warm_ocr_two_rounds.py`。
 - 尚未完成：WGC 像素回读在标准机器的复验（本机 26100 OS 行为异常）、真实 Electron 会话里的 overlay 排除/切屏验收。当前 GDI 是可替换 fallback，不是最终热路径。
+
+## 2026-08-12 真实验收首轮与修复
+
+- 真实 Electron 首轮证据：`data/runtime/electron.log`、`data/runtime/frame-leases/frame-08a3e85caa7b416998ebfae4e3967cbd.png`、`data/runtime/artifacts/19b4f171-38ac-4b6f-ac24-2f2c785ad25b-context-packet.json`。用户命令是「这个文件里读到了啥。概况总结。」但旧路由命中 `text.summarize_route`，provider 降级为 `agent.task`，错误要求确认执行并因 worktree 没找到 key 失败。
+- 已修复：裸「总结/概况/摘要」无目标时强制进入只读模型回答；只有明确「放到/写入/保存到」才进入摘要写入 Recipe。git worktree 自动沿 `.git` 指针读取主仓库同一份用户 secrets，并支持 `MAGIC_POINTER_SECRETS_DIR` 显式覆盖。
+- 已修复 UI 动作生命周期：确认动作不再新增第二轮对话；动作处理中保持原卡坐标、隐藏重复胶囊；验证成功收起舞台；失败回到原卡显示一次性错误，不重复显示确认按钮。
+- 已修复 Notepad/Win32 文档点读：UIA `RangeFromPoint` 先读当前行；命令含文件内容/概况时读取同一 `DocumentRange`，不再把空 `point_region` 容器当成文本。真实 HWND 回放已读出 34,660 字并生成文件级摘要。
+- 已修复舞台卡片 CSP：determinate 进度不再注入 `style="--p"`，改为 CSP 安全的离散进度 class；首轮日志中的 inline-style CSP 警告不再由卡片渲染产生。
+- 本轮状态：**headless 全量已通过；修复后的真实 Electron 交互尚未复验**。复验前不开始 Phase C。
 
 ## 一句话
 

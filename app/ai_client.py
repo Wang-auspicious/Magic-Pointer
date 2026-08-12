@@ -46,15 +46,66 @@ def _plain_error_excerpt(text: str, limit: int = 220) -> str:
         return "\u670d\u52a1\u7aef\u6ca1\u6709\u8fd4\u56de\u53ef\u8bfb\u9519\u8bef\u4fe1\u606f\u3002"
     return text[:limit]
 
+def _worktree_shared_secrets_dir(root: Path = ROOT) -> Path | None:
+    """Resolve the main checkout's ignored secrets for a git worktree."""
+    marker = Path(root) / ".git"
+    try:
+        if not marker.is_file():
+            return None
+        first = marker.read_text(encoding="utf-8").splitlines()[0].strip()
+    except (OSError, IndexError):
+        return None
+    if not first.casefold().startswith("gitdir:"):
+        return None
+    raw_gitdir = first.split(":", 1)[1].strip()
+    if not raw_gitdir:
+        return None
+    gitdir = Path(raw_gitdir)
+    if not gitdir.is_absolute():
+        gitdir = Path(root) / gitdir
+    try:
+        gitdir = gitdir.resolve()
+    except OSError:
+        return None
+    for ancestor in (gitdir, *gitdir.parents):
+        if ancestor.name.casefold() == ".git":
+            return ancestor.parent / "secrets"
+    return None
+
+
+def _secret_directories() -> tuple[Path, ...]:
+    candidates: list[Path] = []
+    configured = os.getenv("MAGIC_POINTER_SECRETS_DIR")
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    candidates.append(SECRETS_DIR)
+    shared = _worktree_shared_secrets_dir()
+    if shared is not None:
+        candidates.append(shared)
+    result: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        try:
+            key = str(candidate.resolve()).casefold()
+        except OSError:
+            key = str(candidate).casefold()
+        if key not in seen:
+            seen.add(key)
+            result.append(candidate)
+    return tuple(result)
+
+
 def read_local_secret(name: str) -> str | None:
     if os.getenv("MAGIC_POINTER_DISABLE_LOCAL_SECRETS") == "1":
         return None
-    path = SECRETS_DIR / name
-    try:
-        value = path.read_text(encoding="utf-8").strip()
-        return value or None
-    except FileNotFoundError:
-        return None
+    for directory in _secret_directories():
+        try:
+            value = (directory / name).read_text(encoding="utf-8").strip()
+        except (FileNotFoundError, OSError):
+            continue
+        if value:
+            return value
+    return None
 
 
 def get_ai_config() -> tuple[str | None, str | None, str]:
