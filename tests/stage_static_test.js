@@ -41,6 +41,9 @@ assert(html.includes('id="processing-shimmer"'));
 assert(html.includes('id="stage-result"'));
 assert(html.includes('id="stage-thread"'),
   'results live inside a thread panel that keeps earlier turns on screen');
+assert(html.includes('id="delivery-receipt"'));
+assert(html.indexOf('id="delivery-receipt"') > html.indexOf('id="stage-thread"'),
+  'the settled receipt must be a sibling after the fixed process shell');
 assert(html.includes('id="stream-viewport"'));
 assert(html.includes('id="stream-scroller"'));
 const viewportIndex = html.indexOf('id="stream-viewport"');
@@ -107,6 +110,8 @@ assert(!css.includes(".stage-thread[data-width-tier='context']"));
 assert(!css.includes(".stage-thread[data-width-tier='wide']"));
 assert(!source.includes('completionWidthTier('),
   'answer length must never resize or re-anchor the process shell');
+assert(!source.includes("threadPanel.dataset.phase = pending ? 'running' : failed ? 'failed' : 'finished'"),
+  'the process shell must never morph into the final receipt');
 const placeThreadStart = source.indexOf('function placeThreadSurface()');
 const placeThreadEnd = source.indexOf('\n  function ', placeThreadStart + 1);
 const placeThreadSource = source.slice(placeThreadStart, placeThreadEnd);
@@ -123,18 +128,16 @@ assert.match(css, /\.stream-viewport\s*\{[^}]*min-height:\s*0[^}]*overflow:\s*hi
 assert.match(css, /\.stream-scroller\s*\{[^}]*height:\s*100%[^}]*overflow-y:\s*auto/s);
 assert(css.includes(".stream-viewport[data-page='refreshing']"));
 assert(source.includes('threadPanel.dataset.turnCount = String(turns.length)'));
-assert(css.includes(".stage-thread[data-phase='finished'][data-turn-count='1'] .thread-title"),
-  'a one-turn completion must not repeat the task title under TASK FINISHED');
-assert(source.includes("threadPanel.dataset.consent = want ? 'true' : 'false'"),
-  'the card must expose whether its approval footer is active');
+assert(source.includes("deliveryReceipt.dataset.consent = want ? 'true' : 'false'"),
+  'the receipt must expose whether its approval footer is active');
 assert(!source.includes('consentBox.style.left ='),
   'approval is part of the completion card and must not be positioned as a detached popover');
 assert(!source.includes('consentBox.style.top ='),
   'approval is part of the completion card and must not be positioned as a detached popover');
-assert(source.includes("threadPanel.dataset.phase = pending ? 'running' : failed ? 'failed' : 'finished'"));
-assert(source.includes("threadEyebrowText.textContent = pending ? 'WORKING' : failed ? 'NEEDS ATTENTION' : 'TASK FINISHED'"));
-assert(source.includes("pending ? '#ic-circle' : failed ? '#ic-warn' : '#ic-check'"),
-  'WORKING and NEEDS ATTENTION must not reuse the finished checkmark');
+assert(source.includes("threadPanel.dataset.phase = 'running'"));
+assert(source.includes("receiptEyebrowText.textContent = failed ? 'NEEDS ATTENTION' : 'TASK FINISHED'"));
+assert(source.includes("failed ? '#ic-warn' : '#ic-check'"),
+  'a failed receipt must not reuse the finished checkmark');
 assert(source.includes("capsuleInput.placeholder = name === 'processing' ? '正在处理…'"),
   'the neutral processing capsule must state what it is doing');
 assert(source.includes("const resultOwnsComposer = (name === 'result' || name === 'error')"),

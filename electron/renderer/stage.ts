@@ -58,6 +58,21 @@
   const streamViewport = document.getElementById('stream-viewport') as HTMLElement;
   const streamScroller = document.getElementById('stream-scroller') as HTMLElement;
   const threadPanel = document.getElementById('stage-thread') as HTMLElement;
+  const deliveryReceipt = document.getElementById('delivery-receipt') as HTMLElement;
+  const receiptResult = document.getElementById('receipt-result') as HTMLElement;
+  const receiptTitle = document.getElementById('receipt-title') as HTMLElement;
+  const receiptEyebrow = document.getElementById('receipt-eyebrow') as HTMLElement;
+  const receiptEyebrowText = document.getElementById('receipt-eyebrow-text') as HTMLElement;
+  const receiptCount = document.getElementById('receipt-count') as HTMLElement;
+  const receiptCopy = document.getElementById('receipt-copy') as HTMLButtonElement;
+  const receiptFollowup = document.getElementById('receipt-followup') as HTMLInputElement;
+  const receiptSend = document.getElementById('receipt-send') as HTMLButtonElement;
+  const receiptRetry = document.getElementById('receipt-retry') as HTMLButtonElement;
+  const receiptClose = document.getElementById('receipt-close') as HTMLButtonElement;
+  const receiptConsent = document.getElementById('receipt-consent') as HTMLElement;
+  const receiptConsentTarget = document.getElementById('receipt-consent-target') as HTMLElement;
+  const receiptConsentReject = document.getElementById('receipt-consent-reject') as HTMLButtonElement;
+  const receiptConsentApprove = document.getElementById('receipt-consent-approve') as HTMLButtonElement;
   const threadTitle = document.getElementById('thread-title') as HTMLElement;
   const threadEyebrow = document.getElementById('thread-eyebrow') as HTMLElement;
   const threadEyebrowText = document.getElementById('thread-eyebrow-text') as HTMLElement;
@@ -131,6 +146,7 @@
   // Signature of the turns currently in the DOM, so an unchanged thread is
   // never rebuilt (see renderThread).
   let renderedTurnSignature = '';
+  let renderedReceiptSignature = '';
   // Wall clock for the pending turn's elapsed label.
   let waitTimer: ReturnType<typeof setTimeout> | null = null;
   let waitStartedAt = 0;
@@ -151,6 +167,7 @@
     capsulePlaced: boolean;
     capsuleDragged: boolean;
     panelPlacement: PanelPlacement | null;
+    receiptPlacement: PanelPlacement | null;
     consentDismissedForTurn: unknown;
     selectionCount: number;
     // 选中内容的字数（不是内容）。拉伸手势要把「屏幕上几行」换算成「多少字」，
@@ -180,6 +197,7 @@
     capsulePlaced: false,
     capsuleDragged: false,
     panelPlacement: null,
+    receiptPlacement: null,
     consentDismissedForTurn: null,
     selectionCount: 1,
     // 选中内容的字数（不是内容）。拉伸手势要把「屏幕上几行」换算成「多少字」，
@@ -602,6 +620,7 @@
       || isInsideStageSurface(x, y, selectionStretch)
       || isInsideStageSurface(x, y, errorCard)
       || isInsideStageSurface(x, y, consentBox)
+      || isInsideStageSurface(x, y, deliveryReceipt)
       || isInsideStageSurface(x, y, deliveryBox)
       || isInsideStageSurface(x, y, noticeBox)
       || isInsideStageSurface(x, y, passageExpand);
@@ -712,7 +731,7 @@
     // `processing` in particular: the thread and its composer are both on
     // screen while a turn runs, and dragging them there used to fall straight
     // through and select text in the app underneath.
-    if (!capsule.hidden || !threadPanel.hidden) return true;
+    if (!capsule.hidden || !threadPanel.hidden || !deliveryReceipt.hidden) return true;
     const hasEnabledButton = (element: HTMLElement) => !element.hidden
       && Boolean(element.querySelector('button:not([disabled])'));
     return hasEnabledButton(chipsBox)
@@ -738,7 +757,8 @@
   function visibleStageRegions() {
     // consentBox 是「要送出去」那一路的点头按钮：它悬在胶囊下方，若不在
     // shape 区域内，点击会穿透到下层应用，整个同意流程点不响。
-    return [targetingOutline, frozenGlow, capsule, threadPanel, errorCard, chipsBox, consentBox, deliveryBox, passageExpand]
+    return [targetingOutline, frozenGlow, capsule, threadPanel, deliveryReceipt, errorCard,
+      chipsBox, consentBox, receiptConsent, deliveryBox, passageExpand]
       .filter((element) => !element.hidden)
       .map((element) => ({ element, rect: element.getBoundingClientRect() }))
       .filter(({ rect }) => rect.width > 0 && rect.height > 0)
@@ -765,9 +785,11 @@
       elements.push(capsule);
     }
     if (!threadPanel.hidden) elements.push(threadPanel);
+    if (!deliveryReceipt.hidden) elements.push(deliveryReceipt);
     if (!passageExpand.hidden) elements.push(passageExpand);
     if (!consentBox.hidden) elements.push(consentBox);
-    for (const container of [chipsBox, threadPanel, errorCard]) {
+    if (!receiptConsent.hidden) elements.push(receiptConsent);
+    for (const container of [chipsBox, threadPanel, deliveryReceipt, errorCard]) {
       if (container.hidden) continue;
       elements.push(...container.querySelectorAll('button:not([disabled])'));
     }
@@ -1053,6 +1075,29 @@
     }) as PanelPlacement;
     session.panelPlacement = placement;
     applyPanelPlacement(threadPanel, placement);
+  }
+
+  function placeDeliveryReceipt() {
+    const newest = state.turns.at(-1);
+    const focus = isUsableTargetRect(state.target)
+      ? state.target
+      : (session.pointer ? { ...session.pointer, width: 0, height: 0 } : null);
+    const deliver = deliveryReceipt.dataset.shape === 'deliver';
+    const placement = anchor.chooseStablePanelPlacement({
+      previous: session.receiptPlacement,
+      sessionToken: `${session.token || 'stage'}:receipt:${newest?.id || 'result'}`,
+      source: isUsableTargetRect(session.targetWindowRect) ? session.targetWindowRect : null,
+      focus,
+      surface: { width: deliver ? 840 : 560, height: deliver ? 360 : 480 },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+    }) as PanelPlacement;
+    session.receiptPlacement = placement;
+    deliveryReceipt.style.left = `${placement.x}px`;
+    deliveryReceipt.style.top = `${placement.y}px`;
+    deliveryReceipt.style.setProperty('--receipt-width', `${placement.width}px`);
+    deliveryReceipt.style.setProperty('--receipt-height', `${placement.height}px`);
+    deliveryReceipt.dataset.side = placement.side;
+    deliveryReceipt.dataset.placementMode = placement.mode;
   }
 
   function anchorCapsuleToTarget(width: number) {
@@ -1458,6 +1503,7 @@
   // The thread bar replaces the per-answer toolbar: with the composer always
   // live underneath, a "追问" button is redundant — you just type.
   threadCopy.addEventListener('click', () => copyResultText(resultCard, threadCopy));
+  receiptCopy.addEventListener('click', () => copyResultText(receiptResult, receiptCopy));
 
   // --- 追问条 -----------------------------------------------------------------
   // 底栏那条输入不是第二个输入框：它和胶囊走同一条提交路径，只是手更近——
@@ -1482,6 +1528,26 @@
   threadSend.addEventListener('mousedown', (event) => event.preventDefault());
   threadSend.addEventListener('click', submitFollowup);
 
+  function syncReceiptFollowupReady() {
+    receiptSend.dataset.ready = receiptFollowup.value.trim() ? 'true' : 'false';
+  }
+
+  function submitReceiptFollowup() {
+    const text = receiptFollowup.value.trim();
+    if (!text) return;
+    receiptFollowup.value = '';
+    syncReceiptFollowupReady();
+    submitCommand(text);
+  }
+
+  receiptFollowup.addEventListener('input', syncReceiptFollowupReady);
+  receiptFollowup.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') submitReceiptFollowup();
+    else if (event.key === 'Escape') requestDismiss();
+  });
+  receiptSend.addEventListener('mousedown', (event) => event.preventDefault());
+  receiptSend.addEventListener('click', submitReceiptFollowup);
+
   // --- 点头的那一下 -------------------------------------------------------------
   // 只有「要送出去」的那一类才有。定稿的那段话先回到问题框里，你看着它按同意，
   // 才真的往别人的窗口里写。拒绝＝什么都不做，框留着，可以继续改。
@@ -1489,13 +1555,13 @@
     const currentTurnId = state.turns.at(-1)?.id ?? null;
     const want = answerShape.needsConsent
       && state.name === 'result'
-      && !threadPanel.hidden
+      && !deliveryReceipt.hidden
       && session.consentDismissedForTurn !== currentTurnId
-      && Boolean(resultPlainText(resultCard));
-    threadPanel.dataset.consent = want ? 'true' : 'false';
+      && Boolean(resultPlainText(receiptResult));
+    deliveryReceipt.dataset.consent = want ? 'true' : 'false';
     if (!want) {
-      if (!consentBox.hidden) {
-        consentBox.hidden = true;
+      if (!receiptConsent.hidden) {
+        receiptConsent.hidden = true;
         scheduleHitRegionRefresh();
       }
       // 新的一轮重新点亮同意按钮：上一轮的写入早已结束或失败。
@@ -1504,22 +1570,22 @@
     }
     // 那段话只在框刚出现的那一下复制回去一次。之后用户改了框里的字，
     // 任何一次重画（NOTICE、模型健康、语音状态）都不能把它改回原样。
-    consentTarget.textContent = session.targetAppLabel
+    receiptConsentTarget.textContent = session.targetAppLabel
       ? `写回 ${session.targetAppLabel}`
       : '写回你刚才那个窗口';
-    if (consentBox.hidden) {
+    if (receiptConsent.hidden) {
       resetConsentButton();
-      const text = resultPlainText(resultCard);
+      const text = resultPlainText(receiptResult);
       if (capsuleInput.value.trim() !== text) capsuleInput.value = text;
-      consentBox.hidden = false;
+      receiptConsent.hidden = false;
       scheduleHitRegionRefresh();
     }
   }
 
-  consentReject.addEventListener('click', () => {
+  receiptConsentReject.addEventListener('click', () => {
     session.consentDismissedForTurn = state.turns.at(-1)?.id ?? null;
-    consentBox.hidden = true;
-    threadPanel.dataset.consent = 'false';
+    receiptConsent.hidden = true;
+    deliveryReceipt.dataset.consent = 'false';
     capsuleInput.value = '';
     resetConsentButton();
     scheduleHitRegionRefresh();
@@ -1530,23 +1596,29 @@
   let consentBusy = false;
   function resetConsentButton() {
     consentBusy = false;
-    consentApprove.disabled = false;
-    consentApprove.textContent = '同意';
+    receiptConsentApprove.disabled = false;
+    receiptConsentApprove.textContent = '同意';
   }
-  consentApprove.addEventListener('click', () => {
+  receiptConsentApprove.addEventListener('click', () => {
     if (consentBusy) return;
-    const text = capsuleInput.value.trim() || resultPlainText(resultCard);
+    const text = capsuleInput.value.trim() || resultPlainText(receiptResult);
     if (!text || !api || typeof api.insertResultText !== 'function') return;
     consentBusy = true;
-    consentApprove.disabled = true;
-    consentApprove.textContent = '写入中';
+    receiptConsentApprove.disabled = true;
+    receiptConsentApprove.textContent = '写入中';
     api.insertResultText({ text, selectionSessionToken: session.token });
   });
   threadClose.addEventListener('click', () => dispatch({ type: 'DISMISS' }));
+  receiptClose.addEventListener('click', () => dispatch({ type: 'DISMISS' }));
   // 重问一次：把上一轮问过的那句话原样再提交一遍。参考图里那张提案卡左下角
   // 那个重跑图标就是这件事——不满意的时候，最省事的动作是「再来一次」，
   // 而不是把问题重新打一遍。
   threadRetry.addEventListener('click', () => {
+    const last = [...state.turns].reverse().find((turn) => turn.status !== 'pending');
+    const ask = String(last?.ask || '').trim();
+    if (ask) submitCommand(ask);
+  });
+  receiptRetry.addEventListener('click', () => {
     const last = [...state.turns].reverse().find((turn) => turn.status !== 'pending');
     const ask = String(last?.ask || '').trim();
     if (ask) submitCommand(ask);
@@ -1715,11 +1787,9 @@
     waitTimer = setInterval(paint, 500);
   }
 
-  // Turns are rebuilt only when one is added or settles. Skipping the no-op
-  // re-render keeps the scroll position and, more importantly, does not wipe
-  // the agent-prompt textarea while the user is editing it.
-  function renderThread(turns: any[]) {
-    const signature = turns.map((turn) => `${turn.id}:${turn.status}`).join(',');
+  function renderStreamShell(liveTurn: any) {
+    const turns = [liveTurn];
+    const signature = `${liveTurn.id}:${liveTurn.status}`;
     if (signature !== renderedTurnSignature) {
       renderedTurnSignature = signature;
       const existing = new Map();
@@ -1738,51 +1808,73 @@
     }
     threadCount.textContent = turns.length > 1 ? `${turns.length} 轮` : '';
     threadCount.hidden = turns.length <= 1;
-    const pending = turns.some((turn) => turn.status === 'pending');
     threadPanel.dataset.turnCount = String(turns.length);
-    syncWaitClock(pending);
-    // 眉毛行写的是你问的那句话。参考里那张卡的标题就是这次任务本身
-    // （"DietControl landing page update"），不是一个产品名。
-    //
-    // 写上去之后第一轮那行 .turn-ask 就得收起来——同一句话在一张卡上出现两次，
-    // 第二次不提供任何信息，只是把卡撑高。第二轮起照常显示：那时候标题说的是
-    // 整场对话，行内那句说的是这一轮。
+    syncWaitClock(true);
     const firstAsk = String(turns[0]?.ask || '').trim();
     threadTitle.textContent = firstAsk || '选中的内容';
     threadTitle.title = firstAsk;
-    // 眉毛照抄参考里那行 `▽ TASK FINISHED`：它说的是这张卡此刻的状态，
-    // 用等宽 + 拉开的字距，因为在这套版式里等宽始终代表「机器说的事实」。
-    const failed = turns[turns.length - 1]?.status === 'failed';
-    const eyebrowState = pending ? 'running' : failed ? 'failed' : 'done';
-    threadPanel.dataset.phase = pending ? 'running' : failed ? 'failed' : 'finished';
-    threadEyebrow.dataset.state = eyebrowState;
-    threadEyebrow.querySelector('use')?.setAttribute(
-      'href',
-      pending ? '#ic-circle' : failed ? '#ic-warn' : '#ic-check',
-    );
-    threadEyebrowText.textContent = pending ? 'WORKING' : failed ? 'NEEDS ATTENTION' : 'TASK FINISHED';
+    threadPanel.dataset.phase = 'running';
+    threadEyebrow.dataset.state = 'running';
+    threadEyebrow.querySelector('use')?.setAttribute('href', '#ic-circle');
+    threadEyebrowText.textContent = 'WORKING';
     const firstAskRow = resultCard.firstElementChild?.querySelector<HTMLElement>('.turn-ask');
     if (firstAskRow) firstAskRow.hidden = Boolean(firstAsk);
-    // 还在跑的时候没有可复制的东西。一个点了没反应的按钮比一个明显不能点的
-    // 按钮更让人以为是坏了。
-    const settled = !pending && turns.some((turn) => turn.status === 'done');
-    threadCopy.disabled = !settled;
-    // 追问框绑当前这张卡在讲什么，用户因此不用交代背景（Vida.md §3 第 5 条）。
+    threadCopy.disabled = true;
     threadFollowup.placeholder = firstAsk
       ? `继续问关于「${firstAsk.slice(0, 12)}${firstAsk.length > 12 ? '…' : ''}」的`
       : '继续问点什么…';
-    // 这一轮定下来之后，形态才算数：桥可能在结果里明说，也可能要靠命令猜。
-    const newest = turns[turns.length - 1];
-    if (shapePolicy && settled) {
+    hidePassageExpand();
+  }
+
+  function renderDeliveryReceipt(turns: any[]) {
+    const settledTurns = turns.filter((turn) => turn.status !== 'pending');
+    const signature = settledTurns.map((turn) => `${turn.id}:${turn.status}`).join(',');
+    if (signature !== renderedReceiptSignature) {
+      renderedReceiptSignature = signature;
+      receiptResult.replaceChildren(...settledTurns.map((turn) => buildTurn(turn)));
+    }
+    syncWaitClock(false);
+    const firstAsk = String(settledTurns[0]?.ask || '').trim();
+    const newest = settledTurns.at(-1);
+    const failed = newest?.status === 'failed';
+    receiptTitle.textContent = firstAsk || '选中的内容';
+    receiptTitle.title = firstAsk;
+    receiptCount.textContent = settledTurns.length > 1 ? `${settledTurns.length} 轮` : '';
+    receiptCount.hidden = settledTurns.length <= 1;
+    receiptEyebrow.dataset.state = failed ? 'failed' : 'done';
+    receiptEyebrow.querySelector('use')?.setAttribute('href', failed ? '#ic-warn' : '#ic-check');
+    receiptEyebrowText.textContent = failed ? 'NEEDS ATTENTION' : 'TASK FINISHED';
+    const firstAskRow = receiptResult.firstElementChild?.querySelector<HTMLElement>('.turn-ask');
+    if (firstAskRow) firstAskRow.hidden = Boolean(firstAsk);
+    if (shapePolicy && newest?.status === 'done') {
       answerShape = shapePolicy.answerShape({
-        result: newest?.result,
-        command: String(newest?.ask || firstAsk || ''),
+        result: newest.result,
+        command: String(newest.ask || firstAsk || ''),
       });
     }
-    threadPanel.dataset.shape = answerShape.shape;
+    deliveryReceipt.dataset.shape = answerShape.shape;
+    receiptCopy.disabled = !settledTurns.some((turn) => turn.status === 'done');
+    receiptFollowup.placeholder = firstAsk
+      ? `继续问关于「${firstAsk.slice(0, 12)}${firstAsk.length > 12 ? '…' : ''}」的`
+      : '继续问点什么…';
     syncConsent();
-    // 卡重画过，之前记住的那段选区已经指向摘掉的节点了。
     hidePassageExpand();
+  }
+
+  function renderSurfaces(turns: any[]) {
+    const liveTurn = turns.find((turn) => turn.status === 'pending') || null;
+    threadPanel.hidden = liveTurn == null;
+    deliveryReceipt.hidden = liveTurn != null;
+    if (liveTurn) {
+      renderStreamShell(liveTurn);
+      renderedReceiptSignature = '';
+      receiptResult.replaceChildren();
+      receiptConsent.hidden = true;
+      placeThreadSurface();
+      return;
+    }
+    renderDeliveryReceipt(turns);
+    placeDeliveryReceipt();
   }
 
   function clearChips() {
@@ -1852,7 +1944,7 @@
   // (design §2.2: no fake foreign-app animation).
   function renderDelivery(name: string) {
     const progress = state.deliveryProgress;
-    const anchorEl = name === 'processing' ? capsule : name === 'result' ? threadPanel : null;
+    const anchorEl = name === 'processing' ? capsule : name === 'result' ? deliveryReceipt : null;
     if (!progress || !anchorEl || anchorEl.hidden) {
       resetDeliveryBox();
       return;
@@ -1873,6 +1965,7 @@
     resetDeliveryBox();
     hidePassageExpand();
     resultCard.replaceChildren();
+    receiptResult.replaceChildren();
     errorCard.replaceChildren();
     capsuleInput.value = '';
     meta.selectionSource = null;
@@ -1888,12 +1981,13 @@
     targetSweepTimer = null;
     targetingOutline.classList.remove('is-visible');
     capsule.classList.remove('is-entering', 'is-exiting');
-    [targetingOutline, frozenGlow, capsule, shimmer, threadPanel, errorCard,
-      chipsBox, consentBox, deliveryBox, passageExpand].forEach((el) => {
+    [targetingOutline, frozenGlow, capsule, shimmer, threadPanel, deliveryReceipt, errorCard,
+      chipsBox, consentBox, receiptConsent, deliveryBox, passageExpand].forEach((el) => {
       el.hidden = true;
     });
     resultCard.replaceChildren();
     renderedTurnSignature = '';
+    renderedReceiptSignature = '';
     syncWaitClock(false);
   }
 
@@ -2015,16 +2109,15 @@
     // Chips only while the capsule is awaiting input (never during processing).
     renderChips(name === 'capsule-voice' || name === 'capsule-text');
 
-    // The thread is driven by `turns`, not by the latest result, so a question
-    // and its answer stay on screen once a follow-up is under way.
     if (state.turns.length && name !== 'hidden') {
-      renderThread(state.turns);
-      threadPanel.hidden = false;
-      placeThreadSurface();
+      renderSurfaces(state.turns);
     } else {
       threadPanel.hidden = true;
+      deliveryReceipt.hidden = true;
       renderedTurnSignature = '';
+      renderedReceiptSignature = '';
       resultCard.replaceChildren();
+      receiptResult.replaceChildren();
       syncWaitClock(false);
     }
 
@@ -2268,6 +2361,7 @@
       session.capsulePlaced = false;
       session.capsuleDragged = false;
       session.panelPlacement = null;
+      session.receiptPlacement = null;
       session.consentDismissedForTurn = null;
       session.selectionCount = 1;
       session.voiceState = 'idle';

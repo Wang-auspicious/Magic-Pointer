@@ -112,6 +112,45 @@
           </button>
         </footer>
       </section>
+      <section id="delivery-receipt" class="delivery-receipt" aria-label="任务结果" hidden>
+        <header class="receipt-head">
+          <div class="thread-head-row">
+            <span id="receipt-eyebrow" class="thread-eyebrow" data-state="done">
+              <svg aria-hidden="true"><use href="#ic-check" /></svg><em id="receipt-eyebrow-text">TASK FINISHED</em>
+            </span>
+            <span class="thread-head-spacer"></span>
+            <button type="button" id="receipt-close" class="thread-icon is-close" data-no-drag="1"
+                    aria-label="关闭" title="关闭">
+              <svg aria-hidden="true"><use href="#ic-x" /></svg>
+            </button>
+          </div>
+          <b id="receipt-title" class="receipt-title"></b>
+        </header>
+        <div class="receipt-viewport">
+          <div id="receipt-result" class="receipt-result" role="log" aria-live="polite"></div>
+        </div>
+        <div id="receipt-consent" class="capsule-consent" role="group" aria-label="要不要写出去" hidden>
+          <span id="receipt-consent-target" class="consent-target"></span>
+          <button type="button" id="receipt-consent-reject" class="thread-btn" data-no-drag="1">拒绝</button>
+          <button type="button" id="receipt-consent-approve" class="thread-btn is-solid" data-no-drag="1">同意</button>
+        </div>
+        <footer class="receipt-bar">
+          <button type="button" id="receipt-retry" class="thread-icon" data-no-drag="1"
+                  aria-label="重问一次" title="重问一次">
+            <svg aria-hidden="true"><use href="#ic-redo" /></svg>
+          </button>
+          <input type="text" id="receipt-followup" class="thread-followup" data-no-drag="1"
+                 autocomplete="off" spellcheck="false" aria-label="继续追问" />
+          <span id="receipt-count" class="thread-count"></span>
+          <button type="button" id="receipt-copy" class="thread-icon" data-no-drag="1"
+                  aria-label="复制" title="复制">
+            <svg aria-hidden="true"><use href="#ic-copy" /></svg>
+          </button>
+          <button type="button" id="receipt-send" class="thread-send" data-no-drag="1" aria-label="发送追问">
+            <svg aria-hidden="true"><use href="#ic-arrow-up" /></svg>
+          </button>
+        </footer>
+      </section>
       <div id="stage-error" class="stage-error" role="alert" hidden></div>
       <div id="delivery-progress" class="delivery-progress" hidden>
         <span id="delivery-label" class="delivery-label"></span>

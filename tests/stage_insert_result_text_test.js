@@ -47,11 +47,11 @@ assert(handlerBody.includes('if (!selectionSessions.get(selectionSessionToken))'
 
 // The 填入 action exists and sends what is actually on screen, so an edited or
 // re-asked answer is what travels. The entry point moved from a thread-bar
-// button to the capsule's consent approve (2026-08-07 Vida card redesign);
+// button to the settled receipt's consent approve;
 // the renderer still may not name a window or point.
-assert(stageHtml.includes('id="thread-copy"'));
-assert(stageJs.includes('consentApprove.addEventListener'));
-assert(stageJs.includes('const text = capsuleInput.value.trim() || resultPlainText(resultCard);'));
+assert(stageHtml.includes('id="receipt-copy"'));
+assert(stageJs.includes('receiptConsentApprove.addEventListener'));
+assert(stageJs.includes('const text = capsuleInput.value.trim() || resultPlainText(receiptResult);'));
 assert(stageJs.includes('api.insertResultText({ text, selectionSessionToken: session.token })'));
 
 // The bridge decides the verdict; the renderer has no success wording of its own
