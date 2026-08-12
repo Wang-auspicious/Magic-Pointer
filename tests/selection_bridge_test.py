@@ -1037,3 +1037,60 @@ def test_screen_region_vision_failure_does_not_steal_the_text_answer(monkeypatch
     )
 
     assert result is None, "视觉失败必须交回文本路径，而不是把 AI 调用失败的文案当最终回答"
+
+
+def test_pointing_vision_failure_uses_local_sentence_not_model_error(monkeypatch, tmp_path) -> None:
+    capture = tmp_path / "screen.png"
+    capture.write_bytes(b"png-bytes")
+    monkeypatch.setattr(
+        selection_bridge,
+        "ask_vision_model",
+        lambda *_args, **_kwargs: "AI 调用失败：模型端点拒绝了密钥（HTTP 401/403）。已跳过模型调用。",
+    )
+    snapshot = {
+        "capture_path": str(capture),
+        "annotated_path": str(tmp_path / "annotated.png"),
+        "selection_bbox": [0, 0, 10, 10],
+        "capture_bbox": [0, 0, 100, 100],
+    }
+
+    result = selection_bridge._screen_region_vision_answer(
+        "这个界面哪个按钮是发送",
+        {"title": "Notepad"},
+        None,
+        snapshot,
+    )
+
+    assert result is not None
+    assert not str(result).startswith("AI 调用失败"), "不得把模型错误细节当最终回答"
+    assert "视觉模型端点暂时不可用" in str(result)
+
+
+def test_local_image_vision_failure_uses_local_sentence(monkeypatch, tmp_path) -> None:
+    image_file = tmp_path / "photo.png"
+    image_file.write_bytes(b"png-bytes")
+    monkeypatch.setattr(
+        selection_bridge,
+        "ask_vision_model",
+        lambda *_args, **_kwargs: "AI 调用失败：模型端点拒绝了密钥（HTTP 401/403）。已跳过模型调用。",
+    )
+    from app.adapters.base import AdapterReadContext
+
+    app_ctx = AdapterReadContext(
+        adapter="explorer_file",
+        app="explorer",
+        content=str(image_file),
+        label="photo.png",
+        method="explorer:test",
+        artifacts={"local_file": {"path": str(image_file), "kind": "file"}},
+    )
+
+    result = selection_bridge._local_image_file_answer(
+        "这张图里有什么",
+        app_ctx,
+        {"context": app_ctx.to_dict()},
+    )
+
+    assert result is not None
+    assert not str(result).startswith("AI 调用失败"), "不得把模型错误细节当最终回答"
+    assert "视觉模型端点暂时不可用" in str(result)

@@ -1195,6 +1195,19 @@ def _enrich_screen_region_context(
     )
 
 
+def _vision_failure_message(image_path: Path | str) -> str:
+    """A local, honest sentence for a failed vision call.
+
+    Never echo the gateway's raw error into the bubble: the user cannot act on
+    "HTTP 400 INVALID_ARGUMENT" and it reads as the whole product being broken.
+    The image stays local, so the retry path is real.
+    """
+    return (
+        "这次看图没有成功：视觉模型端点暂时不可用，无法读取图片内容。\n\n"
+        f"截图和对象已保存在本地：{image_path}\n稍后可以直接重试。"
+    )
+
+
 def _screen_region_vision_answer(
     command: str,
     target_window: dict[str, Any] | None,
@@ -1224,7 +1237,7 @@ def _screen_region_vision_answer(
             full = image_path.with_name(f"full-{image_path.stem}.png")
             image.save(full)
             try:
-                return ask_vision_model(
+                answer = ask_vision_model(
                     full,
                     command,
                     context_text=(
@@ -1235,6 +1248,9 @@ def _screen_region_vision_answer(
                         "Coordinates must match the screenshot size. Use at most 3 points."
                     ),
                 )
+                if str(answer or "").strip().startswith("AI 调用失败"):
+                    return _vision_failure_message(full)
+                return answer
             finally:
                 try:
                     full.unlink(missing_ok=True)
@@ -1385,13 +1401,16 @@ def _local_image_file_answer(
         context_text = _selection_context_text(app_ctx, None)
         context_text += f"\n\nThe user pointed at this image file: {image_file}"
         try:
-            return ask_vision_model(
+            answer = ask_vision_model(
                 image_file,
                 command,
                 context_text=context_text,
             )
         except Exception:
             return None
+        if str(answer or "").strip().startswith("AI 调用失败"):
+            return _vision_failure_message(image_file)
+        return answer
 
     # 定位不到本地文件：用选区 ROI（用户划中的那块），而不是全屏截图。
     # ROI 是「用户明确指向的区域」，全屏是「整个屏幕」——只有前者配得上
@@ -1404,11 +1423,14 @@ def _local_image_file_answer(
     if roi_path is None:
         return None
     try:
-        return ask_vision_model(
+        answer = ask_vision_model(
             roi_path,
             command,
             context_text=_selection_context_text(app_ctx, None),
         )
+        if str(answer or "").strip().startswith("AI 调用失败"):
+            return _vision_failure_message(roi_path)
+        return answer
     except Exception:
         return None
     finally:
