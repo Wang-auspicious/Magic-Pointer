@@ -578,6 +578,21 @@ body {
   overflow: hidden;
 }
 
+.stream-viewport[data-page='refreshing'] {
+  opacity: .72;
+}
+
+.stream-viewport[data-page='project-memory'] .stage-result,
+.stream-viewport[data-page='fresh-verification'] .stage-result,
+.stream-viewport[data-page='verified'] .stage-result {
+  animation: stream-page-in 180ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+@keyframes stream-page-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .stream-scroller {
   height: 100%;
   overflow-x: hidden;
@@ -2154,6 +2169,9 @@ body {
 
   .processing-shimmer::after,
   .stage-thread,
+  .stream-viewport[data-page='project-memory'] .stage-result,
+  .stream-viewport[data-page='fresh-verification'] .stage-result,
+  .stream-viewport[data-page='verified'] .stage-result,
   .stage-thread[data-phase='running'] .thread-head,
   .stage-thread[data-phase='running'] .stage-result,
   .stage-thread[data-phase='running'] .thread-bar,

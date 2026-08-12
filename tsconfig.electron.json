@@ -19,6 +19,7 @@
     "electron/stage_hit_policy.ts",
     "electron/stage_pick_policy.ts",
     "electron/stage_state.ts",
+    "electron/stage_stream_model.ts",
     "electron/stage_stretch_policy.ts",
     "electron/stage_turn_stream.ts",
     "electron/voice_trigger_policy.ts"

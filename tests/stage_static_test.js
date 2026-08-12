@@ -59,6 +59,7 @@ assert(html.includes('id="thread-close"') && html.includes('id="thread-copy"'),
 assert(html.includes('id="stage-error"'));
 assert(html.includes('src="../stage_state.js"'));
 assert(html.includes('src="../stage_anchor.js"'));
+assert(html.includes('src="../stage_stream_model.js"'));
 assert(html.includes('Content-Security-Policy'));
 
 // No legacy pill / lasso / reader / panel-rail markup on the stage
@@ -113,8 +114,14 @@ assert(!placeThreadSource.includes('threadPanel.getBoundingClientRect()'),
   'process placement must use role geometry, never a live content measurement');
 assert(source.includes("element.style.setProperty('--stage-thread-width'"));
 assert(source.includes("element.style.setProperty('--stage-thread-height'"));
+assert(source.includes('streamModel.pageForSteps('));
+assert(source.includes('streamModel.rowsForPage('));
+assert(source.includes("streamViewport.dataset.page = 'refreshing'"));
+assert(source.includes('container.replaceChildren();'));
+assert(source.includes('requestAnimationFrame(paintPage)'));
 assert.match(css, /\.stream-viewport\s*\{[^}]*min-height:\s*0[^}]*overflow:\s*hidden/s);
 assert.match(css, /\.stream-scroller\s*\{[^}]*height:\s*100%[^}]*overflow-y:\s*auto/s);
+assert(css.includes(".stream-viewport[data-page='refreshing']"));
 assert(source.includes('threadPanel.dataset.turnCount = String(turns.length)'));
 assert(css.includes(".stage-thread[data-phase='finished'][data-turn-count='1'] .thread-title"),
   'a one-turn completion must not repeat the task title under TASK FINISHED');

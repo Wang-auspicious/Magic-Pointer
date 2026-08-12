@@ -21,9 +21,10 @@
 
   const machine = globalThis.StageState;
   const anchor = globalThis.StageAnchor;
+  const streamModel = globalThis.StageStreamModel;
   const voiceTrigger = globalThis.MagicPointerVoiceTrigger;
   const hitPolicy = globalThis.MagicPointerStageHitPolicy;
-  if (!machine || !anchor || !voiceTrigger || !hitPolicy) return;
+  if (!machine || !anchor || !streamModel || !voiceTrigger || !hitPolicy) return;
   const { initialState, transition } = machine;
   const api = window.magicPointerStage;
 
@@ -54,6 +55,7 @@
   const transcriptBox = document.getElementById('transcript') as HTMLElement;
   const shimmer = document.getElementById('processing-shimmer') as HTMLElement;
   const resultCard = document.getElementById('stage-result') as HTMLElement;
+  const streamViewport = document.getElementById('stream-viewport') as HTMLElement;
   const streamScroller = document.getElementById('stream-scroller') as HTMLElement;
   const threadPanel = document.getElementById('stage-thread') as HTMLElement;
   const threadTitle = document.getElementById('thread-title') as HTMLElement;
@@ -1632,7 +1634,30 @@
   function paintRunningCard(container: HTMLElement, turn: any) {
     const card = runningCardFor(turn);
     card.runningLabel = CardModel.runningLabel(card);
-    container.replaceChildren(renderCard(card, { density: 'capsule' }));
+    const nextPage = streamModel.pageForSteps(card.steps || []);
+    const paintPage = () => {
+      const pageCard = {
+        ...card,
+        steps: streamModel.rowsForPage(card.steps || []),
+      };
+      pageCard.runningLabel = CardModel.runningLabel(pageCard);
+      streamViewport.dataset.page = nextPage;
+      container.replaceChildren(renderCard(pageCard, { density: 'capsule' }));
+      streamScroller.scrollTo({
+        top: streamScroller.scrollHeight,
+        behavior: state.config.reducedMotion ? 'auto' : 'smooth',
+      });
+    };
+    const currentPage = streamViewport.dataset.page || 'project-memory';
+    const crossesMemoryBoundary = currentPage === 'project-memory'
+      && nextPage !== 'project-memory';
+    if (crossesMemoryBoundary && !state.config.reducedMotion) {
+      streamViewport.dataset.page = 'refreshing';
+      container.replaceChildren();
+      requestAnimationFrame(paintPage);
+      return;
+    }
+    paintPage();
   }
 
   // 桥报上来一步，就给正在等的那张卡打一个补丁并重画。
