@@ -2,6 +2,7 @@ const assert = require('assert');
 const {
   chooseAdaptivePanelAnchor,
   choosePointerAnchor,
+  chooseStablePanelPlacement,
   chooseTargetInlineAnchor,
   chooseStableCapsuleAnchor,
 } = require('../electron/stage_anchor');
@@ -60,6 +61,89 @@ assert.deepStrictEqual(
   }),
   { x: 1052, y: 8, side: 'right', mode: 'screen-edge' },
   'fullscreen fallback must clamp an oversized panel to the work-area edge',
+);
+
+const firstPanelPlacement = chooseStablePanelPlacement({
+  previous: null,
+  sessionToken: 'session-a',
+  source: { x: 80, y: 70, width: 700, height: 650 },
+  focus: { x: 500, y: 300, width: 120, height: 60 },
+  surface: { width: 406, height: 560 },
+  viewport: { width: 1440, height: 900 },
+});
+assert.deepStrictEqual(
+  firstPanelPlacement,
+  {
+    sessionToken: 'session-a',
+    x: 788,
+    y: 78,
+    width: 406,
+    height: 560,
+    side: 'right',
+    mode: 'outside',
+    viewportWidth: 1440,
+    viewportHeight: 900,
+  },
+  'the first panel paint must freeze the complete outer rectangle',
+);
+
+assert.strictEqual(
+  chooseStablePanelPlacement({
+    previous: firstPanelPlacement,
+    sessionToken: 'session-a',
+    source: { x: 0, y: 0, width: 1440, height: 900 },
+    focus: { x: 20, y: 20, width: 100, height: 40 },
+    surface: { width: 840, height: 120 },
+    viewport: { width: 1440, height: 900 },
+  }),
+  firstPanelPlacement,
+  'streaming content and phase changes must reuse the same placement object',
+);
+
+const draggedPanelPlacement = Object.freeze({
+  ...firstPanelPlacement,
+  x: 624,
+  y: 120,
+});
+assert.strictEqual(
+  chooseStablePanelPlacement({
+    previous: draggedPanelPlacement,
+    sessionToken: 'session-a',
+    surface: { width: 320, height: 300 },
+    viewport: { width: 1440, height: 900 },
+  }),
+  draggedPanelPlacement,
+  'a user drag must become the new frozen same-session rectangle',
+);
+
+assert.deepStrictEqual(
+  chooseStablePanelPlacement({
+    previous: draggedPanelPlacement,
+    sessionToken: 'session-a',
+    surface: { width: 840, height: 900 },
+    viewport: { width: 900, height: 640 },
+  }),
+  {
+    ...draggedPanelPlacement,
+    x: 486,
+    y: 72,
+    viewportWidth: 900,
+    viewportHeight: 640,
+  },
+  'viewport shrink may clamp the frozen rectangle but must preserve its side and size',
+);
+
+assert.notDeepStrictEqual(
+  chooseStablePanelPlacement({
+    previous: firstPanelPlacement,
+    sessionToken: 'session-b',
+    source: { x: 420, y: 70, width: 900, height: 650 },
+    focus: { x: 860, y: 300, width: 120, height: 60 },
+    surface: { width: 406, height: 560 },
+    viewport: { width: 1440, height: 900 },
+  }),
+  firstPanelPlacement,
+  'a new selection session must calculate its own placement',
 );
 
 assert.deepStrictEqual(

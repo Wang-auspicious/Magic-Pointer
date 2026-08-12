@@ -14,6 +14,13 @@ interface AnchorCandidate {
   y: number;
 }
 
+interface AdaptivePanelPlacement {
+  x: number;
+  y: number;
+  side: AnchorSide;
+  mode: 'outside' | 'screen-edge';
+}
+
 interface AdaptiveAnchorInput {
   edge?: number;
   focus?: unknown;
@@ -35,6 +42,30 @@ interface StableAnchorInput {
   viewport?: unknown;
 }
 
+interface StablePanelInput {
+  edge?: number;
+  focus?: unknown;
+  gap?: number;
+  preferredSide?: unknown;
+  previous?: unknown;
+  sessionToken?: unknown;
+  source?: unknown;
+  surface?: unknown;
+  viewport?: unknown;
+}
+
+interface PanelPlacement {
+  sessionToken: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  side: AnchorSide;
+  mode: 'outside' | 'screen-edge';
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
 function recordOf(value: unknown): UnknownRecord | null {
   return value !== null && typeof value === 'object' ? (value as UnknownRecord) : null;
 }
@@ -52,7 +83,7 @@ function chooseAdaptivePanelAnchor({
   preferredSide = null,
   edge = 8,
   gap = 8,
-}: AdaptiveAnchorInput = {}) {
+}: AdaptiveAnchorInput = {}): AdaptivePanelPlacement {
   const viewportRect = recordOf(viewport);
   const surfaceRect = recordOf(surface);
   const sourceValue = recordOf(source);
@@ -243,11 +274,81 @@ function chooseStableCapsuleAnchor({
   });
 }
 
+function chooseStablePanelPlacement({
+  previous = null,
+  sessionToken = null,
+  source = null,
+  focus = null,
+  surface = null,
+  viewport = null,
+  preferredSide = null,
+  edge = 8,
+  gap = 8,
+}: StablePanelInput = {}): PanelPlacement {
+  const token = sessionToken == null ? null : String(sessionToken);
+  const previousValue = recordOf(previous);
+  const viewportValue = recordOf(viewport);
+  const viewportWidth = Math.max(0, finite(viewportValue?.width));
+  const viewportHeight = Math.max(0, finite(viewportValue?.height));
+  const previousMatches = previousValue
+    && previousValue.sessionToken === token
+    && (previousValue.side === 'left' || previousValue.side === 'right')
+    && (previousValue.mode === 'outside' || previousValue.mode === 'screen-edge')
+    && finite(previousValue.width) > 0
+    && finite(previousValue.height) > 0;
+
+  if (previousMatches) {
+    const current = previousValue as unknown as PanelPlacement;
+    if (
+      current.viewportWidth === viewportWidth
+      && current.viewportHeight === viewportHeight
+    ) {
+      return current;
+    }
+    const maxX = Math.max(edge, viewportWidth - edge - current.width);
+    const maxY = Math.max(edge, viewportHeight - edge - current.height);
+    return Object.freeze({
+      ...current,
+      x: Math.round(Math.min(maxX, Math.max(edge, current.x))),
+      y: Math.round(Math.min(maxY, Math.max(edge, current.y))),
+      viewportWidth,
+      viewportHeight,
+    });
+  }
+
+  const surfaceValue = recordOf(surface);
+  const maxWidth = Math.max(0, viewportWidth - (edge * 2));
+  const maxHeight = Math.max(0, viewportHeight - (edge * 2));
+  const width = Math.min(maxWidth, Math.max(0, finite(surfaceValue?.width)));
+  const height = Math.min(maxHeight, Math.max(0, finite(surfaceValue?.height)));
+  const placement = chooseAdaptivePanelAnchor({
+    source,
+    focus,
+    surface: { width, height },
+    viewport: { width: viewportWidth, height: viewportHeight },
+    preferredSide,
+    edge,
+    gap,
+  });
+  return Object.freeze({
+    sessionToken: token,
+    x: placement.x,
+    y: placement.y,
+    width,
+    height,
+    side: placement.side,
+    mode: placement.mode,
+    viewportWidth,
+    viewportHeight,
+  });
+}
+
 const StageAnchor = {
   chooseAdaptivePanelAnchor,
   choosePointerAnchor,
   chooseTargetInlineAnchor,
   chooseStableCapsuleAnchor,
+  chooseStablePanelPlacement,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = StageAnchor;
 if (typeof globalThis !== 'undefined') {
