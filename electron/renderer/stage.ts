@@ -7,6 +7,18 @@
 // dependency; if the choreography outgrows this, vendor a local GSAP file
 // later (no CDN, no npm) and swap the timeline code behind these helpers.
 (() => {
+  interface PanelPlacement {
+    sessionToken: string | null;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    side: 'left' | 'right';
+    mode: 'outside' | 'screen-edge';
+    viewportWidth: number;
+    viewportHeight: number;
+  }
+
   const machine = globalThis.StageState;
   const anchor = globalThis.StageAnchor;
   const voiceTrigger = globalThis.MagicPointerVoiceTrigger;
@@ -42,6 +54,7 @@
   const transcriptBox = document.getElementById('transcript') as HTMLElement;
   const shimmer = document.getElementById('processing-shimmer') as HTMLElement;
   const resultCard = document.getElementById('stage-result') as HTMLElement;
+  const streamScroller = document.getElementById('stream-scroller') as HTMLElement;
   const threadPanel = document.getElementById('stage-thread') as HTMLElement;
   const threadTitle = document.getElementById('thread-title') as HTMLElement;
   const threadEyebrow = document.getElementById('thread-eyebrow') as HTMLElement;
@@ -135,9 +148,7 @@
     capsulePlacement: { x: number; y: number; quadrant?: string } | null;
     capsulePlaced: boolean;
     capsuleDragged: boolean;
-    panelPlacement: { side?: string } | null;
-    resultPlacement: { x: number; y: number } | null;
-    resultDragged: boolean;
+    panelPlacement: PanelPlacement | null;
     consentDismissedForTurn: unknown;
     selectionCount: number;
     // 选中内容的字数（不是内容）。拉伸手势要把「屏幕上几行」换算成「多少字」，
@@ -167,8 +178,6 @@
     capsulePlaced: false,
     capsuleDragged: false,
     panelPlacement: null,
-    resultPlacement: null,
-    resultDragged: false,
     consentDismissedForTurn: null,
     selectionCount: 1,
     // 选中内容的字数（不是内容）。拉伸手势要把「屏幕上几行」换算成「多少字」，
@@ -631,13 +640,18 @@
       const top = Math.max(4, Math.min(window.innerHeight - currentRect.height - 4, surfaceDrag.originTop + dy));
       surfaceDrag.element.style.left = `${left}px`;
       surfaceDrag.element.style.top = `${top}px`;
-      session.resultPlacement = { x: left, y: top };
+      if (surfaceDrag.element === threadPanel && session.panelPlacement) {
+        session.panelPlacement = Object.freeze({
+          ...session.panelPlacement,
+          x: left,
+          y: top,
+        });
+      }
       syncHitRegions();
     }
     if (surfaceDrag && !primaryDown && previousPrimaryDown) {
       surfaceDrag.element.classList.remove('is-dragging');
       surfaceDrag = null;
-      session.resultDragged = true;
       // Release pointer capture in the same tick the button came up.
       syncHitRegions();
     }
@@ -1010,58 +1024,33 @@
     element.dataset.quadrant = placement.quadrant;
   }
 
-  // Process/result surfaces prefer the free gutter beside the source app and
-  // preserve that side for the whole session. The capsule is only the fallback
-  // anchor when the adaptive placement policy is unavailable.
+  function applyPanelPlacement(element: HTMLElement, placement: PanelPlacement) {
+    element.style.left = `${placement.x}px`;
+    element.style.top = `${placement.y}px`;
+    element.style.setProperty('--stage-thread-width', `${placement.width}px`);
+    element.style.setProperty('--stage-thread-height', `${placement.height}px`);
+    element.dataset.side = placement.side;
+    element.dataset.quadrant = placement.side;
+    element.dataset.placementMode = placement.mode;
+  }
+
+  // StreamShell geometry belongs to the session, not to the current DOM. The
+  // role asks for one size; StageAnchor freezes the complete rectangle on the
+  // first paint and returns that same object for every content/phase update.
   function placeThreadSurface() {
-    if (session.resultDragged && session.resultPlacement) {
-      threadPanel.style.left = `${session.resultPlacement.x}px`;
-      threadPanel.style.top = `${session.resultPlacement.y}px`;
-      return;
-    }
-    const rect = threadPanel.getBoundingClientRect();
-    const width = rect.width || Math.min(380, window.innerWidth - 16);
-    const height = rect.height || 96;
-    if (typeof anchor.chooseAdaptivePanelAnchor === 'function') {
-      const focus = isUsableTargetRect(state.target)
-        ? state.target
-        : (session.pointer ? { ...session.pointer, width: 0, height: 0 } : null);
-      const placement = anchor.chooseAdaptivePanelAnchor({
-        source: isUsableTargetRect(session.targetWindowRect) ? session.targetWindowRect : null,
-        focus,
-        surface: { width, height },
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        preferredSide: session.panelPlacement?.side,
-      });
-      session.panelPlacement = placement;
-      threadPanel.style.left = `${placement.x}px`;
-      threadPanel.style.top = `${placement.y}px`;
-      threadPanel.dataset.side = placement.side;
-      threadPanel.dataset.quadrant = placement.side;
-      threadPanel.dataset.placementMode = placement.mode;
-      return;
-    }
-    const capsuleRect = capsule.hidden ? null : capsule.getBoundingClientRect();
-    const fallback = session.capsulePlacement || session.pointer || { x: 8, y: 8 };
-    const gap = 10;
-    const anchorLeft = capsuleRect && capsuleRect.width ? capsuleRect.left : fallback.x;
-    const anchorTop = capsuleRect && capsuleRect.height ? capsuleRect.top : fallback.y;
-    const anchorBottom = capsuleRect && capsuleRect.height ? capsuleRect.bottom : fallback.y;
-    const x = Math.max(8, Math.min(anchorLeft, window.innerWidth - width - 8));
-    let y = anchorBottom + gap;
-    let side = 'below';
-    if (y + height > window.innerHeight - 8) {
-      const above = anchorTop - gap - height;
-      if (above >= 8) {
-        y = above;
-        side = 'above';
-      }
-    }
-    y = Math.max(8, Math.min(y, window.innerHeight - height - 8));
-    threadPanel.style.left = `${x}px`;
-    threadPanel.style.top = `${y}px`;
-    threadPanel.dataset.side = side;
-    threadPanel.dataset.quadrant = session.capsulePlacement?.quadrant || 'bottom-right';
+    const focus = isUsableTargetRect(state.target)
+      ? state.target
+      : (session.pointer ? { ...session.pointer, width: 0, height: 0 } : null);
+    const placement = anchor.chooseStablePanelPlacement({
+      previous: session.panelPlacement,
+      sessionToken: session.token,
+      source: isUsableTargetRect(session.targetWindowRect) ? session.targetWindowRect : null,
+      focus,
+      surface: { width: 406, height: 560 },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+    }) as PanelPlacement;
+    session.panelPlacement = placement;
+    applyPanelPlacement(threadPanel, placement);
   }
 
   function anchorCapsuleToTarget(width: number) {
@@ -1304,19 +1293,6 @@
       .map((line) => line.trimEnd())
       .join('\n')
       .trim();
-  }
-
-  function completionWidthTier({ pending, failed, result, textLength, needsConsent }: {
-    pending: boolean; failed: boolean; result: any; textLength: number; needsConsent: boolean;
-  }) {
-    if (pending) return 'context';
-    const kind = String(result?.kind || '').toLowerCase();
-    if (needsConsent || ['proposal', 'table', 'calendar', 'diff', 'image', 'agent-prompt-draft'].includes(kind)) {
-      return 'wide';
-    }
-    if (textLength > 420) return 'wide';
-    if (failed || textLength <= 180) return 'compact';
-    return 'normal';
   }
 
   function copyResultText(container: HTMLElement, button: HTMLButtonElement) {
@@ -1728,8 +1704,12 @@
         return found && found.dataset.status === turn.status ? found : buildTurn(turn);
       });
       resultCard.replaceChildren(...nodes);
-      const newest = nodes[nodes.length - 1];
-      if (newest) newest.scrollIntoView({ block: 'end' });
+      if (nodes.length) {
+        streamScroller.scrollTo({
+          top: streamScroller.scrollHeight,
+          behavior: state.config.reducedMotion ? 'auto' : 'smooth',
+        });
+      }
     }
     threadCount.textContent = turns.length > 1 ? `${turns.length} 轮` : '';
     threadCount.hidden = turns.length <= 1;
@@ -1775,13 +1755,6 @@
       });
     }
     threadPanel.dataset.shape = answerShape.shape;
-    threadPanel.dataset.widthTier = completionWidthTier({
-      pending,
-      failed,
-      result: newest?.result,
-      textLength: resultPlainText(resultCard).length,
-      needsConsent: answerShape.needsConsent,
-    });
     syncConsent();
     // 卡重画过，之前记住的那段选区已经指向摘掉的节点了。
     hidePassageExpand();
@@ -2270,8 +2243,6 @@
       session.capsulePlaced = false;
       session.capsuleDragged = false;
       session.panelPlacement = null;
-      session.resultPlacement = null;
-      session.resultDragged = false;
       session.consentDismissedForTurn = null;
       session.selectionCount = 1;
       session.voiceState = 'idle';

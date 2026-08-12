@@ -71,7 +71,11 @@
           </div>
           <b id="thread-title" class="thread-title"></b>
         </header>
-        <div id="stage-result" class="stage-result" role="log" aria-live="polite"></div>
+        <div id="stream-viewport" class="stream-viewport">
+          <div id="stream-scroller" class="stream-scroller">
+            <div id="stage-result" class="stage-result" role="log" aria-live="polite"></div>
+          </div>
+        </div>
         <!-- 需要写回原应用时，点头动作就是完成卡的决策底栏。待写文本缓存到
              同一会话的输入值，结果态不再旁挂第二个可见胶囊。 -->
         <div id="capsule-consent" class="capsule-consent" role="group" aria-label="要不要写出去" hidden>

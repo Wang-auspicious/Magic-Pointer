@@ -13,11 +13,9 @@ assert(source.includes('prefers-reduced-motion'));
 assert(source.includes('replaceChildren'));
 assert(source.includes('textMeasure.measureText'));
 assert(source.includes('anchor.choosePointerAnchor'));
-assert(source.includes('anchor.chooseAdaptivePanelAnchor'),
-  'every process/result panel must use the free-space-aware edge policy');
-assert(source.includes('session.panelPlacement?.side'),
-  'streaming updates must preserve the side chosen for this session');
-assert(source.includes('threadPanel.dataset.placementMode = placement.mode'),
+assert(source.includes('anchor.chooseStablePanelPlacement'),
+  'the process shell must freeze a complete placement instead of measuring each update');
+assert(source.includes('element.dataset.placementMode = placement.mode'),
   'CSS motion must know whether the panel is outside the app or on a screen edge');
 assert(!source.includes("if (answerShape.shape === 'deliver' && isUsableTargetRect(session.targetWindowRect))"),
   'inspect and deliver panels must not use different placement systems');
@@ -43,7 +41,13 @@ assert(html.includes('id="processing-shimmer"'));
 assert(html.includes('id="stage-result"'));
 assert(html.includes('id="stage-thread"'),
   'results live inside a thread panel that keeps earlier turns on screen');
+assert(html.includes('id="stream-viewport"'));
+assert(html.includes('id="stream-scroller"'));
+const viewportIndex = html.indexOf('id="stream-viewport"');
+const scrollerIndex = html.indexOf('id="stream-scroller"');
 const resultIndex = html.indexOf('id="stage-result"');
+assert(viewportIndex < scrollerIndex && scrollerIndex < resultIndex,
+  'only the stream body may scroll; header and composer must stay mounted outside it');
 const consentIndex = html.indexOf('id="capsule-consent"');
 const followupIndex = html.indexOf('class="thread-bar"');
 assert(resultIndex < consentIndex && consentIndex < followupIndex,
@@ -96,21 +100,21 @@ assert(css.includes(".stage-thread[data-side='right']"));
 assert(css.includes('--stage-panel-reveal-ms: 360ms'));
 assert(css.includes('scaleX(.045)'),
   'the process panel must open from a thin edge sliver, not pop in at full width');
-assert(css.includes(".stage-thread[data-phase='finished'] .thread-head"),
-  'completion content must settle after the shell instead of appearing in one frame');
-assert(css.includes(".stage-thread[data-phase='finished'] .thread-eyebrow"));
-assert(css.includes('--stage-finish-body-delay: 44ms'));
-assert(css.includes('--stage-finish-eyebrow-delay: 190ms'));
-assert(
-  css.indexOf('--stage-finish-body-delay: 44ms') < css.indexOf('--stage-finish-eyebrow-delay: 190ms'),
-  'the body must resolve before TASK FINISHED appears',
-);
-assert(css.includes('filter: blur(2.5px)'),
-  'completion body must sharpen into place instead of appearing fully resolved');
-assert(css.includes(".stage-thread[data-width-tier='context']"));
-assert(css.includes(".stage-thread[data-width-tier='wide']"));
-assert(source.includes('threadPanel.dataset.widthTier = completionWidthTier('),
-  'thread width must follow the result content instead of staying at one hard-coded size');
+assert(!css.includes('@keyframes stage-thread-finish'),
+  'finishing may replace body content but must never scale the whole process shell');
+assert(!css.includes(".stage-thread[data-width-tier='context']"));
+assert(!css.includes(".stage-thread[data-width-tier='wide']"));
+assert(!source.includes('completionWidthTier('),
+  'answer length must never resize or re-anchor the process shell');
+const placeThreadStart = source.indexOf('function placeThreadSurface()');
+const placeThreadEnd = source.indexOf('\n  function ', placeThreadStart + 1);
+const placeThreadSource = source.slice(placeThreadStart, placeThreadEnd);
+assert(!placeThreadSource.includes('threadPanel.getBoundingClientRect()'),
+  'process placement must use role geometry, never a live content measurement');
+assert(source.includes("element.style.setProperty('--stage-thread-width'"));
+assert(source.includes("element.style.setProperty('--stage-thread-height'"));
+assert.match(css, /\.stream-viewport\s*\{[^}]*min-height:\s*0[^}]*overflow:\s*hidden/s);
+assert.match(css, /\.stream-scroller\s*\{[^}]*height:\s*100%[^}]*overflow-y:\s*auto/s);
 assert(source.includes('threadPanel.dataset.turnCount = String(turns.length)'));
 assert(css.includes(".stage-thread[data-phase='finished'][data-turn-count='1'] .thread-title"),
   'a one-turn completion must not repeat the task title under TASK FINISHED');
@@ -132,8 +136,6 @@ assert(css.includes('@media (prefers-reduced-motion: reduce)'));
 const reducedMotionCss = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
 assert(reducedMotionCss.includes('.processing-shimmer::after'),
   'the activity dot must stop pulsing when reduced motion is requested');
-assert(reducedMotionCss.includes(".stage-thread[data-phase='finished'] .thread-head"),
-  'the staggered completion children must become immediate under reduced motion');
 assert(!/gsap/i.test(css));
 // Capsule placement contract: anchor once next to the selection, never
 // drift afterwards, and let the user drag the bubble to a new spot.
@@ -145,8 +147,8 @@ assert(source.includes('capsuleDrag = { startX: x, startY: y'),
   'pointer press on the capsule body must begin a drag');
 assert(source.includes("surfaceDrag = { element: threadPanel"),
   'pointer press on the thread panel must begin a drag');
-assert(source.includes('session.resultDragged = true;'),
-  'a dragged answer bubble must keep its user-selected position');
+assert(source.includes('session.panelPlacement = Object.freeze({'),
+  'a dragged stream shell must replace the frozen rectangle explicitly');
 
 // Demo 7 capsule contract: voice state drives motion, text never shows the
 // waveform, and answer cards grow from the same stable capsule anchor.
