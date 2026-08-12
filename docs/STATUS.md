@@ -1,8 +1,9 @@
 # 当前状态
 
-> 最后核实：2026-08-11。改了行为就回来改这里，别新建一份日期文件。
+> 最后核实：2026-08-12。改了行为就回来改这里，别新建一份日期文件。
+> **接手必读**：`docs/HANDOFF_20260812.md`（做什么/从哪继续/警告/Phase D 模板匹配决策）→ 设计总纲 `docs/design/MAGIC_POINTER_HARNESS_20260811.md`（§15 分阶段、§18 账本、§19 教训、§20 下一步）。
 
-当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-11 最近验证：**Python既有全量1099项全绿，v2/worker/bridge受影响集25项全绿；Node 90个源文件、132项测试全绿；TypeScript strict与ESLint全绿**。原来依赖 `D:/Desktop/参考/1d9473e9adbf41e3bbbf0b59ef4dc480.jpg` 的两个图片测试已改成自建临时夹具，不再把某台机器上的桌面文件冒充单元测试前置条件。
+当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-12 最近验证：**Python 全量 1158 项全绿；Node 91 个源文件、133 项测试全绿；TypeScript strict 与 ESLint 全绿；原生宿主 selftest 41/41**。Phase A（画面冻结/捕获时序/WGC 计划 3-8）与 Phase B（并发识别融合）均已完成并通过全量复查；真实冒烟（无界面）：真实窗口 468ms、冻结帧+真实文字识别服务端到端冷 2531ms/温 922ms+562ms。下一步：真实桌面验收（需用户允许启动界面）→ Phase C 常驻 AccessibilityHost → Phase D 应用适配器（微信）。
 
 ## 2026-08-11 FrameLease Phase A
 

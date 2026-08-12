@@ -839,8 +839,23 @@ DOM、COM、UIA、Fabric等现有模块也不自动保留，只优先保存经�
 - [x] Electron 捕获提供者选择器（Task 6）：`capture_provider.ts` 纯决策（已验证宿主+WGC 可用→native-wgc，否则 python-gdi+结构化原因）、宿主 manifest SHA-256 校验、ping 探针；main.ts 启动时异步探测并记日志；client 按决策选择原生宿主或 Python worker。当前机器 WGC 不可用→自动走 python-gdi，路由安全。
 - [x] bridge v2 迁移（Task 7）：`selection_snapshot_bridge` 接受 v2 FrameLease + `FrameArtifactReady`，校验身份/尺寸/SHA-256 后读取像素，缺记录或哈希不符失败关闭，绝不晚截屏；v1 迁移期继续可用。
 - [x] 冻结延迟门禁（Task 8 无桌面部分）：宿主 `--freeze-bench N` 进程内 200 轮实测 p50=0ms/p95=1ms/max=3ms（目标 p95≤5ms），Python 门禁测试固化。
-- [x] Phase B 并发 PerceptionBroker（2026-08-11）：统一 Provider 契约（`EvidenceProvider`+deadline+取消 event+trace）、证据候选（`EvidenceCandidate`：layer/status/reason/geometry/latency/late）、确定性融合评分（层权重+内容+几何覆盖 vs 选区，late/error 永不入选）、`SelectionBundle` 编译（全部候选+选中项+融合上下文+trace）。DOM/CDP、Office COM、UIA 子进程探针、OCR 常驻 worker 并发竞速，单次 compile 墙钟 = 最慢提供者而非总和（冒烟 p50=110ms/p95=125ms）。共享 `scripts/ocr_worker_client.py` 从 selection_bridge 提取，wire 语义不变。生产 first-nonempty 路径全部删除：`resolve_structured_perception`、`read_first_context` 移除；snapshot/electron 桥均走 broker，快照 context 携带 `supplementary_evidence`（未选中但成功的候选，如 OCR 佐证结构化读取）。全量 Python 1149、Node 133、typecheck/lint 绿。真实桌面端到端（真实窗口+真实 OCR worker）待用户允许后冒烟。
-- [ ] 在真实 Electron交互会话验证 overlay排除、立即切屏和多显示器；自动化不能替代这一项。
-- [ ] WGC 像素回读需在 D3D11 互操作正常的标准机器上复验（本机 26100 版 OS 行为异常）；完成后 Electron 选择器自动启用 native-wgc。
+- [x] Phase B 并发 PerceptionBroker（2026-08-11）：统一 Provider 契约（`EvidenceProvider`+deadline+取消 event+trace）、证据候选（`EvidenceCandidate`：layer/status/reason/geometry/latency/late）、确定性融合评分（层权重+内容+几何覆盖 vs 选区，late/error 永不入选）、`SelectionBundle` 编译（全部候选+选中项+融合上下文+trace）。DOM/CDP、Office COM、UIA 子进程探针、OCR 常驻 worker 并发竞速，单次 compile 墙钟 = 最慢提供者而非总和（冒烟 p50=110ms/p95=125ms）。共享 `scripts/ocr_worker_client.py` 从 selection_bridge 提取，wire 语义不变。生产 first-nonempty 路径全部删除：`resolve_structured_perception`、`read_first_context` 移除；snapshot/electron 桥均走 broker，快照 context 携带 `supplementary_evidence`（未选中但成功的候选，如 OCR 佐证结构化读取）。真实冒烟：真实窗口并发编译 468ms；冻结帧+真实 OCR worker 端到端冷启动 2531ms（OCR 冷启动超时诚实报 timed_out）、温 worker 两轮 922ms/562ms OCR 全部并发成功；微信式场景（无结构化适配器+OCR 唯一证据）端到端测试通过。全量 Python 1158、Node 133、typecheck/lint 绿。脚本：`scripts/smoke_real_window_broker.py`、`scripts/smoke_e2e_frozen_ocr.py`、`scripts/smoke_warm_ocr_two_rounds.py`。
+- [x] Phase B 全量 review（2026-08-11 夜）：逐行复查后修复 7 个测试抓不到的真问题——①融合上下文把主候选重复进 supplementary（replace 后对象身份失效，改按 provider id 排除）；②OCR 原始 blocks（整屏数百框）进 artifacts 造成模型 prompt token 爆炸（改为 engine/block_count/rects）；③同层同名 adapter 的 provider id 冲突（编译期去重加 #N 后缀）；④OCR 记忆化缓存把 busy/unavailable 哨兵也缓存了，整快照饿死证据（只缓存成功结果，busy 可重试）；⑤`supplementary_evidence` 放 context 顶层会被 `AdapterReadContext.from_dict` 丢弃（移入 artifacts，命令桥往返保留）；⑥区域探测与采样循环用不同 mark_bbox 评分（统一提前计算一次）；⑦`electron_bridge._broker_context` 漏掉 overlay 标题跳过（与旧 read_first_context 对齐）。另有悬挂 import 清理与测试断言修正。每项均有回归测试。
+- [x] 真实桌面端到端冒烟（无 Electron UI）：真实 GDI 捕获→FrameLease→真实 OCR worker→broker 融合全链路通（见上）。
+- [ ] 在真实 Electron交互会话验证 overlay排除、立即切屏和多显示器；自动化不能替代这一项（**Phase C 的前置门槛**）。
+- [ ] WGC 像素回读需在 D3D11 互操作正常的标准机器上复验（本机 26100 版 OS 行为异常）；完成后 Electron 选择器自动启用 native-wgc（非阻塞，可后置）。
 
-下一步主线：Phase C 常驻 AccessibilityHost（named-pipe 协议、常驻 COM/UIA、CacheRequest/失效/熔断），或先做真实桌面端到端冒烟；真实桌面验收等待用户允许启动 UI。
+## 19. 本轮经验教训（下一步必须注意，原文档未覆盖）
+
+1. **真机前置门槛**：Phase C 的常驻宿主与真实桌面验收强耦合——用户允许启动 UI 后，先做一轮"划线→快照→回答"真机验收，再动 Phase C，避免在未验证的地基上继续堆。
+2. **本机 WGC 像素回读是 OS 级阻塞**（Windows 11 24H2 26100 的 D3D11 COM 互操作异常：vtable 调用返回垃圾、设备上下文 QI 全失败、`windows.graphics.directx.dll` 不存在、`d3d11.dll` 内嵌设备包装导出）。**不要在本机继续烧 WGC 时间**；换标准机器复验，或先走 Phase C/D（与 WGC 无关）。
+3. **测试通过 ≠ 真实可用**：本轮 7 个 bug 全部是测试全绿时存在的（重复内容、token 爆炸、缓存饿死、round-trip 丢失）。教训：每个新功能必须配"真实形状"的冒烟（真实窗口/真实 worker/真实冻结帧），不能只靠 fake 单测。
+4. **证据融合是"联动"的根基**：用户划线→立即找到对应目标的机制 = broker 的几何覆盖评分（候选矩形与选区 bbox 的重叠）+ OCR 的 strokes_local 过滤 + 快照的 mark_coverage 门。后续任何新感知源（模板匹配、DOM 等）都必须走 broker 提供者，天然获得这份联动，禁止另起炉灶。
+5. **共享模块要防"隐性重复"**：从 selection_bridge 提取 ocr_worker_client 后，两桥协议必须单一实现；改协议先改共享模块再加测试，别在调用方打补丁。
+6. **冷启动诚实性**：OCR worker 冷启动（模型加载数秒）会让首请求超时——这是诚实行为，worker 常驻后自然解决；不要为此放宽 broker 预算或"重试到成功"。
+
+## 20. 下一步（Phase C，然后是 Phase D）
+
+- **先做**：真实桌面端到端验收（用户允许启动 UI 后）→ 通过后进入 Phase C。
+- **Phase C 常驻 AccessibilityHost**：named-pipe 协议；常驻 COM/UIA（事件驱动、空闲近零耗）；局部/文档/终端请求；CacheRequest、缓存失效、熔断；性能/内存验收。参照 §15 Phase C。
+- **Phase D SurfaceAdapter SDK**：通用 adapter manifest 与注册；raw object resolver；微信作为验证样例但不把微信逻辑写进核心；文件/图片/消息有序对象图；原件诚实等级。**方案决策见 `docs/HANDOFF_20260812.md` §4（模板匹配评估）**：结论是"模板匹配可作为一个并发的证据提供者接入 broker（图标类无文字元素），但语义天花板决定它不能替代 OCR/UIA；联动机制已由 broker 几何评分提供"。
