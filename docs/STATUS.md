@@ -37,6 +37,7 @@
 - 已修复 Notepad/Win32 文档点读：UIA `RangeFromPoint` 先读当前行；命令含文件内容/概况时读取同一 `DocumentRange`，不再把空 `point_region` 容器当成文本。真实 HWND 回放已读出 34,660 字并生成文件级摘要。
 - 已修复舞台卡片 CSP：determinate 进度不再注入 `style="--p"`，改为 CSP 安全的离散进度 class；首轮日志中的 inline-style CSP 警告不再由卡片渲染产生。
 - **模型健康状态误报修复（第二轮）**：视觉端点（gemini）一次 400 "Please pass a valid API key" 被 `state_for_status` 归入 `server_error`，文案谎称"5xx"，且全局短路让文本模型也被跳过——用户看到"AI 调用失败：模型端点正在报错（5xx）"但两个端点实际都可用。已修复：①400 且 detail 含 api key/invalid → `unauthorized`，其余 400 → 新增 `bad_request`（不再谎称 5xx）；②`short_circuit_message(current_base_url=...)` 按端点隔离，视觉网关故障不再阻断文本网关；③非指点问答里视觉失败（"AI 调用失败" 开头）交回文本路径，不再把错误文案当最终回答。真实回放：文本端点 probe 200、`route=model_answer`、返回真实文件摘要。
+- **点选 txt 被误送"看图"修复（第三轮，根因）**：`_local_image_file_answer` 的选区 ROI 兜底分支**无条件调视觉模型**——点选 txt（选区可裁剪成 ROI）问概况全文时也走视觉，视觉端点瞬时失败就显示"这次看图没有成功"。用户原话要求：文本/文件问题必须读文件，不能靠 OCR/视觉模型。已修复：ROI 视觉兜底只在**明确看图意图**（命令含 图片/截图/看图/这张图/图里/image/screenshot 等）时启用；本地图片文件分支（用户指向 .png/.jpg 文件）不受影响；其余一律走文件读取 + 文本模型。回归测试：非看图命令视觉零调用、看图命令正常调用、点选 txt 端到端返回真实概况。自动验证脚本：`python scripts/verify_model_question.py`（真实 UIA 点读 + 真实模型，PASS/FAIL）。
 - 本轮状态：**headless 全量已通过；修复后的真实 Electron 交互尚未复验**。复验前不开始 Phase C。
 
 ## 一句话

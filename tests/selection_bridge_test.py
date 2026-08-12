@@ -1094,3 +1094,75 @@ def test_local_image_vision_failure_uses_local_sentence(monkeypatch, tmp_path) -
     assert result is not None
     assert not str(result).startswith("AI 调用失败"), "不得把模型错误细节当最终回答"
     assert "视觉模型端点暂时不可用" in str(result)
+
+
+def test_local_image_roi_without_image_intent_never_calls_vision(monkeypatch, tmp_path) -> None:
+    """A marked text/file question must read the file, not "look at the picture"."""
+    from PIL import Image
+
+    capture = tmp_path / "screen.png"
+    Image.new("RGB", (100, 100), "white").save(capture)
+    calls = []
+    monkeypatch.setattr(
+        selection_bridge,
+        "ask_vision_model",
+        lambda *_args, **_kwargs: calls.append(_args) or "视觉回答",
+    )
+    app_ctx = AdapterReadContext(
+        adapter="uia_text_selection",
+        app="application",
+        content="这是 txt 文件里的真实内容",
+        label="notes.txt - Notepad",
+        method="uia:document-range-from-point",
+        window={"title": "notes.txt - Notepad"},
+    )
+    snapshot = {
+        "capture_path": str(capture),
+        "selection_bbox": [50, 50, 16, 16],
+        "capture_bbox": [0, 0, 100, 100],
+        "context": app_ctx.to_dict(),
+    }
+
+    result = selection_bridge._local_image_file_answer(
+        "200字概况这里的内容",
+        app_ctx,
+        snapshot,
+    )
+
+    assert result is None, "非看图命令不得调用视觉模型"
+    assert calls == [], "文本/文件问题必须走文件读取与文本模型，而不是看图"
+
+
+def test_local_image_roi_with_explicit_image_intent_uses_vision(monkeypatch, tmp_path) -> None:
+    from PIL import Image
+
+    capture = tmp_path / "screen.png"
+    Image.new("RGB", (100, 100), "white").save(capture)
+    calls = []
+    monkeypatch.setattr(
+        selection_bridge,
+        "ask_vision_model",
+        lambda *_args, **_kwargs: calls.append(_args) or "视觉回答",
+    )
+    app_ctx = AdapterReadContext(
+        adapter="screen_region",
+        app="screen",
+        content="",
+        label="屏幕对象",
+        method="pointer:bounded-screen-region",
+    )
+    snapshot = {
+        "capture_path": str(capture),
+        "selection_bbox": [50, 50, 16, 16],
+        "capture_bbox": [0, 0, 100, 100],
+        "context": app_ctx.to_dict(),
+    }
+
+    result = selection_bridge._local_image_file_answer(
+        "这张图里有什么",
+        app_ctx,
+        snapshot,
+    )
+
+    assert result == "视觉回答"
+    assert len(calls) == 1, "明确看图命令才允许调用视觉模型"

@@ -1195,6 +1195,21 @@ def _enrich_screen_region_context(
     )
 
 
+# 选区 ROI 视觉兜底只服务于「明确看图」的请求。点选 txt、划中一段文字、
+# 问文件概况这类请求必须走文件读取与文本模型——选区能裁剪成图不等于
+# 用户要的是图（2026-08-12：点选 txt 问概况全文被 ROI 兜底误送进视觉，
+# 视觉端点瞬时失败时用户看到"看图失败"）。
+_IMAGE_VISION_RE = re.compile(
+    r"图片|截图|看图|这张图|那张图|这张图片|图里|图中的|图上|画面|"
+    r"image|screenshot|photo|describe this image",
+    re.IGNORECASE,
+)
+
+
+def _wants_image_vision(command: str) -> bool:
+    return bool(_IMAGE_VISION_RE.search(str(command or "")))
+
+
 def _vision_failure_message(image_path: Path | str) -> str:
     """A local, honest sentence for a failed vision call.
 
@@ -1414,7 +1429,10 @@ def _local_image_file_answer(
 
     # 定位不到本地文件：用选区 ROI（用户划中的那块），而不是全屏截图。
     # ROI 是「用户明确指向的区域」，全屏是「整个屏幕」——只有前者配得上
-    # 「用户要的是这个图」这个语义。
+    # 「用户要的是这个图」这个语义。且只服务于明确看图意图的命令：普通
+    # 文本/文件问题（点选 txt、问概况全文）绝不因选区可裁剪就调视觉模型。
+    if not _wants_image_vision(command):
+        return None
     roi_path = _crop_roi_for_ocr(
         str((snapshot or {}).get("capture_path") or ""),
         (snapshot or {}).get("selection_bbox"),
