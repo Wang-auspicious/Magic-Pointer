@@ -1,9 +1,9 @@
 # 当前状态
 
 > 最后核实：2026-08-12。改了行为就回来改这里，别新建一份日期文件。
-> **接手必读**：`docs/HANDOFF_20260812.md`（做什么/从哪继续/警告/Phase D 模板匹配决策）→ 设计总纲 `docs/design/MAGIC_POINTER_HARNESS_20260811.md`（§15 分阶段、§18 账本、§19 教训、§20 下一步）。
+> **接手必读**：`docs/HANDOFF_20260812.md`（做什么/从哪继续/警告/Phase D 模板匹配决策）→ `docs/HARNESS_BENCHMARK_20260812.md`（四项目源码基准调研：Hermes/Pi/Kimi Code/OpenHuman，借鉴/规避清单）→ 设计总纲 `docs/design/MAGIC_POINTER_HARNESS_20260811.md`（§15 分阶段、§18 账本、§19 教训、§20 下一步）。
 
-当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-12 最近验证：**Python 全量 1158 项全绿；Node 91 个源文件、133 项测试全绿；TypeScript strict 与 ESLint 全绿；原生宿主 selftest 41/41**。Phase A（画面冻结/捕获时序/WGC 计划 3-8）与 Phase B（并发识别融合）均已完成并通过全量复查；真实冒烟（无界面）：真实窗口 468ms、冻结帧+真实文字识别服务端到端冷 2531ms/温 922ms+562ms。下一步：真实桌面验收（需用户允许启动界面）→ Phase C 常驻 AccessibilityHost → Phase D 应用适配器（微信）。
+当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-12 最近验证：**Python 全量 1158 项全绿；Node 91 个源文件、133 项测试全绿；TypeScript strict 与 ESLint 全绿；原生宿主 selftest 41/41**。Phase A（画面冻结/捕获时序/WGC 计划 3-8）与 Phase B（并发识别融合）均已完成并通过全量复查；真实冒烟（无界面）：真实窗口 468ms、冻结帧+真实文字识别服务端到端冷 2531ms/温 922ms+562ms。四项目 harness 源码基准调研已完成（`docs/HARNESS_BENCHMARK_20260812.md`，2026-08-12）。下一步：真实桌面验收（用户已同意现在做）→ Phase C 常驻 AccessibilityHost（扩展现有 C# 宿主 uia 服务模式）→ Phase D SurfaceAdapter SDK + 微信适配器 + 模板匹配证据提供者。
 
 ## 2026-08-11 FrameLease Phase A
 

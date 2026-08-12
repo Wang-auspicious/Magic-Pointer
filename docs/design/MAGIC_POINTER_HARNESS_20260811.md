@@ -845,6 +845,17 @@ DOM、COM、UIA、Fabric等现有模块也不自动保留，只优先保存经�
 - [ ] 在真实 Electron交互会话验证 overlay排除、立即切屏和多显示器；自动化不能替代这一项（**Phase C 的前置门槛**）。
 - [ ] WGC 像素回读需在 D3D11 互操作正常的标准机器上复验（本机 26100 版 OS 行为异常）；完成后 Electron 选择器自动启用 native-wgc（非阻塞，可后置）。
 
+### 2026-08-12：交接完成 + 四项目 harness 源码基准调研
+
+- [x] 消化 `docs/HANDOFF_20260812.md`（做什么/从哪继续/警告/模板匹配决策），确认工作分支 `codex/frame-lease-foundation`（工作树 `.worktrees/codex-frame-lease-foundation`，未推送；main 是用户日常运行目录、代码旧于本分支）。
+- [x] 建立 docs 链：HANDOFF → `docs/HARNESS_BENCHMARK_20260812.md`（新增，源码基准调研）→ 本文件 §15/18/19/20。
+- [x] **四项目 harness 源码逐文件盘点**（输出 `docs/HARNESS_BENCHMARK_20260812.md`，全部结论带 文件:行号 证据）：Hermes（Python，cli.py 16455 行等 18 个关键文件）、Pi（TypeScript，packages/agent 36 文件约 10368 行）、Kimi Code（TypeScript，agent-core-v2 1131 文件 207k 行 + kimiCu.ts 729 行编排）、OpenHuman（Rust，src/openhuman 2268 文件 654k 行）。核实关键事实：Pi 本地 HEAD 的 agent-harness.ts 1185 行为完整单-lane 实现且**无任何消费者**（coding-agent 用低层 Agent，双轨未接线）；Hermes 工具注册三套并存（TOOLSETS+registry+legacy map）；Kimi v1/v2 双引擎并存 36 万行；OpenHuman 感知 macOS-only 不可移植。
+- [x] 确认核心判断：**所有 harness 是同一套大纲流程（感知→意图→loop→动作→验证→记忆）**；Magic Pointer 独占优势在第一、二层（冻结帧并发融合 + 手势意图编译 + human-in-the-loop）；后几层复制最优（Pi loop、Kimi capability/tool 调度、Hermes 记忆/插件、OpenHuman 代数防污染缓存），禁止复制其坏习惯。借鉴/规避清单与 Phase C/D/E/F 映射已写入调研文档 §7-9。
+- [x] 用户决策记录：①真实桌面划线验收**现在做**（调研文档之后、Phase C 之前，遵守前置门槛）；②Phase C 常驻 AccessibilityHost **扩展现有 C# 宿主**（MagicPointer.WindowsHost 增加 uia 服务模式，复用 JSONL/named-pipe 协议）。
+- [ ] 真实 Electron 交互会话验收（**Phase C 前置门槛，待用户参与**）。
+- [ ] Phase C 常驻 AccessibilityHost（计划见 `docs/superpowers/plans/2026-08-12-phase-c-accessibility-host.md`）。
+- [ ] Phase D SurfaceAdapter SDK + 微信适配器 + 模板匹配证据提供者（计划见 `docs/superpowers/plans/2026-08-12-phase-d-surface-adapter-wechat.md`）。
+
 ## 19. 本轮经验教训（下一步必须注意，原文档未覆盖）
 
 1. **真机前置门槛**：Phase C 的常驻宿主与真实桌面验收强耦合——用户允许启动 UI 后，先做一轮"划线→快照→回答"真机验收，再动 Phase C，避免在未验证的地基上继续堆。
@@ -853,9 +864,11 @@ DOM、COM、UIA、Fabric等现有模块也不自动保留，只优先保存经�
 4. **证据融合是"联动"的根基**：用户划线→立即找到对应目标的机制 = broker 的几何覆盖评分（候选矩形与选区 bbox 的重叠）+ OCR 的 strokes_local 过滤 + 快照的 mark_coverage 门。后续任何新感知源（模板匹配、DOM 等）都必须走 broker 提供者，天然获得这份联动，禁止另起炉灶。
 5. **共享模块要防"隐性重复"**：从 selection_bridge 提取 ocr_worker_client 后，两桥协议必须单一实现；改协议先改共享模块再加测试，别在调用方打补丁。
 6. **冷启动诚实性**：OCR worker 冷启动（模型加载数秒）会让首请求超时——这是诚实行为，worker 常驻后自然解决；不要为此放宽 broker 预算或"重试到成功"。
+7. **执行层以下复制最优、禁止模仿坏习惯**（2026-08-12 调研结论）：Pi 的 agent-loop 双队列/并行保序/截断 fail-all、Kimi 的 loop 事件单一数据源与 ToolAccesses 冲突调度、Hermes 的冻结快照记忆与四源插件加载器、OpenHuman 的代数防污染缓存——是后几层的模板；而 god-file（Hermes cli.py 1.6 万行）、三套工具注册并存、未接线双轨（Pi agent-harness.ts）、v1/v2 双引擎并存（Kimi）、规模失控（OpenHuman 65 万行）——全部禁止复制。任何借鉴先过 §13 Reuse Gate。
+8. **"写完没人用"等于没写**：调研发现 Pi 的 AgentHarness 完整实现（1185 行）零消费者、Kimi v1/v2 双轨并存——新模块必须当天接入生产路径；我们要复用的对象必须是**有消费者、有测试、语义诚实**的那一份。
 
-## 20. 下一步（Phase C，然后是 Phase D）
+## 20. 下一步（真实验收 → Phase C，然后是 Phase D）
 
-- **先做**：真实桌面端到端验收（用户允许启动 UI 后）→ 通过后进入 Phase C。
-- **Phase C 常驻 AccessibilityHost**：named-pipe 协议；常驻 COM/UIA（事件驱动、空闲近零耗）；局部/文档/终端请求；CacheRequest、缓存失效、熔断；性能/内存验收。参照 §15 Phase C。
-- **Phase D SurfaceAdapter SDK**：通用 adapter manifest 与注册；raw object resolver；微信作为验证样例但不把微信逻辑写进核心；文件/图片/消息有序对象图；原件诚实等级。**方案决策见 `docs/HANDOFF_20260812.md` §4（模板匹配评估）**：结论是"模板匹配可作为一个并发的证据提供者接入 broker（图标类无文字元素），但语义天花板决定它不能替代 OCR/UIA；联动机制已由 broker 几何评分提供"。
+- **先做（进行中）**：真实桌面端到端验收（用户已同意现在做；命令见 `docs/STATUS.md`「真机验收怎么跑」）→ 通过后进入 Phase C。调研文档已就绪：`docs/HARNESS_BENCHMARK_20260812.md`。
+- **Phase C 常驻 AccessibilityHost**（载体已定：扩展现有 C# 宿主 MagicPointer.WindowsHost，增加 `uia` 服务模式）：named-pipe/JSONL 复用现有协议；常驻 COM/UIA（专用 STA 线程 + 消息泵，事件驱动、空闲近零耗）；局部/文档/终端请求；CacheRequest 批量属性 + 按 HWND/PID/版本小缓存 + WinEvent 失效 + 熔断（含 Hermes 式"已知死目标"负缓存，解决 STATUS #4 白跑探针）；替换 `uia_selection_probe.exe` 每次起子进程路径（共享客户端模块单一实现）；性能/内存验收（§9.3 目标：局部 UIA p95≤80ms、文档 p95≤250ms）。计划：`docs/superpowers/plans/2026-08-12-phase-c-accessibility-host.md`。
+- **Phase D SurfaceAdapter SDK**：通用 adapter manifest 与注册（注册机制参考 Kimi capabilityService 关闭注册表 + 幂等分层安装）；raw object resolver；微信作为验证样例但不把微信逻辑写进核心；文件/图片/消息有序对象图；原件诚实等级（CF_HDROP→FILEDESCRIPTOR/FILECONTENTS 链，`verified_original` 只给精确 DataObject/可验证下载/可靠消息映射）。**模板匹配决策（`docs/HANDOFF_20260812.md` §4）**：作为又一个并发证据提供者接入 broker（图标类无文字元素，微信先做发送/加号等关键图标，多尺度匹配 + 按应用/版本/主题小库），语义天花板决定它不能替代 OCR/UIA；联动机制已由 broker 几何评分提供。计划：`docs/superpowers/plans/2026-08-12-phase-d-surface-adapter-wechat.md`。
