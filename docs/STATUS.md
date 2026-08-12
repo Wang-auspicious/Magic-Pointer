@@ -3,7 +3,7 @@
 > 最后核实：2026-08-12。改了行为就回来改这里，别新建一份日期文件。
 > **接手必读**：`docs/HANDOFF_20260812.md`（做什么/从哪继续/警告/Phase D 模板匹配决策）→ `docs/HARNESS_BENCHMARK_20260812.md`（四项目源码基准调研：Hermes/Pi/Kimi Code/OpenHuman，借鉴/规避清单）→ 设计总纲 `docs/design/MAGIC_POINTER_HARNESS_20260811.md`（§15 分阶段、§18 账本、§19 教训、§20 下一步）。
 
-当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-12 最近验证：**Python 全量 1163 项全绿；Node 91 个源文件、133 项测试全绿；TypeScript strict 与 ESLint 全绿；原生宿主 selftest 41/41**。Phase A（画面冻结/捕获时序/WGC 计划 3-8）与 Phase B（并发识别融合）均已完成并通过全量复查；真实冒烟（无界面）：真实窗口 468ms、冻结帧+真实文字识别服务端到端冷 2531ms/温 922ms+562ms。四项目 harness 源码基准调研已完成（`docs/HARNESS_BENCHMARK_20260812.md`，2026-08-12）。真实 Electron 首轮验收已完成但暴露问题，修复已通过 headless + 真实 UIA/桥回放；**修复后的 Electron 真机复验仍是当前门槛**，通过后才进入 Phase C 常驻 AccessibilityHost（扩展现有 C# 宿主 uia 服务模式）→ Phase D SurfaceAdapter SDK + 微信适配器 + 模板匹配证据提供者。
+当前重构分支：`codex/frame-lease-foundation`，未推送。2026-08-12 最近验证：**Python 全量 1168 项全绿；Node 91 个源文件、133 项测试全绿；TypeScript strict 与 ESLint 全绿；原生宿主 selftest 41/41**。Phase A（画面冻结/捕获时序/WGC 计划 3-8）与 Phase B（并发识别融合）均已完成并通过全量复查；真实冒烟（无界面）：真实窗口 468ms、冻结帧+真实文字识别服务端到端冷 2531ms/温 922ms+562ms。四项目 harness 源码基准调研已完成（`docs/HARNESS_BENCHMARK_20260812.md`，2026-08-12）。真实 Electron 首轮验收已暴露并修复问题（路由/凭据/UIA 点读/动作卡/CSP，见 §2026-08-12 真实验收首轮与修复）；随后发现模型健康状态被视觉端点 400 误判为 5xx 并全局短路，已修复为端点隔离 + 400 分类 + 视觉失败交回文本（真实桥回放已返回文件摘要）。**修复后的 Electron 真机复验仍是当前门槛**，通过后才进入 Phase C 常驻 AccessibilityHost（扩展现有 C# 宿主 uia 服务模式）→ Phase D SurfaceAdapter SDK + 微信适配器 + 模板匹配证据提供者。
 
 ## 2026-08-11 FrameLease Phase A
 
@@ -36,6 +36,7 @@
 - 已修复 UI 动作生命周期：确认动作不再新增第二轮对话；动作处理中保持原卡坐标、隐藏重复胶囊；验证成功收起舞台；失败回到原卡显示一次性错误，不重复显示确认按钮。
 - 已修复 Notepad/Win32 文档点读：UIA `RangeFromPoint` 先读当前行；命令含文件内容/概况时读取同一 `DocumentRange`，不再把空 `point_region` 容器当成文本。真实 HWND 回放已读出 34,660 字并生成文件级摘要。
 - 已修复舞台卡片 CSP：determinate 进度不再注入 `style="--p"`，改为 CSP 安全的离散进度 class；首轮日志中的 inline-style CSP 警告不再由卡片渲染产生。
+- **模型健康状态误报修复（第二轮）**：视觉端点（gemini）一次 400 "Please pass a valid API key" 被 `state_for_status` 归入 `server_error`，文案谎称"5xx"，且全局短路让文本模型也被跳过——用户看到"AI 调用失败：模型端点正在报错（5xx）"但两个端点实际都可用。已修复：①400 且 detail 含 api key/invalid → `unauthorized`，其余 400 → 新增 `bad_request`（不再谎称 5xx）；②`short_circuit_message(current_base_url=...)` 按端点隔离，视觉网关故障不再阻断文本网关；③非指点问答里视觉失败（"AI 调用失败" 开头）交回文本路径，不再把错误文案当最终回答。真实回放：文本端点 probe 200、`route=model_answer`、返回真实文件摘要。
 - 本轮状态：**headless 全量已通过；修复后的真实 Electron 交互尚未复验**。复验前不开始 Phase C。
 
 ## 一句话

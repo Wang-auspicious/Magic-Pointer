@@ -448,8 +448,9 @@ def ask_text_model(
     # A gateway we already know is refusing (402 balance, 401 key, 404 model)
     # gets skipped instead of waited on. Every caller has a local fallback, and
     # burning a full timeout per command is what made the acceptance run feel
-    # broken rather than merely unconfigured.
-    blocked = short_circuit_message()
+    # broken rather than merely unconfigured. Scoped to THIS endpoint: a vision
+    # outage must never block the text model.
+    blocked = short_circuit_message(current_base_url=base_url)
     if blocked:
         return f"AI 调用失败：{blocked}"
 
@@ -590,7 +591,7 @@ def ask_text_model_with_tools(
         record_unconfigured()
         return {"text": "", "toolCalls": [], "error": "credential_missing"}
 
-    blocked = short_circuit_message()
+    blocked = short_circuit_message(current_base_url=base_url)
     if blocked:
         return {"text": "", "toolCalls": [], "error": blocked}
 
@@ -691,13 +692,14 @@ def ask_vision_model(
 
     api_key, base_url, model = get_ai_config()
     model = get_vision_model(model)
+    vision_base_url = get_vision_base_url(base_url)
     if classify_vision_capability(model) is False:
         record_failure(
             status=None,
             exception_name="vision_model_text_only",
             detail=f"model {model} is classified text-only; refusing image call",
             model=model,
-            base_url=base_url or "",
+            base_url=vision_base_url or base_url or "",
         )
         return (
             f"AI 视觉调用失败：当前模型 {model} 是纯文本模型，无法读图。\n\n"
@@ -714,7 +716,9 @@ def ask_vision_model(
             "可通过环境变量或 secrets/openai_key.txt 配置 key。"
         )
 
-    blocked = short_circuit_message()
+    # Scoped to the vision endpoint: a text-gateway outage must never block
+    # reading an image the user explicitly asked about.
+    blocked = short_circuit_message(current_base_url=vision_base_url or base_url)
     if blocked:
         return (
             f"AI 调用失败：{blocked}\n\n"
@@ -724,7 +728,7 @@ def ask_vision_model(
     try:
         import httpx
 
-        base_url = get_vision_base_url(base_url)
+        base_url = vision_base_url
         base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
         api_mode = get_vision_api_mode(base_url)
         endpoint = _completion_endpoint(base_url, api_mode)

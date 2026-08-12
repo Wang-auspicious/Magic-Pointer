@@ -1003,3 +1003,37 @@ def test_record_auto_memory_sensitive_and_dedupe(tmp_path) -> None:
     entries = data['entries']
     assert len(entries) == 1, f'期望 1 条（去重+敏感挡），实际 {len(entries)}'
     assert entries[0]['excerpt'] == '这段代码在干嘛'
+
+
+# ── 视觉路径失败不得抢占文本回答 ──────────────────────────────
+def test_screen_region_vision_failure_does_not_steal_the_text_answer(monkeypatch, tmp_path) -> None:
+    capture = tmp_path / "screen.png"
+    capture.write_bytes(b"png-bytes")
+
+    class _Privacy:
+        upload_screenshots = True
+
+    class _Settings:
+        privacy = _Privacy()
+
+    monkeypatch.setattr(selection_bridge, "_capture_settings", lambda: _Settings())
+    monkeypatch.setattr(
+        selection_bridge,
+        "ask_vision_model",
+        lambda *_args, **_kwargs: "AI 调用失败：模型端点正在报错（5xx）。已跳过模型调用，稍后会自动重试。",
+    )
+    snapshot = {
+        "capture_path": str(capture),
+        "annotated_path": str(tmp_path / "annotated.png"),
+        "selection_bbox": [0, 0, 10, 10],
+        "capture_bbox": [0, 0, 100, 100],
+    }
+
+    result = selection_bridge._screen_region_vision_answer(
+        "这个文件里读到了啥。概况总结。",
+        {"title": "Notepad"},
+        None,
+        snapshot,
+    )
+
+    assert result is None, "视觉失败必须交回文本路径，而不是把 AI 调用失败的文案当最终回答"

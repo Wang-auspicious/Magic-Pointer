@@ -35,6 +35,7 @@ COOLDOWN_S = {
     "rate_limited": 30.0,
     "unreachable": 20.0,
     "server_error": 20.0,
+    "bad_request": 20.0,
 }
 DEFAULT_COOLDOWN_S = 30.0
 
@@ -46,6 +47,7 @@ STATE_ERROR_CODES = {
     "unreachable": "model_gateway_unreachable",
     "rate_limited": "model_gateway_unreachable",
     "server_error": "model_gateway_unreachable",
+    "bad_request": "model_gateway_unreachable",
     "unconfigured": "credential_missing",
 }
 
@@ -56,6 +58,7 @@ STATE_MESSAGES = {
     "rate_limited": "模型端点限流中（HTTP 429）。已跳过模型调用，稍后会自动重试。",
     "unreachable": "连不上模型端点。已跳过模型调用，用本地能力尽力回答。",
     "server_error": "模型端点正在报错（5xx）。已跳过模型调用，稍后会自动重试。",
+    "bad_request": "模型端点拒绝了请求（HTTP 400）。已跳过模型调用，请在设置的「模型与网络」里核对配置。",
     "unconfigured": "还没有配置模型密钥，所以没有调用模型。可在设置的「模型与网络」里填写。",
 }
 
@@ -160,7 +163,7 @@ def _redact_base_url(value: str) -> str:
     return text[:120]
 
 
-def state_for_status(status: int | None, exception_name: str = "") -> str:
+def state_for_status(status: int | None, exception_name: str = "", detail: str = "") -> str:
     if status is None:
         return "unreachable" if exception_name else "unknown"
     if status == 402:
@@ -171,10 +174,18 @@ def state_for_status(status: int | None, exception_name: str = "") -> str:
         return "model_missing"
     if status == 429:
         return "rate_limited"
+    if status == 400:
+        # Google's OpenAI-compatible relay answers an invalid key with HTTP 400
+        # and INVALID_ARGUMENT. That is an auth problem, not a server error —
+        # the "5xx" sentence would send the user hunting for a down gateway.
+        text = str(detail or exception_name or "").casefold()
+        if any(token in text for token in ("api key", "invalid", "invalid_argument", "unauthorized", "permission")):
+            return "unauthorized"
+        return "bad_request"
     if status >= 500:
         return "server_error"
     if status >= 400:
-        return "server_error"
+        return "bad_request"
     return "ok"
 
 
@@ -233,7 +244,7 @@ def record_failure(
     model: str = "",
     base_url: str = "",
 ) -> GatewayHealth:
-    state = state_for_status(status, exception_name)
+    state = state_for_status(status, exception_name, detail)
     if state == "ok":
         return record_success(model=model, base_url=base_url)
     now = time.time()
@@ -270,12 +281,26 @@ def clear_health() -> None:
         pass
 
 
-def short_circuit_message() -> str | None:
-    """The sentence to return instead of calling the model, or None to go ahead."""
+def _normalize_endpoint(value: str) -> str:
+    return str(value or "").rstrip("/").casefold()
+
+
+def short_circuit_message(current_base_url: str | None = None) -> str | None:
+    """The sentence to return instead of calling the model, or None to go ahead.
+
+    The verdict is scoped to the endpoint it was measured on: one gateway being
+    down (or an invalid vision key) must not block a different gateway. Pass the
+    endpoint you are about to call; None keeps the legacy global behaviour.
+    """
     if os.environ.get("MAGIC_POINTER_IGNORE_MODEL_HEALTH") == "1":
         return None
     health = read_health()
-    return health.message if health.circuit_open else None
+    if not health.circuit_open:
+        return None
+    if current_base_url is not None:
+        if _normalize_endpoint(health.base_url) != _normalize_endpoint(current_base_url):
+            return None
+    return health.message
 
 
 def probe_gateway(*, timeout_s: float = 6.0) -> GatewayHealth:

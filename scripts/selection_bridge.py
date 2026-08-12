@@ -24,7 +24,7 @@ from app.actions.shopping_list import (
 from app.actions.calendar_draft import parse_calendar_draft, wants_calendar_draft
 from app.actions.route_draft import parse_route_draft, wants_route_draft
 from app.adapters import AdapterReadContext, default_adapter_registry, format_adapter_context
-from app.ai_client import ask_text_model, ask_text_model_with_tools, ask_vision_model
+from app.ai_client import ask_text_model, ask_text_model_with_tools, ask_vision_model, get_ai_config
 from app.fabric.intent_router import (
     ACT_LOCAL,
     ACT_MODEL,
@@ -34,7 +34,7 @@ from app.fabric.intent_router import (
     recipe_id_from_tool_name,
     recipe_tool_schemas,
 )
-from app.model_health import read_health
+from app.model_health import read_health, short_circuit_message
 from app.text_actions.point_markers import parse_points
 from app.text_actions.length_target import (
     build_instruction,
@@ -1271,12 +1271,20 @@ def _screen_region_vision_answer(
             "Coordinates must match the screenshot size. Use at most 3 points."
         )
     try:
-        return ask_vision_model(
+        answer = ask_vision_model(
             image_path,
             command,
             context_text=context_text,
             labeled_extra_images=locator_images,
         )
+        # 视觉失败（网关报错/密钥无效/超时）不能抢占最终回答：一般问答里文本
+        # 路径仍然可用，把 "AI 调用失败" 的文案当成答案会让用户以为整个产品
+        # 没有接入模型。
+        if str(answer or "").strip().startswith("AI 调用失败"):
+            return None
+        return answer
+    except Exception:
+        return None
     finally:
         if roi_path is not None:
             try:
@@ -2650,7 +2658,9 @@ def main() -> int:
         recipe_enabled=routing_enabled,
         classifier=_classify_with_model,
     )
-    model_available = not read_health().circuit_open
+    # 端点隔离：视觉网关的坏状态不得让文本路由误判为离线。
+    text_base_url = get_ai_config()[1]
+    model_available = short_circuit_message(current_base_url=text_base_url) is None
     routing_objects = _fabric_objects(payload, target_window, app_ctx, snapshot)
     fast = intent_router.route(
         command,
