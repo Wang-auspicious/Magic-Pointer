@@ -172,7 +172,6 @@ from app.agent_runtime.types import (
     Terminal,
     ToolCall,
     ToolResult,
-    Trajectory,
     TransitionReason,
     TurnState,
     with_transition,
@@ -325,7 +324,6 @@ class LoopParams:
     registry: ToolRegistry
     client: LoopModelClient
     emergency_turn_fuse: int = 1000
-    trajectory: Trajectory | None = None
     budgets: Mapping[Stage, BudgetPolicy] = field(default_factory=lambda: DEFAULT_BUDGETS)
     cancel_registry: CancellationRegistry | None = None
     stop_hooks: Sequence = ()
@@ -832,7 +830,6 @@ async def _run_agent_loop(params: LoopParams) -> AsyncIterator[Any]:
                     )
                     yield _stop(terminal)
                     return
-            elapsed_ms = now_ms - start_ms
             remaining_ms = max(0.0, deadline_ms - now_ms)
 
             state = with_transition(
@@ -1177,8 +1174,7 @@ async def _run_agent_loop(params: LoopParams) -> AsyncIterator[Any]:
                     for nudge_hook in params.nudge_hooks:
                         try:
                             nudge = nudge_hook()
-                        except Exception as exc:  # noqa: BLE001 - gates never kill the loop
-                            del exc
+                        except Exception:  # noqa: BLE001 - gates never kill the loop
                             continue
                         if nudge:
                             break
@@ -1666,16 +1662,10 @@ def _first_messages(params: LoopParams) -> list[AgentMessage]:
     combination), so the instruction channel filter never sees screen data
     (invariant: screen content is always data).
     """
-    if params.trajectory is not None:
-        content = params.trajectory.first_user_message.replace(
-            "{input}", params.user_input
-        )
-    else:
-        content = params.user_input
     messages = [
         AgentMessage(
             role=Role.USER,
-            content=content,
+            content=params.user_input,
             tool_call_id=None,
             name=None,
             origin=ORIGIN_INSTRUCTION,
@@ -1735,9 +1725,10 @@ def _select_tool_schemas(
     *,
     extra_names: Sequence[str] = (),
 ) -> list[dict[str, object]]:
-    """Tool list: trajectory-recommended (registered ones) first, then tools
-    discovered via find_capability (``extra_names``), then the rest of the
-    registry in registration order, truncated at tool_limit."""
+    """Discovered tools first, then eager tools in registration order.
+
+    The list is bounded by tool_limit; deferred tools enter through discovery.
+    """
 
     schemas, _dropped = _select_tool_schemas_with_dropped(
         params,
@@ -1755,10 +1746,6 @@ def _select_tool_schemas_with_dropped(
     registry = params.registry
     specs = {spec.name: spec for spec in registry.list()}
     selected: list[str] = []
-    if params.trajectory is not None:
-        for name in params.trajectory.recommended_tools:
-            if name in specs and name not in selected:
-                selected.append(name)
     for name in extra_names:
         if name in specs and name not in selected:
             selected.append(name)

@@ -4,7 +4,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 
 const html = fs.readFileSync('electron/renderer/studio.html', 'utf8');
-const css = fs.readFileSync('electron/renderer/magic_studio.css', 'utf8');
+const css = fs.existsSync('electron/renderer/claude_chat.css')
+  ? fs.readFileSync('electron/renderer/claude_chat.css', 'utf8')
+  : fs.readFileSync('electron/renderer/magic_studio.css', 'utf8');
 const source = fs.readFileSync('electron/renderer/studio.ts', 'utf8');
 const preload = fs.readFileSync('electron/preload.ts', 'utf8');
 

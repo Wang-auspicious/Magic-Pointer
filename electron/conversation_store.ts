@@ -11,6 +11,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { projectStudioHomeStats } = require('./studio_home_stats');
 
 const MAX_CONVERSATIONS = 500;
 const MAX_TURNS = 200;
@@ -666,12 +667,17 @@ function createConversationStore(
     return { ok: true };
   }
 
+  function stats(nowMs?: number): any {
+    return projectStudioHomeStats(load(), nowMs ?? now());
+  }
+
   return {
     appendTurn,
     updateTurn,
     recordPermissionDecision,
     list,
     get,
+    stats,
     branch,
     rename,
     remove,

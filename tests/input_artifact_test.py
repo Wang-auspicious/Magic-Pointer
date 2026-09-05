@@ -443,10 +443,9 @@ def test_loop_router_consumes_input_artifact_as_separate_data_message(monkeypatc
 
     recorded: dict[str, object] = {}
 
-    def fake_run(user_input, objects=None, registry=None, *, client, **kwargs):
+    def fake_run(user_input, registry=None, *, client, **kwargs):
         recorded["input"] = user_input
         recorded["evidence"] = kwargs.get("evidence_input")
-        recorded["objects"] = objects
         recorded["allowed"] = kwargs.get("allowed_effects")
         return Terminal(
             reason=TransitionReason.COMPLETED,
@@ -474,7 +473,6 @@ def test_loop_router_consumes_input_artifact_as_separate_data_message(monkeypatc
     assert "InputArtifact v1" in evidence
     assert "把这个整理成表格" not in evidence
     assert "Order 1042" in evidence
-    assert recorded["objects"] == [{"id": "object-1"}]
     assert recorded["allowed"] == tuple(Effect)
     assert result["inputArtifact"]["id"] == "input-selection-abc123"
     assert result["inputArtifact"]["display"]["title"] == "Orders table"

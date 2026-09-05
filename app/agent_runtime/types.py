@@ -253,16 +253,6 @@ class Terminal:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class Trajectory:
-    """Precompiled recipe trajectory (input to later agent-runtime tasks)."""
-
-    recipe_id: str | None
-    first_user_message: str
-    recommended_tools: tuple[str, ...]
-    risk: str = "read"
-
-
 def _reject_unknown(data: dict[str, Any], cls: type) -> None:
     known = {f.name for f in dataclasses.fields(cls)}
     unknown = sorted(set(data) - known)

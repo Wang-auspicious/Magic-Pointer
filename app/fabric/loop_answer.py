@@ -9,9 +9,8 @@ tested headlessly; it performs no I/O and no model calls.
 Honest rules:
 - ``LOCAL_ACTION`` terminals return the deterministic action instead of
   fabricating a model answer.
-- Non-completed terminations (budget, max turns, interrupt) still return
-  the partial answer text with ``loopTerminatedReason`` so the caller can
-  decide whether to fall back to the legacy single-shot path.
+- Non-completed terminations return their reason and any partial answer;
+  the caller reports them without starting a second model path.
 - Tool receipts are exposed as ``loopReceipts`` (used_backend / latency /
   failure_type) for audit, never merged into the answer text.
 """

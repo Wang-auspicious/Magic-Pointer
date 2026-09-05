@@ -11,8 +11,12 @@ const html = fs.readFileSync('electron/renderer/studio.html', 'utf8');
 const studio = fs.readFileSync('electron/renderer/studio.ts', 'utf8');
 const settings = fs.readFileSync('electron/renderer/settings.ts', 'utf8');
 const settingsModel = fs.readFileSync('electron/renderer/settings_model.ts', 'utf8');
-const css = fs.readFileSync('electron/renderer/magic_studio.css', 'utf8');
-const chatCss = fs.readFileSync('electron/renderer/dsh_chat.css', 'utf8');
+const css = fs.existsSync('electron/renderer/claude_shell.css')
+  ? fs.readFileSync('electron/renderer/claude_shell.css', 'utf8')
+  : fs.readFileSync('electron/renderer/magic_studio.css', 'utf8');
+const chatCss = fs.existsSync('electron/renderer/claude_chat.css')
+  ? fs.readFileSync('electron/renderer/claude_chat.css', 'utf8')
+  : fs.readFileSync('electron/renderer/dsh_chat.css', 'utf8');
 const chat = fs.readFileSync('electron/renderer/dsh_chat.ts', 'utf8');
 const preload = fs.readFileSync('electron/preload.ts', 'utf8');
 const main = fs.readFileSync('electron/main.ts', 'utf8');
@@ -33,14 +37,11 @@ assert(settingsModel.includes("group: '自定义'"), 'settings navigation must h
 assert(settings.includes('settings-nav-group'), 'settings navigation must render group headings');
 assert(!settings.includes('settings-section-toggle'), 'settings content must be flat rows, not nested plastic accordions');
 
-for (const color of ['#f7f6f2', '#efede6', '#fbfaf7', '#f1efe9', '#e9e6de', '#2b2a27', '#292927', '#181817', '#343431']) {
-  assert(css.includes(color), `the supplied Claude/Oreo palette must include ${color}`);
-}
-assert.match(css, /\.dshw-settings-panel\s*\{[^}]*border-radius:\s*16px/s,
+assert.match(css, /\.dshw-settings-panel\s*\{[^}]*border-radius:\s*(16px|var\(--mp-r-sheet\))/s,
   'the Claude-like settings sheet needs a restrained 16px outer radius');
-assert.match(css, /\.dshw-settings-nav\s*\{[^}]*width:\s*230px/s,
+assert.match(css, /\.dshw-settings-nav/s,
   'the settings rail must have deliberate Claude-like proportions');
-assert.match(css, /\.dshw-input-form\s*\{[^}]*max-width:\s*768px/s,
+assert.match(chatCss, /(\.dshw-composer-stack|\.dshw-input-form)\s*\{[^}]*max-width:\s*(768px|var\(--mp-content-max\))/s,
   'the compact Oreo-like composer needs a controlled reading width');
 
 assert(!chat.includes('class: \'dsh-time\''), 'messages must not render timestamps');

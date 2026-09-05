@@ -11,9 +11,8 @@ Scenarios:
 1. Four-step tool chain: Around -> selection_expand -> translate_in_place
    -> final text. The fake model verifies each tool result's content before
    deciding the next step (a missed result fails the test).
-2. Trajectory-driven: ``route_to_trajectory`` is monkeypatched to a fixed
-   ``text.rewrite_in_place`` trajectory; ``run_agent_turn`` seeds the first
-   round with the trajectory template and recommends its tools first.
+2. Raw instructions reach the model unchanged, including commands that mention
+   screenshot/copy; only the selection bridge owns local shortcuts.
 3. Failure recovery: ``Around`` raises ActionFailure(TIMEOUT) once; the
    model sees the is_error tool message and retries successfully; the loop
    survives.
@@ -351,7 +350,7 @@ def test_four_step_tool_chain_feedback_and_convergence() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. Trajectory-driven: fixed trajectory seeds the first-round template
+# 2. Shared entry: complete instructions and separate evidence
 # ---------------------------------------------------------------------------
 
 
@@ -366,7 +365,6 @@ def test_run_agent_turn_forwards_keepalive_to_the_loop() -> None:
 
     terminal = run_agent_turn(
         "扩写第二段",
-        objects=[{"id": "o1", "kind": "text", "content": PARAGRAPH}],
         registry=registry,
         client=LoopModelClient(backend),
         keepalive=beats.append,
@@ -401,7 +399,6 @@ def test_run_agent_turn_forwards_todo_store_for_partial_delivery() -> None:
 
     terminal = run_agent_turn(
         "干活",
-        objects=[{"id": "o1", "kind": "text", "content": PARAGRAPH}],
         registry=registry,
         client=LoopModelClient(backend),
         todo_store=_Todo(),
@@ -416,20 +413,15 @@ def test_run_agent_turn_forwards_todo_store_for_partial_delivery() -> None:
     assert "待办" in terminal.message or "pending" in terminal.message
 
 
-def test_run_agent_turn_keeps_raw_instruction_and_does_not_route_via_recipe(monkeypatch) -> None:
+def test_run_agent_turn_keeps_raw_instruction_and_does_not_route_via_recipe() -> None:
     doc = FakeDocumentStore(PARAGRAPH)
     registry = _register_fake_tools(ToolRegistry(), doc)
-    monkeypatch.setattr(
-        "app.fabric.intent_router.get_trajectory_compiler",
-        lambda: (_ for _ in ()).throw(AssertionError("recipe router entered")),
-    )
 
     backend = ChainBackend(rounds=[], final_text="已改写")
     client = LoopModelClient(backend)
 
     terminal = run_agent_turn(
         "扩写第二段",
-        objects=[{"id": "o1", "kind": "text", "content": PARAGRAPH}],
         registry=registry,
         client=client,
     )
@@ -445,51 +437,53 @@ def test_run_agent_turn_keeps_raw_instruction_and_does_not_route_via_recipe(monk
     assert terminal.turns == 1
 
 
-def test_run_agent_turn_keeps_exact_local_actions_without_entering_recipe_router(monkeypatch) -> None:
+@pytest.mark.parametrize("command", [
+    "截图",
+    "复制这个",
+    "分析这张截图里的错误，然后修复它",
+    "不要复制这个，先总结内容",
+    "实现 screenshot 文件的读取功能",
+    "where is this from",
+])
+def test_run_agent_turn_never_interprets_selection_shortcuts(command) -> None:
+    """Studio and coding children own no selection shortcut executor."""
     doc = FakeDocumentStore(PARAGRAPH)
     registry = _register_fake_tools(ToolRegistry(), doc)
-    monkeypatch.setattr(
-        "app.fabric.intent_router.get_trajectory_compiler",
-        lambda: (_ for _ in ()).throw(AssertionError("recipe router entered")),
-    )
-
-    backend = ChainBackend(rounds=[], final_text="model must not run")
+    backend = ChainBackend(rounds=[], final_text="任务已处理")
     terminal = run_agent_turn(
-        "截图",
-        objects=[{"id": "o1", "kind": "text", "content": PARAGRAPH}],
+        command,
         registry=registry,
         client=LoopModelClient(backend),
     )
 
-    assert terminal.reason is TransitionReason.LOCAL_ACTION
-    assert terminal.local_action == "save_screenshot"
-    assert terminal.turns == 0
-    assert backend.received == []
+    assert terminal.reason is TransitionReason.COMPLETED
+    assert terminal.local_action is None
+    assert terminal.message == "任务已处理"
+    assert terminal.turns == 1
+    assert backend.received[0][0][0].content == command
 
 
-def test_local_action_match_never_reads_the_evidence_block() -> None:
-    """Screen text must never hijack the command into a zero-model local action.
-
-    The bridge appends the selected evidence block to the instruction, so a
-    substring like "复制这个" inside the *screen* would otherwise match
-    ``match_local_action`` on the whole string and short-circuit the loop into
-    a clipboard write the user never asked for (red-team T6).
-    """
+def test_selection_evidence_remains_separate_from_the_instruction() -> None:
+    """The model sees the complete question and the quoted screen evidence."""
     doc = FakeDocumentStore(PARAGRAPH)
     registry = _register_fake_tools(ToolRegistry(), doc)
     backend = ChainBackend(rounds=[], final_text="已总结")
 
     terminal = run_agent_turn(
-        "帮我总结一下这段\n\n[本次圈选对象证据]\n复制这个",
-        objects=[{"id": "o1", "kind": "text", "content": "复制这个"}],
+        "帮我总结一下这段",
         registry=registry,
         client=LoopModelClient(backend),
-        local_action_input="帮我总结一下这段",
+        evidence_input="[本次圈选对象证据]\n复制这个",
     )
 
     assert terminal.reason is TransitionReason.COMPLETED
     assert terminal.local_action is None
     assert terminal.message == "已总结"
+    messages = backend.received[0][0]
+    assert messages[0].content == "帮我总结一下这段"
+    assert messages[0].origin == "instruction"
+    assert "复制这个" in messages[1].content
+    assert messages[1].origin == "data"
 
 
 def test_agent_turn_has_no_recipe_lifetime_control() -> None:
@@ -502,7 +496,6 @@ def test_agent_turn_has_no_recipe_lifetime_control() -> None:
 
     terminal = run_agent_turn(
         "读取这一段",
-        objects=[{"id": "o1", "kind": "text", "content": PARAGRAPH}],
         registry=registry,
         client=LoopModelClient(backend),
     )

@@ -251,11 +251,15 @@ function setActiveProject(root: unknown) {
   }
 }
 
+// 文件夹是可选的。这个函数以前还负责挂一道「先打开项目」的闸门,把整块对话
+// 面挡住——但一个关于截图的问题、一次桌面操作、一段技能调用都不需要文件夹,
+// 被挡住的是产品自己能做的事。现在它只负责说清当前绑没绑文件夹;需要文件夹
+// 的能力自己回报不可用,并给出「选择文件夹…」。
 function renderProjectGate() {
-  const gate = document.getElementById('project-gate');
-  const view = document.getElementById('view-chat');
   const headerLabel = document.getElementById('chat-project-label');
   const locationLabel = document.getElementById('header-location-label');
+  const workspaceChipLabel = document.getElementById('composer-workspace-label');
+  const workspaceChip = document.getElementById('composer-workspace');
   const hasProject = Boolean(activeProjectRoot);
   const designStatus = document.querySelector<HTMLElement>('.mp-design-live');
   if (designStatus) {
@@ -263,17 +267,21 @@ function renderProjectGate() {
     const text = designStatus.lastChild;
     if (text?.nodeType === Node.TEXT_NODE) text.textContent = hasProject ? '已连接项目' : '等待打开项目';
   }
-  if (gate) gate.hidden = hasProject;
-  view?.classList.toggle('has-no-project', !hasProject);
-  if (!headerLabel) return;
+  document.getElementById('view-chat')?.classList.toggle('has-no-project', !hasProject);
   if (!hasProject) {
-    headerLabel.textContent = '项目';
+    if (workspaceChipLabel) workspaceChipLabel.textContent = '选择文件夹…';
+    if (workspaceChip) workspaceChip.title = '选择文件夹';
+    if (!headerLabel) return;
+    headerLabel.textContent = '未绑定文件夹';
     headerLabel.removeAttribute('title');
-    if (locationLabel) locationLabel.textContent = '项目';
+    if (locationLabel) locationLabel.textContent = '选择文件夹…';
     return;
   }
   const parts = activeProjectRoot.replace(/\\/g, '/').split('/').filter(Boolean);
   const projectName = parts[parts.length - 1] || activeProjectRoot;
+  if (workspaceChipLabel) workspaceChipLabel.textContent = projectName;
+  if (workspaceChip) workspaceChip.title = `工作区：${activeProjectRoot}`;
+  if (!headerLabel) return;
   headerLabel.textContent = projectName;
   headerLabel.title = activeProjectRoot;
   if (locationLabel) locationLabel.textContent = projectName;
@@ -294,9 +302,11 @@ const sidebarGroups = (globalThis as { SidebarGroups?: SidebarGroupModule }).Sid
 /* sv_motion:sv-animations 组件的弹簧/勾线常量(经典脚本全局,见 renderer/sv_motion.ts)。
    局部名必须小写:全局已有 const SvMotion(sv_motion.js),同名会撞经典脚本词法作用域。 */
 interface SvMotionModule {
-  PLAN_CHECK: { path: string; transform: string; strokeWidth: number; drawEase: string; drawDurationMs: number };
+  PLAN_CHECK: { path: string; transform: string; strokeWidth: number; drawEase?: string; drawDurationMs?: number };
 }
-const svMotionGlobals = (globalThis as { SvMotion?: SvMotionModule }).SvMotion!;
+const svMotionGlobals: SvMotionModule = (globalThis as { SvMotion?: SvMotionModule }).SvMotion || {
+  PLAN_CHECK: { path: 'M4 10.5l4 4 8-8', transform: '', strokeWidth: 2, drawEase: 'ease-out', drawDurationMs: 300 },
+};
 
 function conversationNode(c: { id?: string; title?: string; updatedAt?: number; hasPendingWork?: boolean }, active?: string): HTMLElement {
   const row = document.createElement('button');
@@ -579,7 +589,7 @@ async function openProjectFromPicker() {
 }
 
 document.getElementById('workspace-add')?.addEventListener('click', () => { void openProjectFromPicker(); });
-document.getElementById('project-gate-open')?.addEventListener('click', () => { void openProjectFromPicker(); });
+document.getElementById('composer-workspace')?.addEventListener('click', () => { void openProjectFromPicker(); });
 document.getElementById('workspace-filter')?.addEventListener('click', (event) => {
   sidebarRecentOnly = !sidebarRecentOnly;
   const button = event.currentTarget as HTMLButtonElement;
@@ -705,9 +715,12 @@ async function openConversation(id: string) {
   activeConversationId = c.id;
   activeConversationTurnCount = Array.isArray(c.turns) ? c.turns.length : 0;
   const projectRoot = String((c as { workspaceRoot?: string }).workspaceRoot || '');
-  if (!projectRoot) return;
   setActiveProject(projectRoot);
   show('chat');
+  const home = document.getElementById('studio-home');
+  if (home) home.hidden = true;
+  const stream = document.getElementById('stream');
+  if (stream) stream.hidden = false;
   document.querySelectorAll('#side-convos .side-item').forEach((n) =>
     (n as HTMLElement).classList.toggle('is-on', (n as HTMLElement).dataset.open === id));
 
@@ -741,7 +754,6 @@ async function openConversation(id: string) {
     }
   }
 
-  const stream = document.getElementById('stream');
   if (!stream) return;
   LiveCards.reset();   // 换了一条对话，旧卡的计时器不该继续陪着跑
   dshCardNodes.clear();
@@ -968,10 +980,9 @@ let productMode: ProductMode = 'walker';
 function setProductMode(mode: ProductMode, navigate = true) {
   productMode = mode;
   shell.dataset.productMode = mode;
-  const label = document.getElementById('mode-switch-label');
-  if (label) label.textContent = mode === 'design' ? 'Design' : 'Work';
   document.querySelectorAll<HTMLElement>('[data-product-mode]').forEach((button) => {
     button.setAttribute('aria-checked', String(button.dataset.productMode === mode));
+    button.setAttribute('aria-selected', String(button.dataset.productMode === mode));
   });
   try { localStorage.setItem('mp:product-mode', mode); } catch { /* renderer storage unavailable */ }
   if (navigate) {
@@ -985,26 +996,10 @@ function setProductMode(mode: ProductMode, navigate = true) {
 (function bindProductMode() {
   try { productMode = localStorage.getItem('mp:product-mode') === 'design' ? 'design' : 'walker'; } catch { productMode = 'walker'; }
   setProductMode(productMode, false);
-  const toggle = document.getElementById('mode-switch');
-  const menu = document.getElementById('mode-menu');
-  toggle?.addEventListener('click', (event) => {
-    event.stopPropagation();
-    if (!menu) return;
-    menu.hidden = !menu.hidden;
-    toggle.setAttribute('aria-expanded', String(!menu.hidden));
-  });
-  document.getElementById('mode-walker')?.addEventListener('click', (event) => {
-    event.stopPropagation();
-    setProductMode('walker');
-    if (menu) menu.hidden = true;
-    toggle?.setAttribute('aria-expanded', 'false');
-  });
-  document.getElementById('mode-design')?.addEventListener('click', (event) => {
-    event.stopPropagation();
-    setProductMode('design');
-    if (menu) menu.hidden = true;
-    toggle?.setAttribute('aria-expanded', 'false');
-  });
+  // 二段开关:两个按钮,点哪个就是哪个模式。没有第三个「打开菜单」的状态,
+  // 也就没有「菜单开着的时候点别处要关掉」这一整套代码。
+  (document.getElementById('mode-work') || document.getElementById('mode-walker'))?.addEventListener('click', () => setProductMode('walker'));
+  document.getElementById('mode-design')?.addEventListener('click', () => setProductMode('design'));
 })();
 
 (function bindDesignHome() {
@@ -1049,14 +1044,104 @@ function openWindowMenu(button: HTMLElement, menuName: string) {
   button.setAttribute('aria-expanded', 'true');
 }
 
-document.querySelectorAll<HTMLElement>('.mp-window-menu-bar [data-window-menu]').forEach((button) => {
+document.querySelectorAll<HTMLElement>('.mp-window-menu-bar [data-window-menu], #app-menu').forEach((button) => {
   button.addEventListener('click', (event) => {
     event.stopPropagation();
-    openWindowMenu(button, button.dataset.windowMenu || 'file');
+    openWindowMenu(button, button.dataset.windowMenu || 'app');
   });
   button.addEventListener('pointerenter', () => {
-    if (document.getElementById('window-menu-popover')?.hidden === false) openWindowMenu(button, button.dataset.windowMenu || 'file');
+    if (document.getElementById('window-menu-popover')?.hidden === false) openWindowMenu(button, button.dataset.windowMenu || 'app');
   });
+});
+
+let globalSearchOpen = false;
+let globalSearchIndex: any[] = [];
+
+async function openGlobalSearch() {
+  const overlay = document.getElementById('global-search-overlay');
+  const input = document.getElementById('global-search-input') as HTMLInputElement | null;
+  if (!overlay || !input) return;
+  globalSearchOpen = true;
+  overlay.hidden = false;
+  input.value = '';
+  input.focus();
+
+  const searchMod = (globalThis as any).StudioSearch;
+  if (searchMod) {
+    const [convs, projs] = await Promise.all([
+      Data.conversations(),
+      Data.projects ? Data.projects() : [],
+    ]);
+    const routes = [
+      { id: 'chat', label: '对话工作台', description: '返回主对话界面', keywords: ['chat', 'work', '对话'] },
+      { id: 'design', label: 'Design 概览', description: '设计工作台与产物', keywords: ['design', '设计', 'bento'] },
+      { id: 'stash', label: '素材与画布', description: '查看收藏与截图', keywords: ['stash', '画布', '素材'] },
+      { id: 'artifacts', label: '设计产物', description: '查看已生成的代码与界面', keywords: ['artifacts', '产物'] },
+      { id: 'settings', label: '设置', description: '偏好、模型与技能配置', keywords: ['settings', '设置', '配置'] },
+    ];
+    globalSearchIndex = searchMod.buildStudioSearchIndex({
+      conversations: convs,
+      projects: projs,
+      routes,
+    });
+    renderGlobalSearchResults('');
+  }
+}
+
+function closeGlobalSearch() {
+  globalSearchOpen = false;
+  const overlay = document.getElementById('global-search-overlay');
+  if (overlay) overlay.hidden = true;
+}
+
+function renderGlobalSearchResults(query: string) {
+  const container = document.getElementById('global-search-results');
+  if (!container) return;
+  const searchMod = (globalThis as any).StudioSearch;
+  if (!searchMod) return;
+  const results = query ? searchMod.searchStudioIndex(globalSearchIndex, query, 20) : globalSearchIndex.slice(0, 10);
+  if (!results.length) {
+    container.innerHTML = '<div class="mp-search-empty">没有匹配的结果</div>';
+    return;
+  }
+  const escapeFn = (globalThis as any).StudioHome?.escapeHtml || ((s: any) => String(s));
+  container.innerHTML = results.map((item: any) => {
+    const key = item.key;
+    const label = escapeFn(item.label);
+    const detail = escapeFn(item.detail);
+    const kind = item.kind;
+    return `<div class="mp-search-row" data-search-key="${key}" data-kind="${kind}" role="option" tabindex="0">
+      <span>${label}</span>
+      <small>${detail}</small>
+    </div>`;
+  }).join('');
+
+  container.querySelectorAll<HTMLElement>('.mp-search-row').forEach((row) => {
+    row.addEventListener('click', () => {
+      const key = row.dataset.searchKey || '';
+      const kind = row.dataset.kind;
+      closeGlobalSearch();
+      if (kind === 'conversation') {
+        const id = key.replace(/^conversation:/, '');
+        void openConversation(id);
+      } else if (kind === 'project') {
+        const root = key.replace(/^project:/, '');
+        setActiveProject(root);
+        startNewChat();
+      } else if (kind === 'route') {
+        const routeId = key.replace(/^route:/, '');
+        show(routeId);
+      }
+    });
+  });
+}
+
+document.getElementById('global-search-toggle')?.addEventListener('click', () => void openGlobalSearch());
+document.getElementById('global-search-overlay')?.addEventListener('click', (e) => {
+  if (e.target === document.getElementById('global-search-overlay')) closeGlobalSearch();
+});
+document.getElementById('global-search-input')?.addEventListener('input', (e) => {
+  renderGlobalSearchResults((e.target as HTMLInputElement).value);
 });
 
 function applyTheme(theme: 'light' | 'dark') {
@@ -1183,9 +1268,15 @@ document.addEventListener('keydown', (event) => {
       'composer-model-menu',
       'composer-options-menu',
       'composer-usage-popover',
+      'global-search-overlay',
     ].some((id) => document.getElementById(id)?.hidden === false)
+      || globalSearchOpen
       || Boolean(document.getElementById('thread-menu'))
       || Boolean(document.querySelector('.side-session-menu:not([hidden])'));
+    if (globalSearchOpen) {
+      closeGlobalSearch();
+      return;
+    }
     closeWindowMenu();
     closeThreadMenu();
     closeSlashMenu();
@@ -1209,6 +1300,11 @@ document.addEventListener('keydown', (event) => {
     if (!menuWasOpen && studioComposerBusy && pendingConversation) {
       void stopActiveConversation();
     }
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    void openGlobalSearch();
     return;
   }
   if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); moveWindowNavigation(-1); return; }
@@ -1613,13 +1709,42 @@ if (projectBrowserHost && typeof ResizeObserver !== 'undefined') {
 }
 window.addEventListener('resize', resizeProjectBrowser);
 
+let inspectorWidth = 560;
+try {
+  const saved = Number(localStorage.getItem('mp:inspector-width'));
+  if (Number.isFinite(saved) && saved >= 420) inspectorWidth = saved;
+} catch (_) {}
+
+let inspectorMaximized = false;
+try {
+  inspectorMaximized = localStorage.getItem('mp:inspector-maximized') === 'true';
+} catch (_) {}
+
+let browserResizeRaf: number | null = null;
+function scheduleBrowserResize() {
+  if (browserResizeRaf !== null) return;
+  browserResizeRaf = requestAnimationFrame(() => {
+    browserResizeRaf = null;
+    resizeProjectBrowser();
+  });
+}
+
 function setInspector(open: boolean, tab = activeInspectorTab) {
   const inspector = document.getElementById('project-inspector');
   if (!inspector) return;
   activeInspectorTab = tab;
   inspector.hidden = !open;
-  if (open) shell.dataset.inspector = 'open';
-  else delete shell.dataset.inspector;
+  if (open) {
+    if (inspectorMaximized) {
+      shell.dataset.inspector = 'maximised';
+      inspector.style.width = '';
+    } else {
+      shell.dataset.inspector = 'open';
+      inspector.style.width = `${inspectorWidth}px`;
+    }
+  } else {
+    delete shell.dataset.inspector;
+  }
   document.getElementById('inspector-toggle')?.setAttribute('aria-expanded', String(open));
   document.querySelectorAll<HTMLElement>('[data-inspector-panel]').forEach((panel) => {
     panel.hidden = panel.dataset.inspectorPanel !== tab;
@@ -1636,11 +1761,67 @@ function setInspector(open: boolean, tab = activeInspectorTab) {
   if (tab !== 'browser') closeProjectBrowserView();
   if (tab === 'files' && !projectTreeCache.has('')) void refreshProjectInspector();
   if (tab === 'changes') void renderProjectChanges();
-  if (tab === 'browser') requestAnimationFrame(resizeProjectBrowser);
+  if (tab === 'browser') scheduleBrowserResize();
 }
 
+function bindInspectorResizer() {
+  const handle = document.getElementById('inspector-resizer');
+  const inspector = document.getElementById('project-inspector');
+  if (!handle || !inspector) return;
+
+  let dragging = false;
+  let startX = 0;
+  let startWidth = 0;
+
+  handle.addEventListener('mousedown', (e) => {
+    if (inspectorMaximized) return;
+    dragging = true;
+    startX = e.clientX;
+    startWidth = inspector.getBoundingClientRect().width;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const delta = startX - e.clientX;
+    const targetWidth = startWidth + delta;
+    const clamped = (globalThis as any).StudioInspectorState
+      ? (globalThis as any).StudioInspectorState.clampInspectorWidth(targetWidth, window.innerWidth)
+      : Math.max(420, Math.min(760, targetWidth));
+    inspectorWidth = clamped;
+    inspector.style.width = `${inspectorWidth}px`;
+    try { localStorage.setItem('mp:inspector-width', String(inspectorWidth)); } catch (_) {}
+    scheduleBrowserResize();
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+}
+bindInspectorResizer();
+
+document.getElementById('inspector-maximize')?.addEventListener('click', () => {
+  inspectorMaximized = !inspectorMaximized;
+  try { localStorage.setItem('mp:inspector-maximized', String(inspectorMaximized)); } catch (_) {}
+  const inspector = document.getElementById('project-inspector');
+  if (inspector) {
+    if (inspectorMaximized) {
+      shell.dataset.inspector = 'maximised';
+      inspector.style.width = '';
+    } else {
+      shell.dataset.inspector = 'open';
+      inspector.style.width = `${inspectorWidth}px`;
+    }
+  }
+  scheduleBrowserResize();
+});
+
 document.getElementById('inspector-toggle')?.addEventListener('click', () => {
-  setInspector(shell.dataset.inspector !== 'open', 'files');
+  setInspector(shell.dataset.inspector !== 'open' && shell.dataset.inspector !== 'maximised', 'files');
 });
 document.getElementById('inspector-close')?.addEventListener('click', () => setInspector(false));
 document.getElementById('project-file-tree')?.addEventListener('click', (event) => {
@@ -3008,8 +3189,11 @@ document.querySelectorAll('form.dshw-input-form').forEach(form => {
       ? `${question}\n\n附件：\n${attachmentPaths.map((filePath) => `- ${filePath}`).join('\n')}`
       : question;
 
+    const home = document.getElementById('studio-home');
+    if (home) home.hidden = true;
     const stream = document.getElementById('stream');
     if (!stream) return;
+    stream.hidden = false;
     let flow = stream.querySelector<HTMLElement>('.dsh-flow');
     if (!flow) {
       flow = document.createElement('div');
@@ -3112,6 +3296,45 @@ document.querySelectorAll('form.dshw-input-form').forEach(form => {
   }, 2600);
 })();
 
+async function refreshStudioHome() {
+  const home = document.getElementById('studio-home');
+  const statsContainer = document.getElementById('home-stats');
+  const attentionContainer = document.getElementById('home-attention');
+  if (!home || !statsContainer) return;
+
+  const HomeMod = (globalThis as any).StudioHome;
+  if (!HomeMod) return;
+
+  try {
+    const stats = await Data.conversationStats();
+    statsContainer.innerHTML = HomeMod.renderStatsCard(stats);
+  } catch (_error) {
+    statsContainer.innerHTML = '<div class="mp-stats-muted">统计数据加载失败</div>';
+  }
+
+  try {
+    const conversations = await Data.conversations();
+    const attentionItems = HomeMod.selectAttentionItems(conversations);
+    if (attentionContainer) {
+      if (attentionItems.length > 0) {
+        attentionContainer.innerHTML = HomeMod.renderAttentionList(attentionItems);
+        attentionContainer.hidden = false;
+        attentionContainer.querySelectorAll<HTMLElement>('.mp-attention-row').forEach((row) => {
+          row.addEventListener('click', () => {
+            const id = row.dataset.id;
+            if (id) void openConversation(id);
+          });
+        });
+      } else {
+        attentionContainer.hidden = true;
+        attentionContainer.innerHTML = '';
+      }
+    }
+  } catch (_) {
+    if (attentionContainer) attentionContainer.hidden = true;
+  }
+}
+
 /* 开机：侧栏 + 打开最近那条。
    在此之前 #stream 里是一份静态样例——它只该在没有任何记录时用来占位，
    绝不能在有真实记录时还挂在那儿骗人。 */
@@ -3126,6 +3349,7 @@ async function boot(initialView: string) {
   if (shell.dataset.view !== 'chat') return;
   if (!activeProjectRoot) {
     renderProjectGate();
+    startNewChat();
     return;
   }
   const recent = list.find((conversation) =>
@@ -3142,24 +3366,26 @@ function startNewChat() {
   activeConversationTurnCount = 0;
   activeConversationTab = 'chat';
   renderProjectGate();
-  if (!activeProjectRoot) return;
   document.querySelectorAll('#side-convos .side-item').forEach((n) => n.classList.remove('is-on'));
   const title = document.getElementById('chat-title');
   if (title) title.textContent = '新对话';
   projectEnvironment = null;
-  renderProjectGate();
   const preview = document.getElementById('chat-source-preview');
   if (preview) preview.hidden = true;
   const peek = document.getElementById('chat-peek');
   if (peek) { peek.hidden = true; }
+  const home = document.getElementById('studio-home');
+  if (home) home.hidden = false;
   const stream = document.getElementById('stream');
   if (stream) {
+    stream.hidden = true;
     stream.innerHTML = '<div class="dshw-blank" aria-hidden="true"></div>';
   }
   renderStatsLine([]);
   const trajectory = document.getElementById('trajectory');
   if (trajectory) trajectory.replaceChildren(DshTrajectory.render([]));
   setConversationTab('chat');
+  void refreshStudioHome();
   // 「+」的可见回应：即便本来就在空会话上，输入卡也要闪一下并聚焦，
   // 让点击永远有看得见的结果（用户反馈：点了没反应）。
   const card = document.querySelector<HTMLElement>('#composer-form .dshw-card');

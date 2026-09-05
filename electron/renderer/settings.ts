@@ -20,6 +20,7 @@ const settingsModel = (globalThis as any).SettingsModel as SettingsModelApi;
 let canonicalSettings: Record<string, any> = {};
 let activeModelStatus: Record<string, any> = {};
 let learnedMemories: Array<Record<string, any>> = [];
+let directoryCache: Array<Record<string, any>> = [];
 let activeSettingsPage = 'general';
 let settingsQuery = '';
 let settingsSaveQueue: Promise<void> = Promise.resolve();
@@ -112,6 +113,27 @@ function renderMemoryLibrary() {
   </div></section>`;
 }
 
+function renderDirectorySection(kind: 'skill' | 'command') {
+  const entries = directoryCache.filter((d) => (d.kind || 'skill') === kind);
+  if (!entries.length) return '';
+  return `<section class="claude-settings-section">
+    <h3>${kind === 'skill' ? '已安装技能' : '已安装命令'}</h3>
+    <div class="claude-settings-list">
+      ${entries.map((entry) => `
+        <div class="claude-settings-row">
+          <div class="claude-settings-copy">
+            <b>${escSetting(entry.name)}</b>
+            <small>${escSetting(entry.description || '')}</small>
+          </div>
+          <div class="claude-settings-control">
+            <span class="settings-info-value">${escSetting(entry.source || '已启用')}</span>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  </section>`;
+}
+
 function renderSettingsPage(page: any) {
   return `<section class="claude-settings-page" data-page="${escSetting(page.id)}">
     <header class="claude-settings-page-head">
@@ -119,8 +141,10 @@ function renderSettingsPage(page: any) {
     </header>
     <div class="claude-settings-sections">
       ${page.sections.map((section: any) => renderSettingsSection(section.title, section.rows)).join('')}
+      ${page.id === 'skills' ? renderDirectorySection('skill') : ''}
+      ${page.id === 'plugins' ? renderDirectorySection('command') : ''}
     </div>
-    ${page.id === 'memory-context' ? renderMemoryLibrary() : ''}
+    ${(page.id === 'memory' || page.id === 'memory-context') ? renderMemoryLibrary() : ''}
   </section>`;
 }
 
@@ -133,6 +157,19 @@ function renderSettingsSearchResults(query: string) {
         .filter(Boolean).join(' ').toLocaleLowerCase().includes(needle));
       if (rows.length) matches.push({ title: `${page.title} · ${section.title}`, rows });
     }
+  }
+  const dirHits = directoryCache.filter((entry) =>
+    [entry.name, entry.description, entry.kind].filter(Boolean).join(' ').toLocaleLowerCase().includes(needle)
+  );
+  if (dirHits.length) {
+    matches.push({
+      title: '技能与扩展目录',
+      rows: dirHits.map((entry) => ({
+        label: entry.name,
+        description: entry.description,
+        control: 'info',
+      })),
+    });
   }
   const count = matches.reduce((total, section) => total + section.rows.length, 0);
   return `<section class="claude-settings-page" data-page="search">
@@ -286,8 +323,12 @@ async function hydrateSettings() {
   if (!api?.getFabricSettings) return;
   try {
     const memoryPromise = api.conversations?.memories ? api.conversations.memories() : Promise.resolve([]);
-    const [response, memories] = await Promise.all([api.getFabricSettings(), memoryPromise]);
+    const dirPromise = typeof (globalThis as any).Data?.slashDirectory === 'function'
+      ? (globalThis as any).Data.slashDirectory()
+      : Promise.resolve([]);
+    const [response, memories, dir] = await Promise.all([api.getFabricSettings(), memoryPromise, dirPromise]);
     learnedMemories = Array.isArray(memories) ? memories : [];
+    directoryCache = Array.isArray(dir) ? dir : [];
     if (response?.ok && response.settings) hydrateCanonical(response.settings, response.modelStatus);
     else setSettingsStatus('error', response?.error || '设置没有载入。');
   } catch (error) {

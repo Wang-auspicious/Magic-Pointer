@@ -13,8 +13,7 @@ Honest boundaries (no live selection):
   reads are unsupported rather than fabricated;
 - the guard probe is fail-closed (no selection anchor) → in-loop writes are not
   executed; write capabilities propose a signed plan that the user confirms;
-- ``local_action_input`` is the pure question, so history text can never hijack
-  the request into a zero-model local action (red-team T6).
+- the question and historical evidence enter the loop as separate messages.
 """
 
 from __future__ import annotations
@@ -858,6 +857,16 @@ def _summarize_history(history_text: str) -> str:
         return ""
 
 
+def _resolve_workspace_root(explicit_workspace: str) -> Path | None:
+    raw = str(explicit_workspace or "").strip()
+    if not raw:
+        return None
+    candidate = Path(raw).expanduser()
+    if not candidate.is_dir():
+        raise ValueError(f"工作区目录不存在：{raw}")
+    return candidate.resolve()
+
+
 def answer_conversation(
     question: str,
     turns: list[dict[str, Any]],
@@ -890,23 +899,24 @@ def answer_conversation(
     except KeyError:
         return {"ok": False, "error": f"未知权限预设：{permission_preset}（可用：{', '.join(PRESETS)}）"}
 
-    from app.agent_runtime.workspace_state import read_workspace
+    try:
+        candidate_root = _resolve_workspace_root(workspace_root)
+    except ValueError as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+        }
 
-    resolved_workspace = str(read_workspace(ROOT))
-    explicit_workspace = str(workspace_root or "").strip()
-    if explicit_workspace:
-        candidate = Path(explicit_workspace).expanduser()
-        if not candidate.is_dir():
-            return {
-                "ok": False,
-                "error": f"工作区目录不存在：{explicit_workspace}",
-            }
-        resolved_workspace = str(candidate.resolve())
+    resolved_workspace = str(candidate_root) if candidate_root is not None else ""
 
     # 斜杠管线：命令直接结算；skill 正文作为本回合指令注入（DSH pre-step 同款）。
     from app.agent_runtime.skill_catalog import SkillCatalog
 
-    catalog = SkillCatalog(project_root=Path(resolved_workspace), user_home=Path.home())
+    catalog = SkillCatalog(
+        project_root=candidate_root,
+        user_home=Path.home(),
+        include_project=candidate_root is not None,
+    )
     routed = route_slash_command(prompt, catalog=catalog)
     agent_prompt = prompt
     deferred_command: str | None = None
@@ -1169,7 +1179,6 @@ def answer_conversation(
 
         terminal = run_agent_turn(
             agent_prompt,
-            objects=[],
             registry=registry,
             client=client,
             allowed_effects=_effect_ceiling(mode.value),
@@ -1184,7 +1193,6 @@ def answer_conversation(
             hook_manager=ctx.get("hooks"),
             session=agent_session,
             request_header=request_header,
-            local_action_input=agent_prompt,
             evidence_input="\n\n".join(x for x in (continuation_block, evidence) if x) or None,
             budgets=CONVERSATION_BUDGETS,
             event_sink=activity_sink,
@@ -1207,7 +1215,11 @@ def answer_conversation(
             ),
             # 超大工具结果全文落盘 <workspace>/.mp/tool-results（与 .mp/backups
             # 并列），模型拿预览+绝对路径，可用 read_file 分页回读。
-            tool_result_dir=str(Path(runtime["workspace_root"]) / ".mp" / "tool-results"),
+            tool_result_dir=(
+                str(Path(runtime["workspace_root"]) / ".mp" / "tool-results")
+                if runtime["workspace_root"]
+                else None
+            ),
         )
     except Exception as exc:  # noqa: BLE001 - loop crash must never kill the answer path
         timing_ms = conversation_clock.total("total", ok=0)

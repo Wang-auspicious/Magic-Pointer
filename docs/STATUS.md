@@ -1,6 +1,17 @@
 # 当前状态
 
-> 最后核实：2026-09-01（Harness UX 20 条工单 + 多轮交叉复审，1.0.32 已全量验证、sync 安装并从安装目录重启）。
+> 当前开发树核实：2026-09-05（主体删减与选区快捷命令归位，全量验证通过）。产品仍在开发；历史记录里的“已交付”指当批本机同步，不代表正式产品完成。按用户本轮明确决定，保持 1.0.32，不升版本、不 sync，待 GUI 就绪后一起同步。
+
+2026-09-05 主体删减：删除无生产调用者的三层 `IntentRouter`、`InstructionLibrary`、关键词 `TrajectoryCompiler` 和专属测试；loop 删除轨迹模板/推荐工具分支，共享 `run_agent_turn` 删除无效的 `objects`/`lang` 和选区快捷指令参数。复制/截图/来源仅在 selection bridge 全句匹配，先于插件树启动；“分析截图”“不要复制这个，先总结”“实现 screenshot 文件读取”等完整指令，以及 Studio/编码子任务，统一进入模型 loop。selection bridge 另删除无入口的购物清单/日历/路线/定长改写分支与过期时间解析。实际工具目录、Recipe 执行器、权限、会话、恢复与 UI 在途修改保留。先红后绿：10 个预期失败→13/13；核心回归 281/281；后续桥接删减 163/163；修改的 Python 文件 pyflakes 干净。
+
+本轮最终验证：Python **1683 passed / 220.18s**（1 条既有 Pillow 弃用提示）；Node **184 tests / 128 source files**；五套 typecheck、ESLint、Electron/脚本 runtime 构建及 `git diff --check` 均通过。首次全套发现 InputArtifact 测试仍断言已删除的闲置参数，更新测试后重新完整跑通，指令与证据分离的行为断言保留。日志位于 `data/runtime/first-principles-*-20260905.log`。本轮没有调用真实模型或启动 GUI 做交互验收；没有执行安装同步。
+
+本次基于当前源码的后续观察（建议，不是新增的硬性路线图）：
+
+- **优先让计划随会话恢复**：`app/harness/builtin_bundle.py::_apply_harness_tools` 每次创建空 `TodoStore`；`app/agent_runtime/session.py::interrupted_turn_summary` 提供中断任务和最近工具结算，`resume_context.py` 再拼接恢复提示。已有日志是可用地基，但尚未把日志中的计划恢复到新 TodoStore。下一批应从现有 EventSession 投影未完成计划，避免新增第二套任务库，并以真实批处理的停止、重启、继续验证不漏项、不重复写入。
+- **补执行期间的视觉证据**：`app/desktop_actions/session.py::get_app_state` 返回窗口、元素和 snapshot id，没有当前像素；Studio 的 `vision_backend` 为 None。`computer_agent` 目前只注册为 Context 服务，仓库生产代码没有调用方。自绘应用或状态变化后的视觉任务仍有实际断点。建议把受目标范围约束的当前画面观察接入现有 loop，保持手势冻结证据与执行期观察的语义区分，不另造执行循环。
+- **接通可编辑产物到写回验证**：`EventSession.record_artifact_patched/record_artifact_accepted` 当前只有测试调用；这套版本化草稿契约尚未成为用户编辑、批准、写回的统一事实源。与 GUI 协同完成一条“生成→用户改字→写回最新版本→读回”的真实链路，之后再扩应用覆盖。
+- **继续审视目录重复**：`LookTool` 的 `Capabilities` 仍返回固定五个动作和调用者给定的 hints，未查询真实 registry；已有 `ToolSearch` 可以查询实际工具。后续工具面收口应先判断这个静态目录是否还有独立产品用途，再决定删除，不应再扩大它。
 
 2026-09-01 Harness UX 20 条工单交付（1.0.32）：逐条执行 `docs/HANDOFF_20260831_HARNESS_UX_FIX_ORDERS.md`，覆盖真 SSE 流式、EventSession 历史单一真值、真实 context window/0.8 单边际、Anthropic prompt caching、动态 Environment、workspace `MAGIC_POINTER.md`、Messages role 合并、双表面工具截断通知、模型可见规范工具名、`Bash(prefix)`、Grep 模式、ToolSpec examples、可中断 backend recovery、本地 `/compact`/`/help`、running Composer steer/stop、麦克风 capability、Escape/focus、文本附件和生产入口 token 批估算。两条原工单已按代码事实纠正：匹配 MCP 并非最先被砍，真实问题是静默截断/remote sibling 回流；Studio 不是不回焦点，而是旧逻辑无条件回焦点会抢别的输入框。最终 conversation/coding/UI/backend 专项审查与跨模块总审查均 **Approved**；复审额外修掉 stream base64 padding、reasoning-only 假成功、首个 `TurnDone` 后 cleanup 双终态/usage/health 反写、loop 层 partial stream 重放、hook 改写后未重跑权限、旧 `run_command` alias 绕 prefix/deny、授权依赖模型成功才持久化、permission pending 重开复活、Python/Electron durable session id 语法断链、Companion send/steer/stop sender 拒绝、侧栏搜索 Escape 误停任务、Stage/Studio `ToolsTruncated` notice 断链、旧 Electron 历史首次 `/compact` 只迁移不真压缩、provider-qualified model id 落 64k、Anthropic cache usage 三桶漏算、短消息集合仍逐条跑 unicodedata、promptCache 诊断未进 Studio trajectory（旧记录缺字段显示 `not recorded`）。同批活网关无 UI 流式探针：`usedBackend=magic_pointer.messages_multiturn_streaming`，124 chunks / 409 chars，TTFT 10948.5ms、总耗时 15480.8ms，`firstBeforeDone=true`；探针的 `withheld=["max_output_tokens"]` 来自刻意设置的 512 输出上限，不伪报为产品故障。最终 fresh 门：ESLint 0；`git diff --check` 0（仅 LF→CRLF 工作区提示）；`npm run sync` 内五套 typecheck 全过、Node **180 tests / 124 source files**、Python **1710 passed / 1 个既有 Pillow 弃用 warning / 274.34s**，Electron runtime、NSIS 与 blockmap 构建成功。安装器：`release/sync-1.0.32-20260901-172913-14056/Magic-Pointer-1.0.32-x64.exe`（362,300,056 bytes）；开发树与 `%LOCALAPPDATA%\Programs\Magic Pointer\resources\app\package.json` 均为 **1.0.32**，6 个运行进程均来自安装目录。诚实边界：本批没有做交互式逐按钮人工验收；当前配置走 chat-completions，不能伪造 Anthropic cache hit 真机数字，trajectory 只诚实显示是否请求缓存。
 

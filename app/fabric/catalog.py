@@ -19,6 +19,22 @@ RECIPE_CATALOG, CATALOG_WARNINGS = load_all_recipes()
 
 _BY_ID = {recipe.id: recipe for recipe in RECIPE_CATALOG}
 
+NON_DESTINATION_RECIPES = frozenset({
+    "activate.wiggle", "ground.this", "ground.references",
+    "governance.dashboard", "integration.mcp", "voice.short_command",
+})
+NON_DESTINATION_OUTPUT_KINDS = frozenset({
+    "grounded_object", "activation_intent", "interaction_episode",
+})
+
+
+def is_non_destination_recipe(recipe: RecipeDefinition) -> bool:
+    """Exclude capture and harness plumbing from the task capability tools."""
+    return (
+        recipe.id in NON_DESTINATION_RECIPES
+        or recipe.output_kind in NON_DESTINATION_OUTPUT_KINDS
+    )
+
 
 def reload_catalog() -> list[str]:
     """Re-read the manifests (after installing a plugin) and return warnings."""

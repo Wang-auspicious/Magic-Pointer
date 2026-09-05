@@ -85,7 +85,6 @@ from app.agent_runtime.types import (  # noqa: E402
     Role,
     Terminal,
     ToolCall,
-    Trajectory,
     TransitionReason,
 )
 from app.governance.cancellation import (  # noqa: E402
@@ -1275,16 +1274,11 @@ def test_transition_sequence_across_turns():
     assert terminal.turns == 3
 
 
-def test_tool_limit_truncation_keeps_recommended():
+def test_tool_limit_truncation_preserves_registration_order():
     registry = ToolRegistry()
     for index in range(20):
         tool, _ = make_counting_tool(f"t{index:02d}")
         registry.register(tool)
-    trajectory = Trajectory(
-        recipe_id="tr",
-        first_user_message="start",
-        recommended_tools=("t19", "t01"),
-    )
     backend = ScriptedBackend([TurnDone(usage=None, raw_text="done")])
     client = LoopModelClient(backend)
 
@@ -1293,7 +1287,6 @@ def test_tool_limit_truncation_keeps_recommended():
             make_params(
                 client=client,
                 registry=registry,
-                trajectory=trajectory,
                 tool_limit=12,
             )
         )
@@ -1303,15 +1296,12 @@ def test_tool_limit_truncation_keeps_recommended():
     schemas = backend.received[0][1]
     assert len(schemas) == 12
     names = [s["name"] for s in schemas]
-    assert names[0] == "t19"
-    assert names[1] == "t01"
-    assert set(("t19", "t01")).issubset(set(names))
-    assert names == ["t19", "t01", "t00", "t02", "t03", "t04", "t05", "t06", "t07", "t08", "t09", "t10"]
+    assert names == [f"t{index:02d}" for index in range(12)]
     notices = [event for event in events if type(event).__name__ == "ToolsTruncated"]
     assert len(notices) == 1
     assert notices[0].limit == 12
     assert notices[0].dropped == (
-        "t11", "t12", "t13", "t14", "t15", "t16", "t17", "t18",
+        "t12", "t13", "t14", "t15", "t16", "t17", "t18", "t19",
     )
     assert terminal.reason is TransitionReason.COMPLETED
 
@@ -1387,37 +1377,6 @@ def test_discovery_tool_loads_newly_registered_tools_for_next_model_turn():
         "deferred_tool",
         "provider_search",
     ]
-    assert terminal.reason is TransitionReason.COMPLETED
-
-
-def test_trajectory_first_message_template_replaces_input():
-    tool, _ = make_counting_tool("read_tool")
-    registry = ToolRegistry()
-    registry.register(tool)
-    trajectory = Trajectory(
-        recipe_id="tr",
-        first_user_message="Read the {input} selection",
-        recommended_tools=("read_tool",),
-    )
-    backend = ScriptedBackend([TurnDone(usage=None, raw_text="ok")])
-    client = LoopModelClient(backend)
-
-    events, terminal = asyncio.run(
-        collect(
-            make_params(
-                user_input="second paragraph",
-                client=client,
-                registry=registry,
-                trajectory=trajectory,
-            )
-        )
-    )
-
-    assert len(backend.received) == 1
-    first_messages = backend.received[0][0]
-    assert len(first_messages) == 1
-    assert first_messages[0].role is Role.USER
-    assert first_messages[0].content == "Read the second paragraph selection"
     assert terminal.reason is TransitionReason.COMPLETED
 
 

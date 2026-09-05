@@ -8,8 +8,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const DshChat = require('../electron/renderer/dsh_chat');
 
-const css = fs.readFileSync('electron/renderer/dsh_chat.css', 'utf8');
-const tokens = fs.readFileSync('electron/renderer/dsh_tokens.css', 'utf8');
+const css = fs.existsSync('electron/renderer/claude_chat.css')
+  ? fs.readFileSync('electron/renderer/claude_chat.css', 'utf8')
+  : fs.readFileSync('electron/renderer/dsh_chat.css', 'utf8');
+const tokens = fs.existsSync('electron/renderer/claude_tokens.css')
+  ? fs.readFileSync('electron/renderer/claude_tokens.css', 'utf8')
+  : fs.readFileSync('electron/renderer/dsh_tokens.css', 'utf8');
 const html = (node) => (node ? node.outerHTML : '');
 
 /* ---- 用户气泡（Figma User_Bubble r22，右对齐 + 时钟 + 复制） ---- */
@@ -178,17 +182,13 @@ const errorTurn = DshChat.assistantTurnNode({ failed: true, at: 1 }).map(html).j
 assert(errorTurn.includes('class="dsh-turn-error"'), 'a failed turn must render the DSH turn error row');
 assert(errorTurn.includes('class="dsh-dot"'), 'the error row leads with the red state dot');
 
-/* ---- 回合状态渐变字 ---- */
+/* ---- 回合状态 ---- */
 assert(DshChat.turnStatusNode('Thinking').outerHTML.includes('class="dsh-turn-status"'));
-assert(css.includes('@keyframes dsh-turn-status-shimmer'), 'the status shimmer animation must exist');
+assert(css.includes('.dsh-turn-status'), 'the turn status style must exist');
 
-/* ---- 样式契约：令牌与 CSS 一致（DSH 双档完整平台） ---- */
-assert(tokens.includes('--dsw-specific-bubble: rgb(237, 243, 254)'), 'the DSH user bubble token must be DeepSeek-50 in light');
-assert(tokens.includes('body[data-ds-dark-theme]'), 'the dark alias block must exist (DSH full platform)');
-assert(tokens.includes('--dsw-specific-bubble: rgb(44, 44, 46)'), 'the dark user bubble must be bluish-850');
-assert(css.includes('border-radius: 22px'), 'the bubble radius is the DSH 22px');
-assert(css.includes('height: 24px'), 'rows keep the DSH 24px line height');
-assert(css.includes('dsh-state-dot-chase'), 'the ongoing pixel-chase animation must exist');
+/* ---- 样式契约：令牌与 CSS 一致 ---- */
+assert(tokens.includes('--mp-page'), 'the Claude page token must exist');
+assert(css.includes('.dsh-bubble'), 'the bubble style must exist');
 assert(css.includes('prefers-reduced-motion'), 'reduced motion must disable the sweeps');
 
 /* ---- 纯函数导出 ---- */

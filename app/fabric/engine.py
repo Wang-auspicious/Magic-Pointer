@@ -17,7 +17,7 @@ from typing import Any
 from app.agent_runtime.loop import LoopParams, LoopStopped, run_agent_loop
 from app.agent_runtime.model_client import LoopModelClient
 from app.agent_runtime.tool_registry import Effect, ToolRegistry
-from app.agent_runtime.types import Terminal, TransitionReason
+from app.agent_runtime.types import Terminal
 from app.fabric.agent_gateway import AgentGateway
 from app.fabric.artifacts import ArtifactRegistry
 from app.fabric.audit import AuditStore
@@ -26,7 +26,6 @@ from app.fabric.capture_policy import CapturePolicyEngine, build_capture_policy
 from app.fabric.catalog import get_recipe
 from app.fabric.context_packet import ContextPacketBuilder
 from app.fabric.executors import FabricExecutors
-from app.fabric.intent_router import match_local_action
 from app.fabric.model_plan import TOOL_REGISTRY, ModelPlanError, parse_model_plan
 from app.fabric.provenance import ProvenanceError, ProvenanceIndex
 from app.fabric.router import RecipeRouter
@@ -959,9 +958,7 @@ class FabricEngine:
 
 
 # ---------------------------------------------------------------------------
-# Agent-loop entry (harness batch 1, L1): recipe is a cache, the loop is the
-# interpreter. Independent of the legacy plan/execute path above; the old
-# functions and their return shapes are untouched.
+# Synchronous entry shared by selection, Studio and coding subagents.
 # ---------------------------------------------------------------------------
 
 
@@ -993,13 +990,11 @@ fuse only catches genuine runaway.
 
 def run_agent_turn(
     user_input: str,
-    objects: list | None = None,
     *,
     registry: ToolRegistry,
     client: LoopModelClient,
     clock: Callable[[], float] | None = None,
     emergency_turn_fuse: int | None = None,
-    lang: str = "zh",
     budgets: Mapping | None = None,
     allowed_effects: tuple[Effect, ...] | None = None,
     tool_limit: int | None = None,
@@ -1014,7 +1009,6 @@ def run_agent_turn(
     hook_manager: Any | None = None,
     session: Any | None = None,
     request_header: Mapping[str, Any] | None = None,
-    local_action_input: str | None = None,
     evidence_input: str | None = None,
     interaction_metadata: Mapping[str, Any] | None = None,
     interrupt_check: Callable[[], bool] | None = None,
@@ -1026,12 +1020,9 @@ def run_agent_turn(
 ) -> Terminal:
     """Run one agentic loop turn to its Terminal (synchronous entry).
 
-    - Routing: only exact zero-model local actions (copy/screenshot/source)
-      may short-circuit; ``local_action_input`` is the pure instruction
-      channel used for that match. When the caller appends an evidence block
-      to ``user_input`` (the bridge does), it MUST pass
-      ``local_action_input`` as the raw command so screen text can never
-      hijack the request into a zero-model local action (red-team T6).
+    - The loop receives the complete instruction. Selection shortcuts belong
+      to the selection bridge, which owns the captured object and the action.
+      Evidence travels separately through ``evidence_input``.
     - Budgets: ``budgets`` override (default ``DEFAULT_BUDGETS``, FULL_ANSWER
       full-answer stage); ``emergency_turn_fuse`` is an explicit diagnostic
       override,
@@ -1050,29 +1041,12 @@ def run_agent_turn(
       fallback that can create a second tool universe. Cancellation during a
       tool execution propagates as :class:`CancelledError`.
     """
-    local = match_local_action(
-        local_action_input if local_action_input is not None else user_input
-    )
-    if local is not None:
-        # Deterministic local actions (save_screenshot / copy_object_text /
-        # show_source) resolve without the loop and without a model call —
-        # legacy LOCAL_ACTION_RULES semantics. Local candidates sort first,
-        # so a double match keeps the local winner exactly like the legacy
-        # `_deterministic` order (LOCAL_ACTION_RULES before DETERMINISTIC_RULES).
-        return Terminal(
-            reason=TransitionReason.LOCAL_ACTION,
-            message=local.action,
-            turns=0,
-            results=(),
-            local_action=local.action,
-        )
     if emergency_turn_fuse is None:
         emergency_turn_fuse = _LOOP_EMERGENCY_TURN_FUSE
     params = LoopParams(
         user_input=user_input,
         registry=registry,
         client=client,
-        trajectory=None,
         budgets=budgets if budgets is not None else DEFAULT_BUDGETS,
         clock=clock if clock is not None else _default_ms_clock,
         emergency_turn_fuse=emergency_turn_fuse,

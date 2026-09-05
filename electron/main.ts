@@ -66,6 +66,7 @@ const { buildGoogleMapsDirectionsUrl, isAllowedGoogleMapsDirectionsUrl } = requi
 const securityHardening = require('./security_hardening');
 const observability = require('./observability');
 const { VoiceFocusGuard } = require('./voice_focus_guard');
+const { resolveConversationWorkspace } = require('./conversation_workspace_policy');
 const { inspectOnboardingReadiness, shouldStartHidden } = require('./app_lifecycle');
 const { RuntimeSnapshot } = require('./runtime_snapshot');
 const {
@@ -1327,6 +1328,10 @@ ipcMain.handle('conversations:list', (event: Electron.IpcMainInvokeEvent) => {
   if (!isDashboardSender(event) && !isCompanionSender(event)) return [];
   try { return conversations().list(); } catch (_) { return []; }
 });
+ipcMain.handle('conversations:stats', (event: Electron.IpcMainInvokeEvent) => {
+  if (!isDashboardSender(event) && !isCompanionSender(event)) return null;
+  try { return conversations().stats(); } catch (_) { return null; }
+});
 ipcMain.handle('projects:list', (event: Electron.IpcMainInvokeEvent) => {
   if (!isDashboardSender(event)) return [];
   try { return conversations().listProjects(); } catch (_) { return []; }
@@ -1791,8 +1796,10 @@ ipcMain.handle('conversations:send', async (event: Electron.IpcMainInvokeEvent, 
   const threadDenials = [...new Set([...(Array.isArray(existing?.permissionDenials) ? existing!.permissionDenials as string[] : []), ...(denyNow ? [denyNow] : [])])];
   // Codex thread workspace_roots: an explicit chip pick moves THIS thread;
   // without one, a thread that already has a root keeps it (no global bleed).
-  const effectiveWorkspaceRoot = workspaceRoot || String(existing?.workspaceRoot || '').trim();
-  if (!effectiveWorkspaceRoot) return { ok: false, error: '请先打开项目。' };
+  const effectiveWorkspaceRoot = resolveConversationWorkspace(
+    workspaceRoot,
+    existing?.workspaceRoot,
+  );
   const payload = {
     question,
     turns: Array.isArray(existing?.turns) ? existing.turns.slice(-12) : [],
@@ -2096,48 +2103,16 @@ function appIsDark() {
 function titleBarColors(symbol: string | null = null) {
   return {
     color: '#00000000',
-    symbolColor: symbol || (appIsDark() ? '#F2F1ED' : '#17170F'),
-    height: 44,
+    symbolColor: symbol || (appIsDark() ? '#F0EFEC' : '#0B0B0B'),
+    height: 36,
   };
 }
 
-// ── 标题栏符号颜色：采样按钮底下的真实像素，不是猜主题 ─────────────
-// 主屏背景是用户自定义的视频/图片，明暗不定；主题只能给个初始值。
-// 每个采样周期截右上角按钮区域，算平均亮度：底亮 → 深色符号，底暗 →
-// 浅色符号。周期 500ms，仅采样 138×44 的小区域，开销可忽略。
-const { averageBrightness, symbolColorForBrightness } = require('./titlebar_contrast');
-const TITLEBAR_SAMPLE_REGION = { width: 138, height: 44 };
 let titleBarSampleTimer: NodeJS.Timeout | null = null;
 let titleBarLastSymbol: string | null = null;
 
-function sampleTitleBarSymbolColor() {
-  if (process.platform !== 'win32' || !dashboardWindow || dashboardWindow.isDestroyed()) return;
-  if (!dashboardWindow.isVisible()) return;
-  const bounds = dashboardWindow.getBounds();
-  const rect = {
-    x: Math.max(0, bounds.width - TITLEBAR_SAMPLE_REGION.width),
-    y: 0,
-    width: TITLEBAR_SAMPLE_REGION.width,
-    height: TITLEBAR_SAMPLE_REGION.height,
-  };
-  dashboardWindow.webContents.capturePage(rect).then((image: Electron.NativeImage) => {
-    if (image.isEmpty()) return;
-    const symbol = symbolColorForBrightness(averageBrightness(image.toBitmap()));
-    if (symbol !== titleBarLastSymbol) {
-      titleBarLastSymbol = symbol;
-      try {
-        dashboardWindow.setTitleBarOverlay(titleBarColors(symbol));
-      } catch (error) {
-        log(`title bar overlay unavailable ${error instanceof Error ? error.name : 'Error'}`);
-      }
-    }
-  }).catch(() => { /* 采样失败保持上一次的颜色 */ });
-}
-
 function startTitleBarSampling() {
-  stopTitleBarSampling();
-  sampleTitleBarSymbolColor();
-  titleBarSampleTimer = setInterval(sampleTitleBarSymbolColor, 500);
+  applyTitleBarTheme();
 }
 
 function stopTitleBarSampling() {

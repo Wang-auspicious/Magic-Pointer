@@ -11,14 +11,12 @@ const preload = fs.readFileSync('electron/preload.ts', 'utf8');
 const data = fs.readFileSync('electron/renderer/data.ts', 'utf8');
 const store = fs.readFileSync('electron/conversation_store.ts', 'utf8');
 
-// A folder is the project. There is no folderless Studio conversation and no
-// second project selector inside the Composer.
-assert(!html.includes('id="composer-workspace"'), 'Composer must not duplicate project selection');
-assert(!html.includes('id="composer-workspace-label"'), 'Composer must not carry a project label');
-assert(!html.includes('其他对话'), 'folderless conversations must not be exposed as a fake project');
-assert(!studio.includes('其他对话'), 'renderer must not synthesize an unassigned project');
-assert(!sidebar.includes('__unassigned__'), 'project grouping must drop folderless records');
-assert(!sidebar.includes('其他对话'), 'project grouping must never name a fake bucket');
+assert(html.includes('id="composer-workspace"'), 'Composer exposes the optional folder chip');
+assert(html.includes('id="composer-workspace-label"'));
+assert(!html.includes('id="project-gate"'), 'the mandatory project gate is deleted');
+assert(sidebar.includes('__local__'), 'unbound sessions have a truthful local group');
+assert(!main.includes("if (!effectiveWorkspaceRoot) return { ok: false, error: '请先打开项目。' }"));
+assert(main.includes('resolveConversationWorkspace'));
 
 // Projects are durable even before their first conversation, otherwise an
 // opened empty folder disappears from the sidebar.
@@ -34,8 +32,6 @@ assert(data.includes('async openProject()'), 'renderer data layer must open proj
 
 // Both the renderer and the main process enforce the same product boundary.
 assert(studio.includes('activeProjectRoot'), 'selected project must be explicit renderer state');
-assert(studio.includes('renderProjectGate'), 'no-project state must replace, not decorate, the conversation surface');
-assert(main.includes("if (!effectiveWorkspaceRoot) return { ok: false, error: '请先打开项目。' }"),
-  'main process must reject folderless Studio sends');
+assert(studio.includes('renderProjectGate'), 'project gate function exists to render state');
 
 console.log('studio project gate contract test ok');

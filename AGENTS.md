@@ -37,7 +37,7 @@ Then read `docs/STATUS.md` and inspect `git status`. Preserve user and other-age
 
 ## Current product boundary
 
-- Magic Pointer is a complete, self-owned desktop Agent Harness. It is the harness, not a front-end for someone else's.
+- Magic Pointer is a self-owned desktop Agent Harness under active development. Complete harness scope does not mean the product is finished or ready for release.
 - Task length is not a product boundary. A one-turn rewrite and a many-turn, cross-hour, cross-session job are both first-class, and both run on MP's own Runtime.
 - Therefore long-run capability — compaction, subtasks, durable memory, resume after interruption, visible progress, steer/interrupt/takeover — is required harness work, never "out of scope, use another client".
 - The target is the most complete harness available: deliberately absorb the strongest ideas from Claude Code (self-describing tools, model-as-router), Pi (loop), Hermes (product surface), Kimi CU (action primitives) and DSH (plugin/event sourcing) into MP's own kernel.
@@ -59,7 +59,7 @@ FrameLease foundation (8·11 Phase A) is fully landed and verified — do not re
 
 Long-run gaps are audited in `docs/2026-08-19-LONG_RUN_CAPABILITY_GAP.md` (four-way read-only audit, every finding carries file:line). Read it before proposing long-task work; do not re-derive the list.
 
-The headline: long tasks currently cannot start, let alone survive. Stage kills the Python child at 60s and Studio at 120s (`electron/main.ts:3933-3934`, `electron/main.ts:1187`), and `run_agent_turn` fuses at 90 model rounds (`app/fabric/engine.py:983-984`). The loop kernel is far ahead of the shell — its rolling budget already renews on every productive round. Batch A in that document (lift the hard ceiling) blocks everything else.
+2026-09-05 source correction: the former 60s/120s wall-clock cutoffs and 90-round fuse are already retired. Bridge deadlines reset on activity; the diagnostic loop fuse is 1000. Do not reimplement that historical Batch A. Check current code and the latest user instructions before treating old gap documents as unfinished requirements. Current follow-up observations are recorded in `docs/STATUS.md`.
 
 After each completed phase, update the progress ledger in `docs/design/MAGIC_POINTER_HARNESS_20260811.md`.
 

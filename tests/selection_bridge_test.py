@@ -18,16 +18,13 @@ import scripts.electron_bridge as electron_bridge
 import scripts.selection_bridge as selection_bridge
 from app.adapters.base import AdapterReadContext
 from scripts.selection_bridge import (
-    _calendar_response,
     _crop_roi_for_ocr,
-    _route_response,
     _context_from_snapshot,
     _fuse_pixel_tier,
     _interaction_episode_context,
     _exact_readback_response,
     _reference_label_response,
     _read_target_context,
-    _shopping_list_response,
     _wants_undo,
 )
 
@@ -518,92 +515,6 @@ def test_interaction_episode_context_exposes_only_bound_slots() -> None:
     assert "global history" in text
 
 
-def test_shopping_list_response_is_local_typed_action() -> None:
-    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
-    payload = {
-        "command": "Add this",
-        "selectionSessionId": "session-1",
-        "selectionSnapshot": {
-            "snapshot_id": "snapshot-1",
-            "expires_at": expires_at,
-            "source_window": {"title": "Recipe.pdf - Microsoft Edge", "hwnd": 123},
-            "context": {
-                "adapter": "uia_text_selection",
-                "app": "pdf",
-                "window": {"title": "Recipe.pdf - Microsoft Edge", "hwnd": 123},
-                "content": "1 lb Spaghetti",
-                "label": "Recipe.pdf",
-                "method": "uia:text-pattern.selection",
-                "capabilities": [],
-                "artifacts": {},
-                "error": None,
-            },
-        },
-    }
-    target, app_ctx, snapshot, error = _context_from_snapshot(payload)
-    assert error is None
-    output = _shopping_list_response(payload, target, app_ctx, snapshot)
-    assert output is not None
-    assert output["ok"] is True
-    assert output["intentKind"] == "shopping_list_add"
-    assert output["answer"] == "正在加入购物清单…"
-    assert output["autoExecuteProposalId"] == output["actionProposals"][0]["id"]
-    assert output["actionProposals"][0]["action_type"] == "shopping_list_add"
-    assert output["selectionSnapshotId"] == "snapshot-1"
-
-    assert _shopping_list_response({**payload, "command": "Explain this"}, target, app_ctx, snapshot) is None
-
-
-def test_calendar_response_opens_reviewable_draft_without_action() -> None:
-    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
-    payload = {
-        "command": "添加到日历",
-        "selectionSessionId": "session-calendar",
-        "selectionSnapshot": {
-            "snapshot_id": "snapshot-calendar",
-            "expires_at": expires_at,
-            "source_window": {"title": "活动.pdf - Microsoft Edge", "hwnd": 123},
-            "context": {
-                "adapter": "uia_text_selection",
-                "app": "pdf",
-                "window": {"title": "活动.pdf - Microsoft Edge", "hwnd": 123},
-                "content": "设计评审\n2026年7月20日 10:00-11:00\n地点：A 会议室",
-                "label": "活动.pdf",
-                "method": "uia:text-pattern.selection",
-                "capabilities": [],
-                "artifacts": {},
-                "error": None,
-            },
-        },
-    }
-    target, app_ctx, snapshot, error = _context_from_snapshot(payload)
-    assert error is None
-    output = _calendar_response(payload, target, app_ctx, snapshot)
-    assert output["intentKind"] == "calendar_event_draft"
-    assert output["calendarDraft"]["event"]["title"] == "设计评审"
-    assert output["actionProposals"] == []
-
-
-def test_route_response_uses_bound_episode_without_model_action() -> None:
-    output = _route_response({
-        "command": "规划路线",
-        "selectionSessionId": "session-route",
-        "interactionEpisode": {
-            "episodeId": "episode-route",
-            "slots": {
-                "that": {"objectId": "a", "content": "上海博物馆"},
-                "this": {"objectId": "b", "content": "上海虹桥站"},
-                "these": [],
-            },
-        },
-    })
-    assert output["ok"] is True
-    assert output["intentKind"] == "route_draft"
-    assert output["routeDraft"]["origin"] == "上海博物馆"
-    assert output["routeDraft"]["destination"] == "上海虹桥站"
-    assert output["actionProposals"] == []
-
-
 def test_selection_bridge_source_has_no_question_mark_corruption() -> None:
     source = (Path(__file__).resolve().parents[1] / "scripts" / "selection_bridge.py").read_text(encoding="utf-8")
     assert "????????" not in source
@@ -1003,7 +914,7 @@ def test_deliver_shape_requires_proposal_evidence() -> None:
 
 
 def test_deliver_system_prompt_forbids_markdown() -> None:
-    from scripts.selection_bridge import DELIVER_SYSTEM_PROMPT
+    from app.agent_runtime.system_prompt import DELIVER_SYSTEM_PROMPT
 
     assert 'markdown' in DELIVER_SYSTEM_PROMPT
     assert '纯文字' in DELIVER_SYSTEM_PROMPT
@@ -1062,12 +973,10 @@ def test_loop_router_maps_terminal_to_answer(monkeypatch):
 
     recorded = {}
 
-    def fake_run(user_input, objects=None, registry=None, *, client, **kwargs):
+    def fake_run(user_input, registry=None, *, client, **kwargs):
         recorded["input"] = user_input
-        recorded["objects"] = objects
         recorded["allowed"] = kwargs.get("allowed_effects")
         recorded["evidence"] = kwargs.get("evidence_input")
-        recorded["local_action_input"] = kwargs.get("local_action_input")
         recorded["keepalive"] = kwargs.get("keepalive")
         recorded["todo_store"] = kwargs.get("todo_store")
         recorded["tool_limit"] = kwargs.get("tool_limit")
@@ -1086,8 +995,6 @@ def test_loop_router_maps_terminal_to_answer(monkeypatch):
     # inside the instruction channel (invariant ⑤).
     assert recorded["evidence"] and "[本次圈选对象证据]" in recorded["evidence"]
     assert "帮我看看" not in (recorded["evidence"] or "")
-    assert recorded["local_action_input"] == "帮我看看"
-    assert recorded["objects"] == [{"id": "o1"}]
     assert recorded["allowed"] == tuple(Effect)
     # Stage path rides the same idle-deadline heartbeat + partial delivery
     # as the conversation path (B1.3/§12.1) — both must reach run_agent_turn.
@@ -1099,6 +1006,60 @@ def test_loop_router_maps_terminal_to_answer(monkeypatch):
     assert result["route"]["action"] == "model_loop"
     assert result["usedBackend"]
     assert result["selectionSessionId"] == "sess-1"
+
+
+@pytest.mark.parametrize(("command", "action"), [
+    ("截图", "save_screenshot"),
+    (" 截屏。 ", "save_screenshot"),
+    ("COPY THIS!", "copy_object_text"),
+    ("来源是哪？", "show_source"),
+])
+def test_selection_shortcuts_finish_before_booting_the_agent(monkeypatch, command, action):
+    from app.fabric import engine as engine_module
+    from app.harness import builtin_bundle
+
+    booted = []
+    boot = builtin_bundle.boot_loop_context
+
+    def tracked_boot(*args, **kwargs):
+        booted.append(True)
+        return boot(*args, **kwargs)
+
+    monkeypatch.setattr(builtin_bundle, "boot_loop_context", tracked_boot)
+    monkeypatch.setattr(engine_module, "run_agent_turn", lambda *args, **kwargs: _fake_terminal())
+
+    result = selection_bridge._loop_router(
+        command, [], None, None, None, None, "shortcut", "snap-1",
+    )
+
+    assert booted == []
+    assert result["localAction"] == action
+    assert result["selectionSessionId"] == "shortcut"
+    assert result["selectionSnapshotId"] == "snap-1"
+
+
+@pytest.mark.parametrize("command", [
+    "分析这张截图里的错误，然后修复它",
+    "不要复制这个，先总结内容",
+    "截图后解释结果",
+])
+def test_selection_compound_requests_reach_the_agent_unchanged(monkeypatch, command):
+    from app.fabric import engine as engine_module
+
+    received = []
+
+    def run(user_input, **kwargs):
+        received.append(user_input)
+        return _fake_terminal()
+
+    monkeypatch.setattr(engine_module, "run_agent_turn", run)
+    result = selection_bridge._loop_router(
+        command, [], None, None, None, None, "compound", "snap-1",
+    )
+
+    assert received == [command]
+    assert result["answer"] == "循环答案"
+    assert not result.get("localAction")
 
 
 def test_loop_router_surfaces_tool_truncation_to_stage_progress(monkeypatch):

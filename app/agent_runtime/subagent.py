@@ -85,7 +85,6 @@ def register_delegate_tool(
             allowed_effects=child_effects,
             permission_mode=permission_mode,
             tool_limit=max_tool_calls,
-            lang="zh",
         )
         summary = str(terminal.message or "").strip()
         header = f"[subagent {terminal.reason.value}]"

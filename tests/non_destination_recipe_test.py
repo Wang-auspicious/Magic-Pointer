@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from app.fabric.catalog import RECIPE_CATALOG
-from app.fabric.intent_router import (
+from app.fabric.catalog import (
     NON_DESTINATION_OUTPUT_KINDS,
     NON_DESTINATION_RECIPES,
     is_non_destination_recipe,
@@ -61,15 +61,17 @@ def test_the_named_exceptions_still_hold() -> None:
 
 
 def test_the_tool_list_offered_to_the_model_excludes_them() -> None:
-    from app.fabric.intent_router import recipe_tool_schemas
+    from app.agent_runtime.tool_registry import ToolRegistry
+    from app.fabric.capability_tools import recipe_ids_for_tool, register_capability_tools
 
-    names = {
-        str((tool.get("function") or {}).get("name") or "")
-        for tool in recipe_tool_schemas()
+    registry = ToolRegistry()
+    register_capability_tools(registry, lambda *_: {"ok": True})
+    offered = {
+        recipe_id
+        for spec in registry.list()
+        for recipe_id in recipe_ids_for_tool(spec.name)
     }
-    assert names, "没有向模型提供任何工具"
+    assert offered, "没有向模型提供任何工具"
     for recipe in load_recipes():
         if is_non_destination_recipe(recipe):
-            from app.fabric.intent_router import tool_name_for_recipe
-
-            assert tool_name_for_recipe(recipe.id) not in names, recipe.id
+            assert recipe.id not in offered, recipe.id

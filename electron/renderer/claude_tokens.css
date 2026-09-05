@@ -1,0 +1,272 @@
+/* claude_tokens.css —— Studio 的锁定令牌层。
+ *
+ * 这一层是 design.md 的可执行副本。改这里之前先改 design.md;两边不一致时
+ * design.md 是权威,tests/studio_claude_tokens_test.js 双向钉死。
+ *
+ * 为什么要有一个「锁定层」:Studio 的样式过去是八个文件机械合并出来的
+ * 11,706 行 studio_system.css,四代视觉系统叠在一起。任何一次改动都可能被
+ * 另一代的规则从下面顶穿,于是「改一个圆角」变成一次考古。令牌集中在这里,
+ * 组件只消费令牌,是让下一次改动仍然可预测的唯一办法。
+ *
+ * 色值是从参考截图上直接取的像素值,不是换算来的近似值——不要经过任何色彩
+ * 空间再转一次。 */
+
+:root {
+  color-scheme: light;
+
+  /* ---- 表面 ---- */
+  --mp-page: #FCFCFB;
+  --mp-sidebar: #FBFBF9;
+  --mp-panel: #FDFDFC;
+  --mp-panel-subtle: #F3F3F2;
+  --mp-composer: #FCFCFB;
+  --mp-selected: #EDECE8;
+  --mp-hover: rgba(11, 11, 11, .045);
+
+  /* ---- 文字 ---- */
+  --mp-text: #0B0B0B;
+  --mp-text-secondary: #52514E;
+  --mp-text-muted: #898781;
+  --mp-text-inverse: #FCFCFB;
+
+  /* ---- 线 ---- */
+  --mp-rule: rgba(11, 11, 11, .10);
+  --mp-rule-strong: rgba(11, 11, 11, .16);
+
+  /* ---- 语义色。整屏的彩色面积保持在 5% 以下。 ---- */
+  --mp-clay: #D97757;              /* Magic Pointer 自己的标识色与活动态 */
+  --mp-clay-soft: rgba(217, 119, 87, .12);
+  --mp-activity-blue: #86ACEA;     /* 活动密度与证据,不做普通按钮色 */
+  --mp-danger: #B42318;
+  --mp-danger-soft: rgba(180, 35, 24, .10);
+  --mp-success: #3F7A4E;
+
+  /* ---- 字体 ---- */
+  --mp-font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --mp-font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+
+  /* ---- 字级。加粗只到 580;Studio 的普通外壳里不出现 700。 ---- */
+  --mp-size-body: 13px;
+  --mp-line-body: 18px;
+  --mp-size-foot: 12px;
+  --mp-line-foot: 16px;
+  --mp-size-caption: 11px;
+  --mp-line-caption: 14px;
+  --mp-size-heading: 14px;
+  --mp-line-heading: 20px;
+  --mp-size-title: 22px;
+  --mp-line-title: 28px;
+  --mp-weight-strong: 580;
+  --mp-weight-control: 500;
+
+  /* ---- 几何 ---- */
+  --mp-window-bar: 36px;
+  --mp-chrome-h: 36px;
+  --mp-sidebar-width: 288px;
+  --mp-sidebar-w: 288px;
+  --mp-sidebar-collapsed: 44px;
+  --mp-rail-w: 44px;
+  --mp-content-width: 768px;
+  --mp-content-max: 768px;
+  --mp-gutter: 32px;
+  --mp-gutter-tight: 20px;
+  --mp-gutter-min: 16px;
+  --mp-row-h: 26px;
+  --mp-row-h-relaxed: 32px;
+  --mp-hit: 28px;
+  --mp-icon: 16px;
+  --mp-stroke: 1.5px;
+  --mp-inspector-inset: 8px;
+  --mp-inspector-min: 420px;
+  --mp-inspector-max: 760px;
+  --mp-stats-w: 480px;
+
+  /* ---- 圆角与间距。刻度是封闭的:0,2,3,4,5,6,8,10,12。 ---- */
+  --mp-r-0: 0;
+  --mp-r-2: 2px;
+  --mp-r-3: 3px;
+  --mp-r-4: 4px;
+  --mp-r-5: 5px;
+  --mp-r-6: 6px;
+  --mp-r-8: 8px;
+  --mp-r-10: 10px;
+  --mp-r-12: 12px;
+  --mp-r-sheet: 16px;
+  --mp-r-pill: 999px;
+
+  /* ---- 阴影。只给浮起来的东西:菜单、弹出层、对话框、脱离的 sheet。
+         页面里的卡片不许浮起来——层级靠色调、间距和发丝线。 ---- */
+  --mp-shadow-menu: 0 1px 2px rgba(11, 11, 11, .06), 0 8px 24px -12px rgba(11, 11, 11, .28);
+  --mp-shadow-sheet: 0 2px 6px rgba(11, 11, 11, .08), 0 24px 60px -28px rgba(11, 11, 11, .38);
+
+  /* ---- 动效 ---- */
+  --mp-dur-fast: 120ms;
+  --mp-dur-normal: 180ms;
+  --mp-dur-structure: 300ms;
+  --mp-ease-out: cubic-bezier(.32,.72,0,1);
+
+  /* ---- 兼容别名。舞台/随行窗与卡片渲染器共用 cards.css 里的名字,
+         Studio 这边给出同名映射,免得同一个组件在两个界面里长得不一样。 ---- */
+  --ink: var(--mp-text);
+  --ink-soft: var(--mp-text-secondary);
+  --ink-mute: var(--mp-text-muted);
+  --line: var(--mp-rule);
+  --surface: var(--mp-panel);
+  --green: var(--mp-success);
+  --danger: var(--mp-danger);
+}
+
+:root[data-theme='dark'],
+body[data-ds-dark-theme],
+:root.dark {
+  color-scheme: dark;
+
+  --mp-page: #151515;
+  --mp-sidebar: #111111;
+  --mp-panel: #1E1E1E;
+  --mp-panel-subtle: #303030;
+  --mp-composer: #20201F;
+  --mp-selected: #292929;
+  --mp-hover: rgba(255, 255, 255, .055);
+
+  --mp-text: #F0EFEC;
+  --mp-text-secondary: #C3C2B7;
+  --mp-text-muted: #898781;
+  --mp-text-inverse: #151515;
+
+  --mp-rule: rgba(255, 255, 255, .10);
+  --mp-rule-strong: rgba(255, 255, 255, .18);
+
+  --mp-clay-soft: rgba(217, 119, 87, .18);
+  --mp-danger: #F0776A;
+  --mp-danger-soft: rgba(240, 119, 106, .14);
+  --mp-success: #7BB98C;
+
+  --mp-shadow-menu: 0 1px 2px rgba(0, 0, 0, .40), 0 8px 24px -12px rgba(0, 0, 0, .70);
+  --mp-shadow-sheet: 0 2px 6px rgba(0, 0, 0, .44), 0 24px 60px -28px rgba(0, 0, 0, .78);
+}
+
+/* --- 基础重置 ------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--mp-page);
+  color: var(--mp-text);
+  font: 400 var(--mp-size-body) / var(--mp-line-body) var(--mp-font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  appearance: none;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: .45;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--mp-rule-strong);
+  text-underline-offset: 2px;
+}
+
+h1, h2, h3, h4, h5, h6, p, figure, ol, ul {
+  margin: 0;
+}
+
+ol, ul {
+  padding: 0;
+  list-style: none;
+}
+
+svg {
+  display: block;
+  width: var(--mp-icon);
+  height: var(--mp-icon);
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--mp-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 焦点环立刻出现,而且不参与任何动画——一个淡入的焦点环在键盘操作里读起来
+   像是延迟。 */
+:focus-visible {
+  outline: 2px solid var(--mp-clay);
+  outline-offset: 1px;
+  transition: none;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+::selection {
+  background: var(--mp-clay-soft);
+}
+
+/* 滚动条按表面走,不留一条比内容还显眼的浅灰槽。 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--mp-rule-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--mp-r-pill);
+  background: var(--mp-rule-strong);
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: var(--mp-dur-fast) !important;
+    scroll-behavior: auto !important;
+  }
+}

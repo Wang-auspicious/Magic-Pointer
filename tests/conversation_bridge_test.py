@@ -459,19 +459,33 @@ def test_explicit_workspace_pick_is_thread_scoped_not_global(monkeypatch, tmp_pa
     assert result["ok"] is True
 
 
-def test_missing_explicit_workspace_falls_back_to_profile_default(monkeypatch, tmp_path):
-    """不带显式 root 时用持久化默认（/cwd 写的那份），而不是进程 cwd。"""
-    import app.agent_runtime.workspace_state as workspace_state
+def test_resolve_workspace_allows_unbound_conversation(tmp_path) -> None:
+    assert conversation_bridge._resolve_workspace_root("") is None
 
-    default_ws = tmp_path / "profile-default"
-    default_ws.mkdir()
-    monkeypatch.setattr(workspace_state, "read_workspace", lambda root: default_ws)
 
+def test_resolve_workspace_accepts_explicit_existing_directory(tmp_path) -> None:
+    assert conversation_bridge._resolve_workspace_root(str(tmp_path)) == tmp_path.resolve()
+
+
+def test_skill_catalog_can_scan_user_roots_without_project_root(tmp_path) -> None:
+    from app.agent_runtime.skill_catalog import SkillCatalog
+
+    user_skill = tmp_path / ".agents" / "skills" / "demo"
+    user_skill.mkdir(parents=True)
+    (user_skill / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: user skill\n---\nbody",
+        encoding="utf-8",
+    )
+    catalog = SkillCatalog(project_root=None, user_home=tmp_path, include_project=False)
+    assert [row["name"] for row in catalog.list_skills()] == ["demo"]
+
+
+def test_unbound_conversation_leaves_runtime_workspace_empty(monkeypatch):
     captured = {}
     _install_workspace_boot_stubs(monkeypatch, captured)
 
     result = conversation_bridge.answer_conversation("随便问", [], {}, "workspace-write")
-    assert captured["workspace_root"] == str(default_ws)
+    assert captured["workspace_root"] == ""
     assert result["ok"] is True
 
 
@@ -857,18 +871,23 @@ def test_answer_conversation_passes_tool_result_dir_under_workspace(monkeypatch,
 
 
 def test_answer_conversation_tool_result_dir_defaults_to_profile_workspace(monkeypatch, tmp_path):
-    import app.agent_runtime.workspace_state as workspace_state
     default_ws = tmp_path / "profile-default"
     default_ws.mkdir()
-    monkeypatch.setattr(workspace_state, "read_workspace", lambda root: default_ws)
 
-    captured = {}
-    _install_workspace_boot_stubs(monkeypatch, captured)
+    captured_unbound = {}
+    _install_workspace_boot_stubs(monkeypatch, captured_unbound)
+    result_unbound = conversation_bridge.answer_conversation("看看", [], {}, "workspace-write")
+    assert captured_unbound["run_kwargs"].get("tool_result_dir") is None
+    assert result_unbound["ok"] is True
 
-    result = conversation_bridge.answer_conversation("看看", [], {}, "workspace-write")
-    expected = str(default_ws / ".mp" / "tool-results")
-    assert captured["run_kwargs"].get("tool_result_dir") == expected
-    assert result["ok"] is True
+    captured_bound = {}
+    _install_workspace_boot_stubs(monkeypatch, captured_bound)
+    result_bound = conversation_bridge.answer_conversation(
+        "看看", [], {}, "workspace-write", workspace_root=str(default_ws)
+    )
+    expected = str(default_ws.resolve() / ".mp" / "tool-results")
+    assert captured_bound["run_kwargs"].get("tool_result_dir") == expected
+    assert result_bound["ok"] is True
 
 
 def test_conversation_uses_128_tool_slots_for_direct_and_mcp_tools(monkeypatch) -> None:

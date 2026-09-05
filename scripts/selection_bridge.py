@@ -6,12 +6,9 @@ import io
 import json
 import os
 import re
-import socket
-import subprocess
 import sys
 import uuid
 from dataclasses import replace as replace_dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -22,14 +19,7 @@ if str(ROOT) not in sys.path:
 from scripts.bridge_progress import PhaseClock
 from app.agent_runtime.workspace_state import read_workspace
 from app.actions.history import ActionHistoryStore, make_word_undo_proposal
-from app.actions.office import clean_replacement_text, make_word_replace_selection_proposal, wants_word_rewrite
-from app.actions.shopping_list import (
-    make_shopping_list_add_many_proposal,
-    make_shopping_list_add_proposal,
-    wants_shopping_list_add,
-)
-from app.actions.calendar_draft import parse_calendar_draft, wants_calendar_draft
-from app.actions.route_draft import parse_route_draft, wants_route_draft
+from app.actions.office import wants_word_rewrite
 from app.adapters import AdapterReadContext, default_adapter_registry, format_adapter_context
 from app.perception import (
     PerceptionBroker,
@@ -50,22 +40,12 @@ from app.agent_runtime.compaction_prompt import (
     COMPACT_SOURCE_MODEL_CAP_CHARS,
     compaction_instructions,
 )
-from app.agent_runtime.system_prompt import (
-    DELIVER_SYSTEM_PROMPT,
-)
 from app.governance.latency_budget import (
     BudgetPolicy,
     Stage,
     TimeoutAction,
 )
-from app.model_health import read_health
 from app.text_actions.point_markers import instruction_for_model, parse_points
-from app.text_actions.length_target import (
-    build_instruction,
-    hit_target,
-    target_from_command,
-    warning_for,
-)
 from app.actions.draft_delivery import (
     DraftDeliveryError,
     make_draft_delivery_proposal,
@@ -93,7 +73,6 @@ from app.fabric.executors import FabricExecutors
 from app.fabric.context_packet import build_agent_prompt, write_context_packet_artifact
 from app.fabric.settings import SettingsStore
 from app.file_context import format_local_file_context, read_local_file_context, wants_file_content
-from app.grounding.ocr_mark_selection import select_open_stroke_rect_indexes
 from scripts._bridge_common import (
     PayloadTooLargeError,
     read_bounded_json_payload,
@@ -391,19 +370,6 @@ def _read_target_context(windows: list[dict[str, Any]], command: str) -> tuple[d
     if adapter is None:
         return target_window, None
     return target_window, adapter.read_context(target_window, command=command)
-
-
-def _parse_timestamp(value: Any) -> datetime | None:
-    raw = str(value or "").strip()
-    if not raw:
-        return None
-    try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc)
-    except ValueError:
-        return None
 
 
 # 一行过程 = 一次工具调用。
@@ -1319,158 +1285,6 @@ def _review_response(
         }
 
 
-def _shopping_list_response(
-    payload: dict[str, Any],
-    target_window: dict[str, Any] | None,
-    app_ctx: AdapterReadContext | None,
-    snapshot: dict[str, Any] | None,
-) -> dict[str, Any] | None:
-    command = str(payload.get("command") or "").strip()
-    if not wants_shopping_list_add(command):
-        return None
-    selection_session_id = str(payload.get("selectionSessionId") or "").strip() or None
-    selection_snapshot_id = str((snapshot or {}).get("snapshot_id") or "").strip() or None
-    if app_ctx is None or not (app_ctx.content or "").strip():
-        return {
-            "ok": False,
-            "prompt": command,
-            "answer": "",
-            "error": "没有读取到可靠的明确条目，未写入购物清单。",
-            "actionProposals": [],
-            "intentKind": "shopping_list_add",
-            "selectionSessionId": selection_session_id,
-            "selectionSnapshotId": selection_snapshot_id,
-        }
-    proposal = make_shopping_list_add_proposal(
-        app_ctx,
-        command=command,
-        selection_session_id=selection_session_id,
-        selection_snapshot_id=selection_snapshot_id,
-    )
-    if proposal is None:
-        return {
-            "ok": False,
-            "prompt": command,
-            "answer": "",
-            "error": "请选择 1—160 个字符、最多两行的明确条目后重试。",
-            "actionProposals": [],
-            "intentKind": "shopping_list_add",
-            "selectionSessionId": selection_session_id,
-            "selectionSnapshotId": selection_snapshot_id,
-        }
-    return {
-        "ok": True,
-        "prompt": command,
-        "answer": "正在加入购物清单…",
-        "selectionContext": app_ctx.to_dict(),
-        "sourceWindow": target_window,
-        "actionProposals": [proposal.to_dict()],
-        "autoExecuteProposalId": proposal.id,
-        "intentKind": "shopping_list_add",
-        "selectionSessionId": selection_session_id,
-        "selectionSnapshotId": selection_snapshot_id,
-    }
-
-
-def _shopping_list_episode_response(payload: dict[str, Any]) -> dict[str, Any] | None:
-    command = str(payload.get("command") or "").strip()
-    episode = payload.get("interactionEpisode")
-    if not isinstance(episode, dict) or episode.get("pendingIntent") != "add":
-        return None
-    slots = episode.get("slots") if isinstance(episode.get("slots"), dict) else {}
-    sources = slots.get("these") if isinstance(slots.get("these"), list) else []
-    if not sources or not isinstance(slots.get("here"), dict) or not wants_shopping_list_add(command):
-        return None
-    selection_session_id = str(payload.get("selectionSessionId") or "").strip() or None
-    proposal = make_shopping_list_add_many_proposal(
-        sources,
-        command=command,
-        selection_session_id=selection_session_id,
-    )
-    if proposal is None:
-        return {
-            "ok": False,
-            "prompt": command,
-            "error": "The source set did not contain any bounded shopping-list items.",
-            "actionProposals": [],
-            "intentKind": "shopping_list_add_many",
-            "selectionSessionId": selection_session_id,
-        }
-    return {
-        "ok": True,
-        "prompt": command,
-        "answer": f"Adding {len(proposal.parameters['items'])} grounded items to the shopping list.",
-        "actionProposals": [proposal.to_dict()],
-        "autoExecuteProposalId": proposal.id,
-        "intentKind": "shopping_list_add_many",
-        "interactionEpisodeId": str(episode.get("episodeId") or "") or None,
-        "selectionSessionId": selection_session_id,
-    }
-
-
-def _calendar_response(
-    payload: dict[str, Any],
-    target_window: dict[str, Any] | None,
-    app_ctx: AdapterReadContext | None,
-    snapshot: dict[str, Any] | None,
-) -> dict[str, Any] | None:
-    command = str(payload.get("command") or "").strip()
-    if not wants_calendar_draft(command):
-        return None
-    selection_session_id = str(payload.get("selectionSessionId") or "").strip() or None
-    selection_snapshot_id = str((snapshot or {}).get("snapshot_id") or "").strip() or None
-    if app_ctx is None or not (app_ctx.content or "").strip() or not selection_snapshot_id:
-        return {
-            "ok": False,
-            "prompt": command,
-            "error": "没有读取到可靠的活动文本，未创建日历草稿。",
-            "actionProposals": [],
-            "intentKind": "calendar_event_draft",
-            "selectionSessionId": selection_session_id,
-            "selectionSnapshotId": selection_snapshot_id,
-        }
-    draft = parse_calendar_draft(app_ctx, selection_snapshot_id=selection_snapshot_id)
-    return {
-        "ok": True,
-        "prompt": command,
-        "answer": "日历草稿已打开，请核对时间后创建。",
-        "selectionContext": app_ctx.to_dict(),
-        "sourceWindow": target_window,
-        "actionProposals": [],
-        "calendarDraft": draft,
-        "intentKind": "calendar_event_draft",
-        "selectionSessionId": selection_session_id,
-        "selectionSnapshotId": selection_snapshot_id,
-    }
-
-
-def _route_response(payload: dict[str, Any]) -> dict[str, Any] | None:
-    command = str(payload.get("command") or "").strip()
-    if not wants_route_draft(command):
-        return None
-    draft = parse_route_draft(payload.get("interactionEpisode"))
-    selection_session_id = str(payload.get("selectionSessionId") or "").strip() or None
-    if draft["missing_fields"]:
-        return {
-            "ok": False,
-            "prompt": command,
-            "error": "当前对象会话没有两个可靠地点。请依次选中起点和终点后再规划路线。",
-            "actionProposals": [],
-            "routeDraft": draft,
-            "intentKind": "route_draft",
-            "selectionSessionId": selection_session_id,
-        }
-    return {
-        "ok": True,
-        "prompt": command,
-        "answer": "路线卡已打开，请核对起点和终点。",
-        "actionProposals": [],
-        "routeDraft": draft,
-        "intentKind": "route_draft",
-        "selectionSessionId": selection_session_id,
-    }
-
-
 _FABRIC_SYSTEM_RECIPES = {
     "activate.wiggle",
     "ground.this",
@@ -1719,62 +1533,6 @@ def _fabric_response(
 # unmistakable intents that need no model at all, and L2 behind it so a command
 # nobody anticipated still produces a real answer instead of
 # "暂时无法从…读取可靠对象".
-
-
-def _length_target_response(
-    payload: dict[str, Any],
-    target_window: dict[str, Any] | None,
-    app_ctx: AdapterReadContext | None,
-    snapshot: dict[str, Any] | None,
-) -> dict[str, Any] | None:
-    """Answer "扩写/压缩到 N 行" against the length engine, honestly.
-
-    Returns None when the command is not a length target, so the normal chain
-    continues. When it is, the answer is the replacement text and nothing else —
-    it is meant to be pasted, so a preamble would be pasted with it.
-    """
-    command = str(payload.get("command") or "").strip()
-    source = str(getattr(app_ctx, "content", "") or "").strip()
-    if not command or not source:
-        return None
-    target = target_from_command(command, source)
-    if target is None:
-        return None
-
-    selection_session_id = str(payload.get("selectionSessionId") or "") or None
-    selection_snapshot_id = str((snapshot or {}).get("snapshot_id") or "") or None
-    base = {
-        "prompt": command,
-        "intentKind": "length_target",
-        "lengthTarget": target.to_dict(),
-        "route": {"tier": "L0", "reason": "length_target", "recipeId": target.recipe_id},
-        "selectionContext": None if app_ctx is None else app_ctx.to_dict(),
-        "sourceWindow": target_window,
-        "selectionSessionId": selection_session_id,
-        "selectionSnapshotId": selection_snapshot_id,
-        "actionProposals": [],
-    }
-
-    warning = warning_for(target, source)
-    if warning is not None:
-        # Named before a model call is spent, not after.
-        return {**base, "ok": False, "error": warning}
-
-    result = clean_replacement_text(ask_text_model(
-        build_instruction(target),
-        context_text=f"原文：\n{source}",
-        system_prompt="你按指定长度改写文字。只输出改写后的文字本身，不要任何解释。",
-        timeout_s=GENERAL_TIMEOUT_S,
-        attempts=1,
-    ))
-    if not result or result.startswith("AI 调用失败"):
-        return {**base, "ok": False, "error": result or "模型没有返回内容，没有改动任何东西。"}
-
-    hit, measurement = hit_target(result, target)
-    # Say whether it landed. Reporting a miss as a success is the failure mode
-    # this feature is most prone to, because the text still looks fine either way.
-    detail = measurement if hit else f"{measurement}（没有正好命中，可以再拉一次）"
-    return {**base, "ok": True, "answer": result, "detail": detail, "lengthHit": hit}
 
 
 # Measured against the configured gateway on 2026-08-04: the same one-line
@@ -2166,32 +1924,12 @@ def _loop_router(
     clock=None,
     reply_style: str = "normal",
 ) -> dict:
-    """The agent loop as the production router (model-as-router architecture).
+    """Handle exact selection shortcuts; otherwise run the complete instruction.
 
-    Claude Code pattern: there is no keyword intent table — every capability
-    is a self-describing tool (real schema, honest description), the loop
-    picks by description, and write capabilities only PROPOSE a signed plan
-    that goes through the normal plan/confirm/receipt path. Deterministic
-    keyword shortcuts stay only for L0 local actions and explicit handoffs.
-
-    Review wiring (2026-08-13, now plugin-composed 2026-08-14):
-    - the registration topology moved into the harness plugin tree
-      (``app.harness.builtin_bundle.boot_loop_context``, plugin-kernel batch):
-      tools / hooks / prompt sections / guard factory / model client are
-      mounted as bundle rows in row order, and legacy env knobs
-      (MAGIC_POINTER_PERMISSION_MODE / STREAMING / CONTEXT_TOKENS /
-      INLOOP_REVERSIBLE) keep their semantics through the row config;
-    - permission mode gates every tool call;
-    - guard chain: a real probe-backed precondition factory with the current
-      selection anchor as fallback (fail-closed without an anchor);
-    - streaming backend by default with automatic non-streaming fallback;
-    - proactive/reactive compaction at 70% of the context budget;
-    - in-loop reversible execution stays off by default until the guard
-      chain passes real-machine verification.
-
-    Returns a dict with ``ok``/``loopError``, the mapped answer, and
-    ``actionProposals`` collected from capability-tool calls.
+    The bridge owns frozen evidence and local actions. The plugin tree owns
+    tools, model, permissions and the session used by the shared agent loop.
     """
+    from app.agent_runtime.types import Terminal, TransitionReason
     from app.fabric.engine import run_agent_turn
     from app.fabric.loop_answer import terminal_to_answer
     from app.harness.builtin_bundle import boot_loop_context
@@ -2210,6 +1948,27 @@ def _loop_router(
         snapshot,
     )
     input_artifact_public = input_artifact.to_public_dict()
+
+    shortcut = " ".join(command.casefold().split()).rstrip(".!?。！？").rstrip()
+    for action, phrases in (
+        ("copy_object_text", ("复制这个", "复制内容", "copy this", "copy it")),
+        ("save_screenshot", ("截图", "截屏", "存成图片", "保存截图", "screenshot", "save a screenshot")),
+        ("show_source", ("这是哪个窗口", "来源是哪", "哪来的", "where is this from")),
+    ):
+        if shortcut in phrases:
+            return {
+                **terminal_to_answer(Terminal(
+                    reason=TransitionReason.LOCAL_ACTION,
+                    message=action,
+                    turns=0,
+                    results=(),
+                    local_action=action,
+                ), command),
+                "usedBackend": "selection_bridge.local_action",
+                "selectionSessionId": selection_session_id or None,
+                "selectionSnapshotId": selection_snapshot_id,
+                "inputArtifact": input_artifact_public,
+            }
 
     active_engine = FabricEngine(model_transform=_local_model_transform)
 
@@ -2299,7 +2058,7 @@ def _loop_router(
 
     class _VisionBackend:
         def describe(self, image_bytes: bytes, prompt: str, timeout_ms: int) -> dict:
-            from app.agent_runtime.look_tool import LookTool, VisionUnavailable
+            from app.agent_runtime.look_tool import VisionUnavailable
 
             if not image_bytes:
                 raise VisionUnavailable()
@@ -2527,7 +2286,6 @@ def _loop_router(
             _inbox_cell["fn"] = lambda text: agent_session.enqueue_inbox(text, "next-step")
             terminal = run_agent_turn(
                 first_input,
-                objects=routing_objects,
                 registry=registry,
                 client=client,
                 allowed_effects=_agent_effect_ceiling(permission_mode),
@@ -2543,11 +2301,6 @@ def _loop_router(
                 hook_manager=ctx.get("hooks"),
                 session=agent_session,
                 request_header=request_header,
-                # Screen evidence travels as a separate origin=data message;
-                # the pure command alone decides zero-model local actions.
-                # Without this, a "复制这个" inside the selected text hijacks
-                # any question into a clipboard write (red-team T6).
-                local_action_input=command,
                 evidence_input=evidence_block,
                 budgets=SELECTION_BUDGETS,
                 interaction_metadata=_input_artifact_ledger_metadata(
@@ -2740,8 +2493,6 @@ def build_agent_prompt_draft(
     model_compiler: Callable[[str, str], str] | None = None,
     clock: PhaseClock | None = None,
 ) -> dict[str, Any]:
-    reply_style = str(payload.get("replyStyle") or "normal").strip().lower()[:20]
-
     def mark(phase: str, **fields: Any) -> None:
         if clock is not None:
             clock.mark(phase, **fields)
@@ -2876,7 +2627,6 @@ def main() -> int:
 
     target_window, app_ctx, snapshot, snapshot_error = _context_from_snapshot(payload)
     clock.mark("context_from_snapshot", err=snapshot_error or "none")
-    stale_followup = False
     if snapshot_error:
         # 到这里只剩「快照结构坏了」这一类真错误——时间不再是错误来源。
         # 有对话历史时仍然续跑：屏幕证据坏掉不该打死整轮，历史本身就是
@@ -2885,7 +2635,6 @@ def main() -> int:
         if has_history:
             app_ctx = None
             snapshot = None
-            stale_followup = True
             command = (
                 command
                 + "\n\n（注意：本次圈选的屏幕证据读不出来，屏幕内容以我们刚才的"

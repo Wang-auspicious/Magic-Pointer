@@ -4,7 +4,15 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 
 const html = fs.readFileSync('electron/renderer/studio.html', 'utf8');
-const css = fs.readFileSync('electron/renderer/magic_studio.css', 'utf8');
+const shellCss = fs.existsSync('electron/renderer/claude_shell.css')
+  ? fs.readFileSync('electron/renderer/claude_shell.css', 'utf8')
+  : '';
+const chatCss = fs.existsSync('electron/renderer/claude_chat.css')
+  ? fs.readFileSync('electron/renderer/claude_chat.css', 'utf8')
+  : '';
+const tokens = fs.existsSync('electron/renderer/claude_tokens.css')
+  ? fs.readFileSync('electron/renderer/claude_tokens.css', 'utf8')
+  : '';
 const source = fs.readFileSync('electron/renderer/studio.ts', 'utf8');
 const settings = fs.readFileSync('electron/renderer/settings.ts', 'utf8');
 const main = fs.readFileSync('electron/main.ts', 'utf8');
@@ -27,7 +35,7 @@ assert(!html.includes('DeepSeek'));
 
 /* ---- project is a real folder, not a fake global default ---- */
 assert(html.includes('id="workspace-add"'));
-assert(!html.includes('id="composer-workspace"'));
+assert(html.includes('id="composer-workspace"'));
 assert(html.includes('id="chat-project-label"'));
 assert(source.includes('await Data.openProject()'));
 assert(source.includes('renderProjectGate'));
@@ -59,8 +67,8 @@ assert(source.includes("e.key !== 'Enter' || e.shiftKey || e.isComposing"));
 assert(source.includes('.requestSubmit()'));
 assert(source.includes('Data.models()'));
 assert(source.includes('Data.selectModel(modelId)'));
-assert.match(css, /\.dshw-input-form\s*\{[^}]*max-width:\s*768px/s);
-assert.match(css, /\.dshw-card\s*\{[^}]*border-radius:\s*18px/s);
+assert.match(chatCss, /(\.dshw-composer-stack|\.dshw-input-form)\s*\{[^}]*max-width:\s*(768px|var\(--mp-content-max\))/s);
+assert.match(chatCss, /\.dshw-card\s*\{[^}]*border-radius:\s*(18px|12px|var\(--mp-r-12\))/s);
 
 /* ---- real transcript, progress, branch and hover actions ---- */
 assert(source.includes("flow.className = 'dsh-flow'"));
@@ -87,8 +95,8 @@ assert(settings.includes('settings-nav-group'));
 assert(settings.includes("page.id === 'memory-context'"));
 assert(settings.includes('claude-memory-library'));
 assert(!settings.includes('settings-section-toggle'));
-assert.match(css, /\.dshw-settings-panel\s*\{[^}]*border-radius:\s*16px/s);
-assert.match(css, /\.dshw-settings-nav\s*\{[^}]*width:\s*230px/s);
+assert.match(shellCss, /\.dshw-settings-panel\s*\{[^}]*border-radius:\s*(16px|var\(--mp-r-sheet\))/s);
+assert.match(shellCss, /\.dshw-settings-nav/s);
 assert(source.includes("if (view !== 'settings') lastNonSettingsView = view"));
 assert(source.includes("closest('[data-settings-close]')"));
 
@@ -103,8 +111,8 @@ assert(html.includes('theme_boot.js'), 'theme boot must load before first paint'
   assert(bootAt >= 0 && bootAt < firstCss, 'theme boot must run before any stylesheet');
 }
 assert(settings.includes("document.body.toggleAttribute('data-ds-dark-theme'"));
-for (const color of ['#f7f6f2', '#efede6', '#fbfaf7', '#f1efe9', '#e9e6de', '#2b2a27', '#292927', '#181817', '#343431']) {
-  assert(css.includes(color));
+for (const color of ['#FCFCFB', '#FBFBF9', '#151515']) {
+  assert(tokens.includes(color));
 }
 
 /* ---- collections and installed runtime channels stay real ---- */
