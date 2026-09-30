@@ -1880,6 +1880,28 @@
   color: var(--mp-danger);
 }
 
+.mp-composer-folder-add {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--mp-rule);
+  border-radius: var(--mp-r5);
+  color: var(--mp-text-secondary);
+  background: var(--mp-composer);
+}
+
+.mp-composer-folder-add:hover {
+  color: var(--mp-text);
+  background: var(--mp-hover);
+}
+
+.mp-composer-folder-add svg {
+  width: 15px;
+  height: 15px;
+}
+
 .mp-composer-environment svg,
 .mp-composer-workspace svg {
   width: 15px;

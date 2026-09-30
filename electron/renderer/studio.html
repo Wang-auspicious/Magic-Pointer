@@ -263,10 +263,6 @@
                     <span id="composer-repository-name">Project</span>
                     <span id="composer-branch-name">main</span>
                   </button>
-                  <details class="mp-repository-branch-picker" id="composer-branch-picker">
-                    <summary aria-label="查看项目分支" title="查看项目分支"><span>Branch</span><svg aria-hidden="true"><use href="#ic-chev" /></svg></summary>
-                    <div class="mp-repository-branch-options" id="composer-branch-options" role="menu"></div>
-                  </details>
                 </div>
                 <div class="mp-repository-actions">
                   <button type="button" class="mp-repository-diff" id="composer-repository-diff" title="View diff">
@@ -297,6 +293,11 @@
                   <span class="mp-worktree-box" aria-hidden="true"><svg aria-hidden="true"><use href="#ic-check" /></svg></span>
                   <span>Worktree</span>
                 </button>
+                <details class="mp-repository-branch-picker" id="composer-branch-picker" hidden>
+                  <summary aria-label="查看项目分支" title="查看项目分支"><span id="composer-branch-summary">main</span><svg aria-hidden="true"><use href="#ic-chev" /></svg></summary>
+                  <div class="mp-repository-branch-options" id="composer-branch-options" role="menu"></div>
+                </details>
+                <button type="button" class="mp-composer-folder-add" id="composer-folder-add" aria-label="打开项目文件夹" title="打开项目文件夹"><svg aria-hidden="true"><use href="#ic-folder-plus" /></svg></button>
               </div>
               <form class="mpw-input-form mp-compact-composer" id="composer-form">
                 <div class="mpw-input-root">
@@ -504,6 +505,7 @@
       <div class="mp-inspector-resize-handle" id="inspector-resize-handle" role="separator" aria-orientation="vertical" aria-label="调整任务面板宽度"></div>
       <header class="mp-inspector-header">
         <strong class="mp-inspector-title" id="inspector-title">文件</strong>
+        <div id="workspace-resource-tabs-host" aria-label="工作区资源标签"></div>
         <div class="mp-inspector-actions">
           <button type="button" class="mp-thread-action" id="inspector-maximize" aria-label="展开项目面板" aria-pressed="false"><svg aria-hidden="true"><use href="#ic-maximize" /></svg></button>
           <button type="button" class="mp-thread-action" id="inspector-close" aria-label="关闭项目面板"><svg aria-hidden="true"><use href="#ic-x" /></svg></button>

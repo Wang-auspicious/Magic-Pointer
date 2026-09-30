@@ -521,7 +521,7 @@ function renderProjectContext() {
   const hasProject = Boolean(activeProjectRoot);
   const homeVisible = !document.getElementById('studio-home')?.hidden;
   if (contextRow) {
-    contextRow.hidden = hasProject && !homeVisible;
+    contextRow.hidden = homeVisible;
   }
   if (repositoryRow && (!hasProject || homeVisible || !activeConversationId)) {
     repositoryRow.hidden = true;
@@ -588,6 +588,14 @@ function applyRepositoryContextBar(
   row.hidden = !visible;
   inspectorButton?.toggleAttribute('data-has-changes', visible && changes > 0);
   if (!visible || !response) {
+    const branchPicker = document.getElementById(
+      'composer-branch-picker',
+    ) as HTMLDetailsElement | null;
+    const branchOptions = document.getElementById('composer-branch-options');
+    if (branchPicker) {
+      branchPicker.hidden = true;
+    }
+    branchOptions?.replaceChildren();
     return;
   }
 
@@ -615,6 +623,10 @@ function applyRepositoryContextBar(
   }
   if (branchName) {
     branchName.textContent = String(response.branch || 'main');
+  }
+  const branchSummary = document.getElementById('composer-branch-summary');
+  if (branchSummary) {
+    branchSummary.textContent = String(response.branch || 'main');
   }
   const branches = [
     ...new Set(
@@ -2034,6 +2046,9 @@ document
     button.setAttribute('aria-expanded', 'true');
     void openWorkspaceMenu();
   });
+document.getElementById('composer-folder-add')?.addEventListener('click', () => {
+  void openProjectFromPicker();
+});
 document
   .getElementById('workspace-filter')
   ?.addEventListener('click', event => {
@@ -5717,9 +5732,8 @@ function openThreadMenu(button: HTMLElement) {
   };
   const unavailable = !activeConversationId;
   menu.append(
-    make('Conversation', () => setConversationTab('chat')),
-    make('对话记录', () => setConversationTab('trajectory')),
-    make('Open project folder', () => {
+    make('Files', () => setInspector(true, 'files'), {disabled: unavailable}),
+    make('Open in', () => {
       if (activeProjectRoot) {
         void Data.openProjectPath(activeProjectRoot, '');
       } else {
@@ -5727,7 +5741,7 @@ function openThreadMenu(button: HTMLElement) {
       }
     }),
     make(
-      'Task materials & Figma',
+      'Task materials',
       () => {
         const popover = document.getElementById('magic-brain-popover');
         if (!popover) {
@@ -5740,7 +5754,7 @@ function openThreadMenu(button: HTMLElement) {
       {disabled: unavailable},
     ),
     make(
-      '重命名',
+      'Rename',
       () => {
         if (activeConversationId) {
           openRenameDialog(
@@ -5751,8 +5765,11 @@ function openThreadMenu(button: HTMLElement) {
       },
       {disabled: unavailable},
     ),
+    make('Transcript view', () => setConversationTab('trajectory'), {
+      disabled: unavailable,
+    }),
     make(
-      '从当前结果分支',
+      'Fork',
       () => {
         if (!activeConversationId || activeConversationTurnCount < 1) {
           return;
@@ -5771,7 +5788,22 @@ function openThreadMenu(button: HTMLElement) {
       {disabled: unavailable || activeConversationTurnCount < 1},
     ),
     make(
-      '导出 Session log',
+      'Archive',
+      () => {
+        if (activeConversationId) {
+          const preference = studioLibraries.sessionPreference(
+            activeConversationId,
+          );
+          studioLibraries.setSessionPreference(activeConversationId, {
+            archived: !preference.archived,
+          });
+          void renderSidebar();
+        }
+      },
+      {disabled: unavailable},
+    ),
+    make(
+      'Export Session log',
       () => {
         if (activeConversationId) {
           void Data.exportConversation(activeConversationId);
@@ -5780,7 +5812,7 @@ function openThreadMenu(button: HTMLElement) {
       {disabled: unavailable},
     ),
     make(
-      '删除对话',
+      'Delete',
       () => {
         if (!activeConversationId) {
           return;
@@ -5824,6 +5856,124 @@ let selectedProjectFileMarkdown = false;
 let projectFileCodeView = false;
 let activeInspectorTab = 'files';
 let focusedSubagentId = '';
+
+interface WorkspaceResourceTab {
+  id: string;
+  kind: 'file' | 'browser' | 'terminal' | 'transcript' | 'side-chat';
+  title: string;
+  resourceKey: string;
+  path?: string;
+  url?: string;
+  active: boolean;
+}
+
+let workspaceResourceTabs: WorkspaceResourceTab[] = [];
+let workspaceResourceSequence = 0;
+
+function workspaceResourceState(): {
+  activeId: string;
+  tabs: Array<{
+    id: string;
+    title: string;
+    active: boolean;
+    closable: boolean;
+  }>;
+} {
+  const active = workspaceResourceTabs.find(tab => tab.active);
+  return {
+    activeId: active?.id || '',
+    tabs: workspaceResourceTabs.map(tab => ({
+      id: tab.id,
+      title: tab.title,
+      active: tab.active,
+      closable: true,
+    })),
+  };
+}
+
+function renderWorkspaceResourceTabs(): void {
+  const host = document.getElementById('workspace-resource-tabs-host');
+  if (!host || !ProjectPreviewView.renderWorkspaceTabStrip) {
+    return;
+  }
+  host.hidden = workspaceResourceTabs.length === 0;
+  if (host.hidden) {
+    host.replaceChildren();
+    return;
+  }
+  ProjectPreviewView.renderWorkspaceTabStrip(
+    host,
+    workspaceResourceState(),
+    tabId => {
+      const target = workspaceResourceTabs.find(tab => tab.id === tabId);
+      if (!target) {
+        return;
+      }
+      workspaceResourceTabs = workspaceResourceTabs.map(tab => ({
+        ...tab,
+        active: tab.id === tabId,
+      }));
+      renderWorkspaceResourceTabs();
+      if (target.kind === 'file' && target.path) {
+        setInspector(true, 'files');
+        void selectProjectFile(target.path);
+      } else if (target.kind === 'browser') {
+        setInspector(true, 'browser');
+        void openProjectBrowser(target.url || '', target.path || '');
+      } else if (target.kind === 'terminal') {
+        setInspector(true, 'terminal');
+      } else if (target.kind === 'transcript') {
+        setInspector(true, 'tasks');
+        const task = currentSubagentTasks().find(
+          item => item.id === target.resourceKey.replace('transcript:', ''),
+        );
+        if (task) {
+          focusedSubagentId = task.id;
+          renderSubagentTranscriptDetail(task);
+        }
+      }
+    },
+    tabId => {
+      const closed = workspaceResourceTabs.find(tab => tab.id === tabId);
+      workspaceResourceTabs = workspaceResourceTabs.filter(
+        tab => tab.id !== tabId,
+      );
+      if (closed?.kind === 'transcript' && closed.active) {
+        renderSubagentTranscriptDetail(null);
+      }
+      if (workspaceResourceTabs.length && !workspaceResourceTabs.some(tab => tab.active)) {
+        workspaceResourceTabs.at(-1)!.active = true;
+      }
+      renderWorkspaceResourceTabs();
+    },
+  );
+}
+
+function openWorkspaceResource(request: {
+  kind: WorkspaceResourceTab['kind'];
+  title: string;
+  resourceKey: string;
+  path?: string;
+  url?: string;
+}): void {
+  const existing = workspaceResourceTabs.find(
+    tab => tab.resourceKey === request.resourceKey,
+  );
+  const id = existing?.id || `workspace-resource-${++workspaceResourceSequence}`;
+  workspaceResourceTabs = workspaceResourceTabs
+    .map(tab => ({...tab, active: false}))
+    .filter(tab => tab.id !== id);
+  workspaceResourceTabs.push({
+    id,
+    kind: request.kind,
+    title: request.title,
+    resourceKey: request.resourceKey,
+    ...(request.path ? {path: request.path} : {}),
+    ...(request.url ? {url: request.url} : {}),
+    active: true,
+  });
+  renderWorkspaceResourceTabs();
+}
 interface InspectorState {
   open: boolean;
   maximized: boolean;
@@ -6008,6 +6158,14 @@ function renderSelectedProjectFile() {
 async function selectProjectFile(relativePath: string) {
   const request = ++projectFileRequest;
   const root = activeProjectRoot;
+  openWorkspaceResource({
+    kind: /\.(?:html?|pdf|png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(relativePath)
+      ? 'browser'
+      : 'file',
+    title: relativePath.split(/[\\/]/).at(-1) || relativePath,
+    resourceKey: `file:${normalizedProjectRoot(root)}:${relativePath.replace(/\\/g, '/')}`,
+    path: relativePath,
+  });
   if (/\.(?:html?|pdf|png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(relativePath)) {
     selectedProjectFile = relativePath;
     setInspector(true, 'browser');
@@ -6394,6 +6552,21 @@ async function openProjectBrowser(
   relativePath = '',
   artifact?: {conversationId: string; artifactId: string},
 ) {
+  if (relativePath) {
+    openWorkspaceResource({
+      kind: 'browser',
+      title: relativePath.split(/[\\/]/).at(-1) || relativePath,
+      resourceKey: `file:${normalizedProjectRoot(activeProjectRoot)}:${relativePath.replace(/\\/g, '/')}`,
+      path: relativePath,
+    });
+  } else if (rawUrl) {
+    openWorkspaceResource({
+      kind: 'browser',
+      title: rawUrl.replace(/^https?:\/\//i, '').split('/')[0],
+      resourceKey: `browser:${rawUrl}`,
+      url: rawUrl,
+    });
+  }
   const bounds = projectBrowserBounds();
   if (!bounds) {
     return;
@@ -6794,6 +6967,11 @@ function renderSubagentTranscriptDetail(task: StudioSubagentTask | null): void {
     detailHost.replaceChildren();
     return;
   }
+  openWorkspaceResource({
+    kind: 'transcript',
+    title: task.description || 'Transcript',
+    resourceKey: `transcript:${task.id}`,
+  });
   const events = task.steps.map(step => ({
     id: step.callId || `${task.id}:${step.index}`,
     kind: step.status === 'failed' ? 'error' : 'tool',
@@ -7757,6 +7935,13 @@ async function runTerminalCommand(command: string, output: HTMLElement) {
   if (!command || !activeProjectRoot) {
     return;
   }
+  openWorkspaceResource({
+    kind: 'terminal',
+    title: activeTerminalRelativeDirectory
+      ? `PowerShell · ${activeTerminalRelativeDirectory}`
+      : 'PowerShell',
+    resourceKey: `terminal:${normalizedProjectRoot(activeProjectRoot)}:${activeTerminalRelativeDirectory}`,
+  });
   try {
     const started = await Data.startProjectTerminal(
       activeProjectRoot,
