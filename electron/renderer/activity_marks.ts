@@ -50,10 +50,7 @@ function svg(name: string, options: MarkOptions = {}): string {
 }
 
 function spark(state: 'idle' | 'thinking' | 'writing' = 'idle'): string {
-  const still = svg('spark').replace(
-    'fill="var(--cds-clay, #d97757)"',
-    'fill="currentColor"',
-  );
+  const still = svg('reflectBroadcast');
   if (state === 'idle') {
     return still;
   }
