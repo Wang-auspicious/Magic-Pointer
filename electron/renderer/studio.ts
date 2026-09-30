@@ -6782,6 +6782,69 @@ async function stopSubagentTask(row: HTMLElement) {
   }
 }
 
+function renderSubagentTranscriptDetail(task: StudioSubagentTask | null): void {
+  const detailHost = document.getElementById('project-task-detail');
+  const taskHost = document.getElementById('project-tasks');
+  if (!detailHost || !taskHost || !ProjectPreviewView.renderTranscriptDetail) {
+    return;
+  }
+  if (!task) {
+    detailHost.hidden = true;
+    taskHost.hidden = false;
+    detailHost.replaceChildren();
+    return;
+  }
+  const events = task.steps.map(step => ({
+    id: step.callId || `${task.id}:${step.index}`,
+    kind: step.status === 'failed' ? 'error' : 'tool',
+    label: step.tool || `Step ${step.index}`,
+    summary: step.status,
+    status:
+      step.status === 'failed'
+        ? 'failed'
+        : step.status === 'completed'
+          ? 'completed'
+          : 'running',
+    elapsedMs: step.latencyMs,
+    input: step.input,
+    output: step.output,
+  })) as Array<{
+    id: string;
+    kind: 'tool' | 'error';
+    label: string;
+    summary?: string;
+    status?: 'running' | 'completed' | 'failed';
+    elapsedMs?: number;
+    input?: string;
+    output?: string;
+  }>;
+  detailHost.hidden = false;
+  taskHost.hidden = true;
+  ProjectPreviewView.renderTranscriptDetail(
+    detailHost,
+    {
+      taskId: task.id,
+      parentCallId: task.parentCallId,
+      title: task.description,
+      status: subagentStatusLabel(task.status),
+      model: task.model,
+      elapsedMs: task.elapsedMs,
+      input: task.description,
+      summary: task.answer || task.summary,
+      usage: task.modelUsage,
+      events,
+    },
+    {
+      onBack: () => renderSubagentTranscriptDetail(null),
+      onClose: () => renderSubagentTranscriptDetail(null),
+      onSideChat: (text: string) =>
+        document.dispatchEvent(
+          new CustomEvent('mp:start-side-chat', {detail: {quote: text}}),
+        ),
+    },
+  );
+}
+
 function renderProjectTasks() {
   renderPlanCard();
   scheduleBackgroundAgentRefresh();
@@ -6800,6 +6863,12 @@ function renderProjectTasks() {
   if (host.dataset.taskScope !== view.scope) {
     host.replaceChildren();
     host.dataset.taskScope = view.scope;
+  }
+  if (focusedSubagentId) {
+    const focused = allTasks.find(task => task.id === focusedSubagentId) || null;
+    if (focused && !document.getElementById('project-task-detail')?.hidden) {
+      renderSubagentTranscriptDetail(focused);
+    }
   }
   const tasks = allTasks.filter(
     task =>
@@ -6898,6 +6967,8 @@ function renderProjectTasks() {
         row
           .querySelector('.mp-subagent-transcript')!
           .addEventListener('click', () => {
+            focusedSubagentId = task.id;
+            renderSubagentTranscriptDetail(task);
             const body =
               taskRow.querySelector<HTMLElement>('.mp-subagent-body')!;
             body.hidden = !body.hidden;
@@ -7137,6 +7208,9 @@ document.addEventListener('mp:open-subagent', event => {
   }
   setInspector(true, 'tasks');
   renderProjectTasks();
+  if (matchingTask) {
+    renderSubagentTranscriptDetail(matchingTask);
+  }
   if (focusedSubagentId) {
     requestAnimationFrame(() => {
       const taskRow = document.querySelector<HTMLElement>(

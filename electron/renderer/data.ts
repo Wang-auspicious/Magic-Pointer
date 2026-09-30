@@ -227,6 +227,49 @@ declare global {
       onSelect: (tabId: string) => void,
       onClose: (tabId: string) => void,
     ): void;
+    renderTranscriptDetail?(
+      host: HTMLElement,
+      detail: {
+        taskId: string;
+        parentCallId?: string;
+        title: string;
+        status: string;
+        model?: string;
+        effort?: string;
+        elapsedMs?: number;
+        input: string;
+        summary?: string;
+        usage?: {
+          inputTokens?: number;
+          outputTokens?: number;
+          totalTokens?: number;
+        };
+        events: Array<{
+          id: string;
+          kind: 'input' | 'model' | 'tool' | 'result' | 'error';
+          label: string;
+          summary?: string;
+          status?: 'running' | 'completed' | 'failed' | 'stopped' | 'waiting';
+          elapsedMs?: number;
+          input?: string;
+          output?: string;
+        }>;
+        browserPreview?: {
+          title: string;
+          url: string;
+          description?: string;
+          imageUrl?: string;
+        };
+        showFullInput?: boolean;
+      },
+      actions?: {
+        onBack?: () => void;
+        onClose?: () => void;
+        onMaximize?: () => void;
+        onOpenBrowser?: (url: string) => void;
+        onSideChat?: (text: string) => void;
+      },
+    ): void;
   };
 
   interface MagicPointerProject {
