@@ -28,6 +28,8 @@ interface TurnEntry {
   trace: unknown[];
   facts: unknown[];
   artifacts: Artifact[];
+  displayContent?: Artifact[];
+  files?: Artifact[];
   outcome: string;
   failed?: boolean;
   error?: string;
@@ -99,6 +101,8 @@ interface TurnInput {
   trace?: unknown;
   facts?: unknown;
   artifacts?: unknown;
+  displayContent?: unknown;
+  files?: unknown;
   outcome?: unknown;
   failed?: unknown;
   error?: unknown;
@@ -646,6 +650,12 @@ function createConversationStore(
       artifacts: Array.isArray(turn.artifacts)
         ? (turn.artifacts.slice(0, 12) as Artifact[])
         : [],
+      displayContent: Array.isArray(turn.displayContent)
+        ? (turn.displayContent.slice(0, 24) as Artifact[])
+        : undefined,
+      files: Array.isArray(turn.files)
+        ? (turn.files.slice(0, 24) as Artifact[])
+        : undefined,
       outcome: String(turn.outcome || ''),
       ...(typeof turn.failed === 'boolean' ? {failed: turn.failed} : {}),
       ...(turn.error ? {error: String(turn.error)} : {}),
@@ -842,6 +852,8 @@ function createConversationStore(
     trajectory?: unknown;
     receipts?: unknown;
     artifacts?: unknown;
+    displayContent?: unknown;
+    files?: unknown;
     modelUsage?: unknown;
     usedBackend?: unknown;
     timingMs?: unknown;
@@ -908,6 +920,12 @@ function createConversationStore(
     }
     if (Array.isArray(input.artifacts)) {
       turn.artifacts = input.artifacts.slice(0, 12);
+    }
+    if (Array.isArray(input.displayContent)) {
+      turn.displayContent = input.displayContent.slice(0, 24);
+    }
+    if (Array.isArray(input.files)) {
+      turn.files = input.files.slice(0, 24);
     }
     if (
       input.modelUsage &&

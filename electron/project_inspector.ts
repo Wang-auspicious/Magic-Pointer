@@ -7,10 +7,20 @@ import {XMLParser} from 'fast-xml-parser';
 
 type ProjectEntryKind = 'directory' | 'file';
 
+type ProjectFileKind =
+  | 'browser'
+  | 'document'
+  | 'spreadsheet'
+  | 'text'
+  | 'unknown';
+
 interface ProjectEntry {
   name: string;
   path: string;
   kind: ProjectEntryKind;
+  extension?: string;
+  sizeBytes?: number;
+  modifiedAtMs?: number;
 }
 
 interface ProjectTextPreview {
@@ -46,6 +56,17 @@ interface ProjectSpreadsheetPreview {
 
 type ProjectFilePreview =
   ProjectTextPreview | ProjectDocumentPreview | ProjectSpreadsheetPreview;
+
+interface ProjectDirectoryOptions {
+  includeMetadata?: boolean;
+  maxEntries?: number;
+}
+
+interface ProjectDirectoryResult {
+  directory: string;
+  entries: ProjectEntry[];
+  truncated: boolean;
+}
 
 const xmlParser = new XMLParser({
   preserveOrder: true,
@@ -242,6 +263,74 @@ async function readProjectPreview(
   return {kind: 'text', ...readProjectText(root, relativePath)};
 }
 
+function projectFileKind(relativePath: string): ProjectFileKind {
+  const extension = path.extname(String(relativePath || '')).toLowerCase();
+  if (
+    new Set([
+      '.avif',
+      '.bmp',
+      '.gif',
+      '.htm',
+      '.html',
+      '.jpeg',
+      '.jpg',
+      '.pdf',
+      '.png',
+      '.svg',
+      '.webp',
+      '.xml',
+    ]).has(extension)
+  ) {
+    return 'browser';
+  }
+  if (extension === '.docx' || extension === '.pptx') {
+    return 'document';
+  }
+  if (extension === '.xlsx') {
+    return 'spreadsheet';
+  }
+  if (
+    new Set([
+      '.c',
+      '.cc',
+      '.cpp',
+      '.css',
+      '.csv',
+      '.go',
+      '.h',
+      '.hpp',
+      '.ini',
+      '.java',
+      '.js',
+      '.json',
+      '.jsx',
+      '.md',
+      '.mdx',
+      '.mjs',
+      '.ps1',
+      '.py',
+      '.rs',
+      '.sh',
+      '.sql',
+      '.svg',
+      '.toml',
+      '.ts',
+      '.tsx',
+      '.txt',
+      '.vue',
+      '.yaml',
+      '.yml',
+    ]).has(extension)
+  ) {
+    return 'text';
+  }
+  return 'unknown';
+}
+
+function projectFileTabKey(root: string, relativePath: string): string {
+  return `file:${projectPath(root, relativePath).toLowerCase()}`;
+}
+
 const HIDDEN_DIRECTORIES = new Set([
   '.git',
   '.idea',
@@ -276,20 +365,45 @@ function portableRelative(root: string, absolutePath: string): string {
     .join('/');
 }
 
-function listProjectDirectory(root: string, relativePath = ''): ProjectEntry[] {
+function listProjectDirectoryResult(
+  root: string,
+  relativePath = '',
+  options: ProjectDirectoryOptions = {},
+): ProjectDirectoryResult {
   const directory = projectPath(root, relativePath);
-  return fs
+  const maxEntries = Math.max(
+    1,
+    Math.floor(Number(options.maxEntries) || 2000),
+  );
+  const entries = fs
     .readdirSync(directory, {withFileTypes: true})
     .filter(
       entry =>
         (entry.isDirectory() || entry.isFile()) &&
         !(entry.isDirectory() && HIDDEN_DIRECTORIES.has(entry.name)),
     )
-    .map(entry => ({
-      name: entry.name,
-      path: portableRelative(root, path.join(directory, entry.name)),
-      kind: entry.isDirectory() ? ('directory' as const) : ('file' as const),
-    }))
+    .map(entry => {
+      const entryPath = path.join(directory, entry.name);
+      const result: ProjectEntry = {
+        name: entry.name,
+        path: portableRelative(root, entryPath),
+        kind: entry.isDirectory() ? 'directory' : 'file',
+      };
+      if (entry.isFile()) {
+        result.extension = path.extname(entry.name).toLowerCase();
+      }
+      if (options.includeMetadata) {
+        try {
+          const stat = fs.statSync(entryPath);
+          result.sizeBytes = entry.isFile() ? stat.size : undefined;
+          result.modifiedAtMs = stat.mtimeMs;
+        } catch (_) {
+          // A deleted or inaccessible child remains visible by name; opening
+          // it will report the real read error through the existing IPC path.
+        }
+      }
+      return result;
+    })
     .sort((left, right) => {
       if (left.kind !== right.kind) {
         return left.kind === 'directory' ? -1 : 1;
@@ -299,6 +413,19 @@ function listProjectDirectory(root: string, relativePath = ''): ProjectEntry[] {
         sensitivity: 'base',
       });
     });
+  return {
+    directory,
+    entries: entries.slice(0, maxEntries),
+    truncated: entries.length > maxEntries,
+  };
+}
+
+function listProjectDirectory(
+  root: string,
+  relativePath = '',
+  options: ProjectDirectoryOptions = {},
+): ProjectEntry[] {
+  return listProjectDirectoryResult(root, relativePath, options).entries;
 }
 
 function readProjectText(
@@ -329,5 +456,19 @@ function readProjectText(
   };
 }
 
-export {listProjectDirectory, projectPath, readProjectPreview, readProjectText};
-export type {ProjectEntry, ProjectFilePreview};
+export {
+  listProjectDirectory,
+  listProjectDirectoryResult,
+  projectFileKind,
+  projectFileTabKey,
+  projectPath,
+  readProjectPreview,
+  readProjectText,
+};
+export type {
+  ProjectDirectoryOptions,
+  ProjectDirectoryResult,
+  ProjectEntry,
+  ProjectFileKind,
+  ProjectFilePreview,
+};

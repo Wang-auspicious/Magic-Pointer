@@ -515,6 +515,18 @@
   function submenuSide(left: number, width: number, viewportWidth: number) {
     return left + width + 190 > viewportWidth - 8 ? 'left' : 'right';
   }
+  function directionIcon(direction: 'left' | 'right' = 'right') {
+    return `<span class="mpw-menu-direction" data-direction="${direction}" aria-hidden="true">${glyph(direction === 'left' ? 'arrow-out' : 'external', 'micro')}</span>`;
+  }
+  function compactMenuMarkup(
+    kind: 'mode' | 'context' | 'profile',
+    rows: ReadonlyArray<{id: string; label: string; description?: string; checked?: boolean}>,
+    direction: 'left' | 'right' = 'right',
+  ) {
+    return `<div class="mpw-${kind}-menu" data-menu-direction="${direction}" role="menu" data-menu-kind="${kind}">${rows
+      .map(row => `<button type="button" role="menuitemradio" aria-checked="${Boolean(row.checked)}" data-${kind}-option="${escape(row.id)}"><span><strong>${escape(row.label)}</strong>${row.description ? `<small>${escape(row.description)}</small>` : ''}</span>${row.checked ? glyph('check', 'micro') : directionIcon(direction)}</button>`)
+      .join('')}</div>`;
+  }
   function chatsHeadingMarkup(
     selecting: boolean,
     searching: boolean,
@@ -523,7 +535,12 @@
     return `<div class="mp-chats-heading"><h1>Chats and tasks</h1><div class="mp-library-toolbar"><button type="button" data-chat-search-toggle aria-label="Search chats" aria-expanded="${searching}">${glyph('search')}</button><button type="button" data-library-filters aria-label="Filter chats">${glyph('group-sort')}</button><button type="button" data-chat-selection>${selecting ? 'Done' : 'Select'}</button><button type="button" class="mp-library-primary" data-library-compose="">New</button></div></div>${searching ? `<label class="mp-library-search mp-chat-search">${glyph('search')}<input type="search" data-library-search placeholder="Search chats" value="${escape(query)}" aria-label="Search chats" /></label>` : ''}`;
   }
   function pluginDirectoryMarkup(plugins: any[], tab: string) {
-    return `<div class="${tab === 'yours' ? 'mp-library-list' : 'mp-library-cards'}">${plugins.map(row => `<div class="${tab === 'yours' ? 'mp-library-list-row mp-plugin-row' : 'mp-library-card'}">${glyph('attach-plugins', 'large')}<div><strong>${escape(row.name)}</strong><p>${escape(row.description || '')}</p>${row.error ? `<p class="mp-library-error">${escape(row.error)}</p>` : ''}</div><small>${escape(row.state || row.source || 'Local')}</small></div>`).join('')}</div>`;
+    return `<div class="${tab === 'yours' ? 'mp-library-list' : 'mp-library-cards'}">${plugins.map(row => {
+      const state = String(row.state || row.status || 'discovered');
+      const label = state === 'runnable' ? 'Runnable' : state === 'enabled' ? 'Enabled in Claude' : state === 'blocked' ? 'Blocked' : 'Discovered';
+      const action = row.runnable && state === 'runnable' ? '<button type="button" class="mp-library-primary">Use</button>' : '';
+      return `<div class="${tab === 'yours' ? 'mp-library-list-row mp-plugin-row' : 'mp-library-card'}">${glyph('attach-plugins', 'large')}<div><strong>${escape(row.name)}</strong><p>${escape(row.description || '')}</p>${row.error ? `<p class="mp-library-error">${escape(row.error)}</p>` : ''}</div><span class="mp-customize-state" data-state="${escape(state)}">${label}</span>${action}</div>`;
+    }).join('')}</div>`;
   }
   function projectOptionsMarkup(
     projects: MagicPointerProject[],
@@ -900,7 +917,11 @@
       const top = `<div class="mp-library-tabs mp-library-top-tabs">${tabs.map(tab => `<button type="button" data-customize-tab="${tab}" class="${customizeTab === tab ? 'is-on' : ''}">${tab[0].toUpperCase() + tab.slice(1)}</button>`).join('')}</div>`;
       const directory = `<div class="mp-library-tabs">${['yours', 'discover'].map(tab => `<button type="button" data-directory-tab="${tab}" class="${directoryTab === tab ? 'is-on' : ''}">${tab === 'yours' ? 'Yours' : 'Discover'}</button>`).join('')}</div>`;
       if (customizeTab === 'skills') {
-        const entries = catalog?.skills || [];
+        const catalogData: MagicPointerSlashDirectory = catalog || {};
+        const runnableEntries = catalogData.skills || [];
+        const entries = directoryTab === 'discover'
+          ? [...runnableEntries, ...(catalogData.discoveredSkills || [])]
+          : runnableEntries;
         const sources = [
           ...new Set(entries.map(entry => entry.source || 'Local')),
         ];
@@ -929,10 +950,15 @@
           ) +
           directory +
           (directoryTab === 'discover'
-            ? '<p class="mp-library-note">浏览当前 Runtime 已发现的技能；选择后会把真实 /命令 放入输入框。</p>'
+            ? `<div class="mp-customize-status-note"><strong>Discover</strong><span>Claude 技能只读发现；导入和启用需要明确授权，未导入的技能不能运行。</span></div>`
             : '') +
           (filtered.length
-            ? `<div class="${directoryTab === 'discover' ? 'mp-library-cards' : 'mp-library-list'}">${filtered.map(entry => `<button type="button" class="${directoryTab === 'discover' ? 'mp-library-card' : 'mp-library-list-row'}" data-library-skill="${escape(entry.name)}">${glyph('attach-skills', 'large')}<span><strong>${escape(entry.name)}</strong><p>${escape(entry.description || entry.whenToUse || '')}</p><small>${escape(entry.source || 'Local')}${entry.modifiedAt ? ` · ${new Date(entry.modifiedAt).toLocaleDateString()}` : ''}</small></span><span class="mp-library-trailing">${glyph('attach')}</span></button>`).join('')}</div>`
+            ? `<div class="${directoryTab === 'discover' ? 'mp-library-cards' : 'mp-library-list'}">${filtered.map(entry => {
+                const state = String(entry.state || (entry.runnable === false ? 'discovered' : 'runnable'));
+                const runnable = entry.runnable !== false;
+                const tag = state === 'runnable' ? 'Runnable' : state === 'enabled' ? 'Enabled in Claude' : state === 'blocked' ? 'Blocked' : 'Discovered';
+                return `<button type="button" class="${directoryTab === 'discover' ? 'mp-library-card' : 'mp-library-list-row'}" ${runnable ? `data-library-skill="${escape(entry.name)}"` : 'disabled'}>${glyph('attach-skills', 'large')}<span><strong>${escape(entry.name)}</strong><p>${escape(entry.description || entry.whenToUse || '')}</p><small>${escape(entry.source || 'Local')}${entry.modifiedAt ? ` · ${new Date(entry.modifiedAt).toLocaleDateString()}` : ''}</small></span><span class="mp-customize-state" data-state="${escape(state)}">${tag}</span></button>`;
+              }).join('')}</div>`
             : empty(
                 'attach-skills',
                 'No matching skills',
@@ -1482,6 +1508,8 @@
     mountPreviews,
     inventoryErrors,
     submenuSide,
+    directionIcon,
+    compactMenuMarkup,
     chatsHeadingMarkup,
     pluginDirectoryMarkup,
     projectOptionsMarkup,

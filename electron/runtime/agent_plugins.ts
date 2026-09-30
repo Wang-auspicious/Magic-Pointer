@@ -353,6 +353,10 @@ export interface PluginRow {
   config?: Data;
   disabled?: boolean;
 }
+
+export function isBlockedPluginName(name: unknown): boolean {
+  return String(name || '').toLocaleLowerCase().includes('superpowers');
+}
 export function extensionPaths(userDataDir: string) {
   return {
     plugins:
@@ -442,6 +446,9 @@ export async function bootPlugins(options: {
       if (!plugin.name || typeof plugin.apply !== 'function') {
         throw new Error('Plugin needs name and apply');
       }
+      if (isBlockedPluginName(plugin.name)) {
+        throw new Error('Superpowers is intentionally blocked from runnable plugins.');
+      }
       if (specs.has(plugin.name)) {
         throw new Error(`Duplicate plugin ${plugin.name}`);
       }
@@ -478,6 +485,11 @@ export async function bootPlugins(options: {
     };
     reports.push(report);
     if (row.disabled) {
+      continue;
+    }
+    if (isBlockedPluginName(row.plugin)) {
+      report.status = 'blocked';
+      report.error = 'Superpowers is intentionally blocked from runnable plugins.';
       continue;
     }
     const spec = specs.get(row.plugin);

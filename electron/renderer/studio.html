@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="studio_stash.css?v=1" />
   <link rel="stylesheet" href="personal_activity_view.css" />
   <link rel="stylesheet" href="right_workspace.css" />
+  <link rel="stylesheet" href="settings_surface.css" />
 </head>
 <body class="studio">
   <div class="mpw-frame mp-shell" id="shell" data-view="chat" data-sidebar="expanded">
@@ -262,6 +263,10 @@
                     <span id="composer-repository-name">Project</span>
                     <span id="composer-branch-name">main</span>
                   </button>
+                  <details class="mp-repository-branch-picker" id="composer-branch-picker">
+                    <summary aria-label="查看项目分支" title="查看项目分支"><span>Branch</span><svg aria-hidden="true"><use href="#ic-chev" /></svg></summary>
+                    <div class="mp-repository-branch-options" id="composer-branch-options" role="menu"></div>
+                  </details>
                 </div>
                 <div class="mp-repository-actions">
                   <button type="button" class="mp-repository-diff" id="composer-repository-diff" title="View diff">
@@ -543,6 +548,7 @@
         </article>
       </section>
       <section class="mp-inspector-panel" id="inspector-browser" data-inspector-panel="browser" hidden>
+        <div id="workspace-tabs-host" aria-label="打开的网页和文件"></div>
         <div class="mp-browser-toolbar">
           <button type="button" id="project-browser-back" aria-label="后退" title="后退" disabled><svg class="codex-icon" aria-hidden="true"><use href="#ic-arrow-left" /></svg></button>
           <button type="button" id="project-browser-forward" aria-label="前进" title="前进" disabled><svg class="codex-icon" aria-hidden="true"><use href="#ic-arrow-right" /></svg></button>
@@ -670,6 +676,7 @@
   <script defer src="live_cards.js?v=23"></script>
   <script defer src="chat_markdown.js?v=24"></script>
   <script defer src="chat_icons.js?v=25"></script>
+  <script defer src="chat_results.js?v=1"></script>
   <script defer src="activity_marks.js?v=1"></script>
   <script defer src="cds_icons.js?v=1"></script>
   <script defer src="chat_highlight.js?v=1"></script>

@@ -80,6 +80,8 @@ declare global {
     trace?: Array<string | {label: string; note?: string}>;
     facts?: Array<{label?: string; value?: string; tone?: string}>;
     artifacts?: MagicPointerArtifact[];
+    displayContent?: Array<Record<string, unknown>>;
+    files?: Array<Record<string, unknown>>;
     events?: Array<Record<string, unknown>>;
     activities?: Array<Record<string, unknown>>;
     trajectory?: Array<Record<string, unknown>>;
@@ -216,6 +218,15 @@ declare global {
       host: HTMLElement,
       preview: MagicPointerProjectPreview,
     ): void;
+    renderWorkspaceTabStrip?(
+      host: HTMLElement,
+      state: {
+        activeId: string;
+        tabs: Array<{id: string; title: string; active: boolean; closable: boolean}>;
+      },
+      onSelect: (tabId: string) => void,
+      onClose: (tabId: string) => void,
+    ): void;
   };
 
   interface MagicPointerProject {
@@ -223,6 +234,13 @@ declare global {
     name: string;
     addedAt?: number;
     lastOpenedAt?: number;
+    git?: {
+      root: string;
+      name: string;
+      branch: string;
+      branches: string[];
+      checkedAt: number;
+    };
   }
 
   interface MagicPointerHomeStatsSlice {
@@ -535,11 +553,16 @@ declare global {
     media?: string;
     summary?: string;
     userCategory?: string;
+    url?: string;
+    intent?: {text: string; evidence: 'explicit' | 'inferred'; basis?: string};
     [key: string]: unknown;
   }
   interface MagicPointerStashBurst {
     id?: string;
     app?: string;
+    windowTitle?: string;
+    url?: string;
+    intent?: {text: string; evidence: 'explicit' | 'inferred'; basis?: string};
     kind?: string;
     capturedAt?: number;
     items?: MagicPointerStashItem[];
@@ -549,6 +572,9 @@ declare global {
     id?: string;
     title: string;
     app: string;
+    windowTitle?: string;
+    url?: string;
+    intent?: {text: string; evidence: 'explicit' | 'inferred'; basis?: string};
     icon: string;
     time: string;
     kind: string;
@@ -568,6 +594,10 @@ declare global {
       sourceId?: string;
       sourceTimeMs?: number;
       userCategory?: string;
+      app?: string;
+      windowTitle?: string;
+      url?: string;
+      intent?: {text: string; evidence: 'explicit' | 'inferred'; basis?: string};
     }>;
   }
   interface MagicPointerModelEntry {
@@ -591,11 +621,14 @@ declare global {
     source?: string;
     path?: string;
     modifiedAt?: number;
+    state?: string;
+    runnable?: boolean;
   }
   interface MagicPointerSlashDirectory {
     ok?: boolean;
     commands?: MagicPointerSlashEntry[];
     skills?: MagicPointerSlashEntry[];
+    discoveredSkills?: MagicPointerSlashEntry[];
     errors?: string[];
   }
   interface MagicPointerModelCatalog {
@@ -682,6 +715,16 @@ declare global {
         callback: (event: MagicPointerTerminalEvent) => void,
       ): void;
       list(): Promise<MagicPointerProject[]>;
+      verifiedArtifacts?(conversationId: string): Promise<{
+        ok?: boolean;
+        artifacts?: Array<Record<string, unknown>>;
+        error?: string;
+      }>;
+      verifiedArtifactAction?(payload: {
+        conversationId: string;
+        artifactId: string;
+        action: 'reveal' | 'open' | 'preview';
+      }): Promise<Record<string, unknown>>;
       open(): Promise<{
         ok?: boolean;
         canceled?: boolean;
@@ -750,6 +793,7 @@ declare global {
         bounds: {x: number; y: number; width: number; height: number},
         projectRoot?: string,
         relativePath?: string,
+        artifact?: {conversationId: string; artifactId: string},
       ): Promise<{
         ok?: boolean;
         state?: MagicPointerBrowserViewState;
@@ -769,7 +813,10 @@ declare global {
           | 'stop'
           | 'external'
           | 'close'
-          | 'hide',
+          | 'close-tab'
+          | 'hide'
+          | 'activate',
+        key?: string,
       ): Promise<{
         ok?: boolean;
         state?: MagicPointerBrowserViewState;
@@ -1057,6 +1104,16 @@ declare global {
     ): Promise<Record<string, any>>;
     isLive(): boolean;
     projects(): Promise<MagicPointerProject[]>;
+    verifiedProjectArtifacts(conversationId: string): Promise<{
+      ok?: boolean;
+      artifacts?: Array<Record<string, unknown>>;
+      error?: string;
+    }>;
+    verifiedProjectArtifactAction(payload: {
+      conversationId: string;
+      artifactId: string;
+      action: 'reveal' | 'open' | 'preview';
+    }): Promise<Record<string, unknown>>;
     openProject(): Promise<{
       ok?: boolean;
       canceled?: boolean;
@@ -1125,6 +1182,7 @@ declare global {
       bounds: {x: number; y: number; width: number; height: number},
       projectRoot?: string,
       relativePath?: string,
+      artifact?: {conversationId: string; artifactId: string},
     ): Promise<{
       ok?: boolean;
       state?: MagicPointerBrowserViewState;
@@ -1138,7 +1196,16 @@ declare global {
     }): Promise<{ok?: boolean; error?: string}>;
     browserViewCommand(
       command:
-        'back' | 'forward' | 'reload' | 'stop' | 'external' | 'close' | 'hide',
+        | 'back'
+        | 'forward'
+        | 'reload'
+        | 'stop'
+        | 'external'
+        | 'close'
+        | 'close-tab'
+        | 'hide'
+        | 'activate',
+      key?: string,
     ): Promise<{
       ok?: boolean;
       state?: MagicPointerBrowserViewState;
@@ -1316,6 +1383,7 @@ declare global {
     name?: string;
     isGit?: boolean;
     branch?: string;
+    branches?: string[];
     upstream?: string;
     ahead?: number;
     behind?: number;
@@ -1332,6 +1400,17 @@ declare global {
   interface MagicPointerBrowserViewState {
     url?: string;
     title?: string;
+    activeKey?: string;
+    tabs?: Array<{
+      id: string;
+      key: string;
+      kind: 'file' | 'web';
+      title: string;
+      url: string;
+      root: string;
+      relativePath: string;
+      active: boolean;
+    }>;
     loading?: boolean;
     canGoBack?: boolean;
     canGoForward?: boolean;
@@ -1524,6 +1603,26 @@ const Data: MagicPointerDataApi = {
     return Array.isArray(projects) ? projects : [];
   },
 
+  async verifiedProjectArtifacts(conversationId: string) {
+    const projects = bridge()?.projects;
+    if (!hasBridge() || !projects?.verifiedArtifacts) {
+      return {ok: false, artifacts: [], error: '真实产物通道不可用。'};
+    }
+    return projects.verifiedArtifacts(conversationId);
+  },
+
+  async verifiedProjectArtifactAction(payload: {
+    conversationId: string;
+    artifactId: string;
+    action: 'reveal' | 'open' | 'preview';
+  }) {
+    const projects = bridge()?.projects;
+    if (!hasBridge() || !projects?.verifiedArtifactAction) {
+      return {ok: false, error: '真实产物操作通道不可用。'};
+    }
+    return projects.verifiedArtifactAction(payload);
+  },
+
   async openProject(): Promise<{
     ok?: boolean;
     canceled?: boolean;
@@ -1651,12 +1750,13 @@ const Data: MagicPointerDataApi = {
     bounds: {x: number; y: number; width: number; height: number},
     projectRoot?: string,
     relativePath?: string,
+    artifact?: {conversationId: string; artifactId: string},
   ) {
     const browserView = bridge()?.browserView;
     if (!hasBridge() || !browserView?.open) {
       return {ok: false, error: '内置浏览器不可用。'};
     }
-    return browserView.open(url, bounds, projectRoot, relativePath);
+    return browserView.open(url, bounds, projectRoot, relativePath, artifact);
   },
 
   async resizeBrowserView(bounds: {
@@ -1674,13 +1774,21 @@ const Data: MagicPointerDataApi = {
 
   async browserViewCommand(
     command:
-      'back' | 'forward' | 'reload' | 'stop' | 'external' | 'close' | 'hide',
+      | 'back'
+      | 'forward'
+      | 'reload'
+      | 'stop'
+      | 'external'
+      | 'close'
+      | 'hide'
+      | 'activate',
+    key = '',
   ) {
     const browserView = bridge()?.browserView;
     if (!hasBridge() || !browserView?.command) {
       return {ok: false, error: '内置浏览器不可用。'};
     }
-    return browserView.command(command);
+    return browserView.command(command, key);
   },
 
   onBrowserViewState(callback: (state: MagicPointerBrowserViewState) => void) {
@@ -2167,6 +2275,9 @@ const Data: MagicPointerDataApi = {
       id: b.id,
       title: b.items![0]?.desc || b.app || '一组',
       app: b.app || '',
+      windowTitle: b.windowTitle || '',
+      url: b.url || '',
+      intent: b.intent,
       icon: 'ic-window',
       time: formatTime(b.capturedAt),
       kind: b.kind || '素材',
@@ -2186,6 +2297,10 @@ const Data: MagicPointerDataApi = {
         sourceId: e.sourceId,
         sourceTimeMs: e.sourceTimeMs,
         userCategory: e.userCategory,
+        app: String(e.app || ''),
+        windowTitle: String(e.windowTitle || ''),
+        url: String(e.url || ''),
+        intent: e.intent,
       })),
     }));
   },
@@ -2208,6 +2323,9 @@ const Data: MagicPointerDataApi = {
         entry.desc || entry.summary || entry.originalArtifactPath || '收藏材料',
       ),
       app: String(entry.app || ''),
+      windowTitle: String(entry.windowTitle || ''),
+      url: String(entry.url || ''),
+      intent: entry.intent,
       icon: 'ic-window',
       time: formatTime(entry.capturedAt),
       kind: String(entry.userCategory || entry.kind || '素材'),
@@ -2228,6 +2346,10 @@ const Data: MagicPointerDataApi = {
           sourceId: entry.sourceId,
           sourceTimeMs: entry.sourceTimeMs,
           userCategory: entry.userCategory,
+          app: String(entry.app || ''),
+          windowTitle: String(entry.windowTitle || ''),
+          url: String(entry.url || ''),
+          intent: entry.intent,
         },
       ],
     }));

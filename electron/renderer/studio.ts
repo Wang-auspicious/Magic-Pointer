@@ -87,6 +87,10 @@ interface StashBurstNode {
   sourceTimeMs?: number;
   userCategory?: string;
   locator?: Record<string, unknown> | null;
+  app?: string;
+  windowTitle?: string;
+  url?: string;
+  intent?: {text: string; evidence: 'explicit' | 'inferred'; basis?: string};
   imageW?: number;
   imageH?: number;
   x: number;
@@ -176,6 +180,16 @@ async function renderStash(force = false) {
     .map(b => {
       const nodes = b.nodes
         .map(n => {
+          const context = [n.app, n.windowTitle, n.url]
+            .map(value => String(value || '').trim())
+            .filter(Boolean)
+            .join(' · ');
+          const contextMarkup = context
+            ? `<span class="node-context">${esc(context)}</span>`
+            : '';
+          const intentMarkup = n.intent?.text
+            ? `<span class="node-intent">Intent · ${esc(n.intent.text)} · ${n.intent.evidence}</span>`
+            : '';
           const body =
             n.t === 'shot'
               ? `<span class="node-shot" style="width:${n.imageW}px;height:${n.imageH}px;${n.src ? `background-image:url('file:///${cssUrl(n.src)}');background-size:cover;background-position:center` : `background-image:${makeShot(n.desc)}`}"></span>
@@ -184,7 +198,7 @@ async function renderStash(force = false) {
               : `<span class="node-note">${esc(n.text)}</span>`;
           return `<span class="node" data-stash-id="${esc(n.id || '')}" data-src="${esc(n.src || '')}" data-text="${esc(n.text || '')}" data-summary="${esc(n.summary || '')}" style="left:${(b.cx as number) + n.x}px;top:${(b.cy as number) + n.y}px;width:${n.w}px;height:${n.h}px">
         <span class="node-cap">${icon(b.icon)}${esc(b.time)}<span class="kind ${KIND_TAG[b.kind] || ''}">${esc(b.kind)}</span></span>
-        ${body}
+        ${body}${contextMarkup}${intentMarkup}
       </span>`;
         })
         .join('');
@@ -583,6 +597,10 @@ function applyRepositoryContextBar(
   const displayName = String(response.name || projectName);
   const repositoryName = document.getElementById('composer-repository-name');
   const branchName = document.getElementById('composer-branch-name');
+  const branchPicker = document.getElementById(
+    'composer-branch-picker',
+  ) as HTMLDetailsElement | null;
+  const branchOptions = document.getElementById('composer-branch-options');
   const added = document.getElementById('composer-diff-added');
   const deleted = document.getElementById('composer-diff-deleted');
   const createPr = document.getElementById(
@@ -597,6 +615,22 @@ function applyRepositoryContextBar(
   }
   if (branchName) {
     branchName.textContent = String(response.branch || 'main');
+  }
+  const branches = [
+    ...new Set(
+      (Array.isArray(response.branches) ? response.branches : [])
+        .map(branch => String(branch || '').trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (branchPicker && branchOptions) {
+    branchPicker.hidden = branches.length === 0;
+    branchOptions.innerHTML = branches
+      .map(
+        branch =>
+          `<button type="button" role="menuitemradio" aria-current="${branch === response.branch}" data-repository-branch="${esc(branch)}"><span>${esc(branch)}</span>${branch === response.branch ? icon('ic-check', 'codex-icon') : ''}</button>`,
+      )
+      .join('');
   }
   if (added) {
     added.textContent = `+${Number(response.addedLines || 0).toLocaleString('en-US')}`;
@@ -3281,10 +3315,56 @@ function setConversationTab(tab: 'chat' | 'trajectory') {
   renderStreamRail();
 }
 
+async function hydrateVerifiedResultFiles(
+  conversation: MagicPointerConversation,
+): Promise<MagicPointerConversation> {
+  try {
+    const response = await Data.verifiedProjectArtifacts(conversation.id);
+    const verified = Array.isArray(response.artifacts)
+      ? response.artifacts
+      : [];
+    if (!verified.length || !Array.isArray(conversation.turns)) {
+      return conversation;
+    }
+    const byId = new Map(
+      verified.map(item => [String(item.artifactId || ''), item]),
+    );
+    const turns = conversation.turns.map(turn => {
+      const refs = [
+        ...(Array.isArray(turn.files) ? turn.files : []),
+        ...(Array.isArray(turn.artifacts) ? turn.artifacts : []),
+      ];
+      const files = refs
+        .map(ref => byId.get(String(ref.artifactId || '')))
+        .filter((item): item is Record<string, unknown> => Boolean(item));
+      if (!files.length) {
+        return turn;
+      }
+      const existing = Array.isArray(turn.files) ? turn.files : [];
+      const merged = [
+        ...existing,
+        ...files.filter(
+          item =>
+            !existing.some(
+              current =>
+                String(current.artifactId || '') ===
+                String(item.artifactId || ''),
+            ),
+        ),
+      ];
+      return {...turn, files: merged};
+    });
+    return {...conversation, turns};
+  } catch {
+    return conversation;
+  }
+}
+
 async function openConversation(id: string) {
   const generation = ++conversationOpenGeneration;
   const notificationSequence = conversationNotificationSequence;
-  const c = await Data.conversation(id);
+  const loaded = await Data.conversation(id);
+  const c = loaded ? await hydrateVerifiedResultFiles(loaded) : loaded;
   if (!c || generation !== conversationOpenGeneration) {
     return;
   }
@@ -3558,7 +3638,10 @@ async function refreshOpenConversation(
     };
     conversation = {...activeConversationRecord, turns};
   } else {
-    conversation = (await Data.conversation(id)) || null;
+    const loaded = (await Data.conversation(id)) || null;
+    conversation = loaded
+      ? await hydrateVerifiedResultFiles(loaded)
+      : null;
   }
   if (
     !conversation ||
@@ -6244,6 +6327,38 @@ function projectBrowserBounds() {
 
 function renderBrowserViewState(state: MagicPointerBrowserViewState) {
   latestBrowserViewState = {...latestBrowserViewState, ...state};
+  const tabsHost = document.getElementById('workspace-tabs-host');
+  const tabs = state.tabs || [];
+  if (tabsHost && tabs.length && ProjectPreviewView.renderWorkspaceTabStrip) {
+    ProjectPreviewView.renderWorkspaceTabStrip(
+      tabsHost,
+      {
+        activeId: state.activeKey || tabs.find(tab => tab.active)?.key || '',
+        tabs: tabs.map(tab => ({
+          id: tab.key,
+          title: tab.title || tab.url || tab.relativePath,
+          active: tab.active,
+          closable: true,
+        })),
+      },
+      tabId => {
+        void Data.browserViewCommand('activate', tabId).then(() => {
+          const bounds = projectBrowserBounds();
+          if (bounds) {
+            void Data.resizeBrowserView(bounds);
+          }
+        });
+      },
+      tabId => {
+        const activeId = state.activeKey || tabs.find(tab => tab.active)?.key || '';
+        if (tabId === activeId) {
+          void Data.browserViewCommand('close');
+          return;
+        }
+        void Data.browserViewCommand('close-tab', tabId);
+      },
+    );
+  }
   const input = document.getElementById(
     'project-browser-url',
   ) as HTMLInputElement | null;
@@ -6274,7 +6389,11 @@ function renderBrowserViewState(state: MagicPointerBrowserViewState) {
   }
 }
 
-async function openProjectBrowser(rawUrl: string, relativePath = '') {
+async function openProjectBrowser(
+  rawUrl: string,
+  relativePath = '',
+  artifact?: {conversationId: string; artifactId: string},
+) {
   const bounds = projectBrowserBounds();
   if (!bounds) {
     return;
@@ -6285,6 +6404,7 @@ async function openProjectBrowser(rawUrl: string, relativePath = '') {
     bounds,
     activeProjectRoot,
     relativePath,
+    artifact,
   );
   browserViewVisible = response?.ok === true;
   if (empty) {
@@ -6301,6 +6421,87 @@ async function openProjectBrowser(rawUrl: string, relativePath = '') {
     }
   }
 }
+
+document.addEventListener('mp:start-side-chat', event => {
+  const detail = (event as CustomEvent<{quote?: string}>).detail || {};
+  const textarea = document.querySelector<HTMLTextAreaElement>('#composer-form textarea');
+  if (!textarea) {
+    return;
+  }
+  textarea.value = `Start a side chat about this selection:\n\n${String(detail.quote || '')}`.trim();
+  textarea.focus();
+  textarea.dispatchEvent(new Event('input', {bubbles: true}));
+});
+
+document.addEventListener('mp:reply-selected', event => {
+  const detail = (event as CustomEvent<{quote?: string}>).detail || {};
+  const textarea = document.querySelector<HTMLTextAreaElement>('#composer-form textarea');
+  if (!textarea) {
+    return;
+  }
+  textarea.value = `> ${String(detail.quote || '').replace(/\n/g, '\n> ')}\n\n`;
+  textarea.focus();
+  textarea.dispatchEvent(new Event('input', {bubbles: true}));
+});
+
+document.addEventListener('mp:open-result-file', event => {
+  const detail = (event as CustomEvent<{
+    path?: string;
+    action?: string;
+    artifactId?: string;
+  }>).detail || {};
+  const filePath = String(detail.path || '').trim();
+  if (!filePath) {
+    return;
+  }
+  const root = activeProjectRoot.replace(/[\\/]$/, '');
+  const normalizedRoot = root.replace(/\\/g, '/').toLowerCase();
+  const normalizedPath = filePath.replace(/\\/g, '/');
+  if (root && normalizedPath.toLowerCase().startsWith(`${normalizedRoot}/`)) {
+    const relative = normalizedPath.slice(normalizedRoot.length + 1);
+    setInspector(true, 'files');
+    void selectProjectFile(relative);
+    if (detail.action === 'folder') {
+      void Data.openProjectPath(root, relative.includes('/') ? relative.slice(0, relative.lastIndexOf('/')) : '');
+    }
+    return;
+  }
+  if (detail.action === 'folder') {
+    if (detail.artifactId && activeConversationId) {
+      void Data.verifiedProjectArtifactAction({
+        conversationId: activeConversationId,
+        artifactId: detail.artifactId,
+        action: 'reveal',
+      });
+    }
+    return;
+  }
+  if (detail.artifactId && activeConversationId) {
+    if (!/\.(?:html?|pdf|png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(filePath)) {
+      void Data.verifiedProjectArtifactAction({
+        conversationId: activeConversationId,
+        artifactId: detail.artifactId,
+        action: 'open',
+      });
+      return;
+    }
+    setInspector(true, 'browser');
+    void openProjectBrowser('', '', {
+      conversationId: activeConversationId,
+      artifactId: detail.artifactId,
+    });
+  }
+});
+
+document.addEventListener('mp:open-result-source', event => {
+  const detail = (event as CustomEvent<{url?: string}>).detail || {};
+  const url = String(detail.url || '').trim();
+  if (!url) {
+    return;
+  }
+  setInspector(true, 'browser');
+  void openProjectBrowser(url);
+});
 
 function resizeProjectBrowser() {
   if (

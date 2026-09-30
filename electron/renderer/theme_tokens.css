@@ -58,8 +58,8 @@
   --mp-hover: rgba(11, 11, 11, .05);
   --mp-task-card: var(--mp-hover);
   --mp-active: rgba(11, 11, 11, .09);
-  --mp-clay: #D97757;
-  --mp-clay-strong: #C6613F;
+  --mp-clay: #6E706D;
+  --mp-clay-strong: #525551;
   --mp-activity-blue: #86ACEA;
   --mp-heat-level-1: #86ACEA;
   --mp-heat-level-2: #6394E3;
@@ -81,7 +81,7 @@
   --mp-usage-cache-read: #2E7D4F;
   --mp-usage-cache-write: #8B3A9E;
   --mp-usage-input: #2566D0;
-  --mp-usage-output: #D97757;
+  --mp-usage-output: #6E706D;
 
   --mp-font-ui: "Anthropic Sans", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   --mp-font-serif: "Anthropic Serif", Georgia, "Times New Roman", serif;
@@ -195,7 +195,7 @@ body[data-ds-dark-theme] {
   --mp-usage-cache-read: #74C295;
   --mp-usage-cache-write: #C77BD8;
   --mp-usage-input: #86ACEA;
-  --mp-usage-output: #D97757;
+  --mp-usage-output: #A8AAA4;
   --mp-shadow-menu: 0 0 0 .5px rgba(255,255,255,.08), 0 4px 12px rgba(0,0,0,.40), 0 16px 40px rgba(0,0,0,.50);
   --mp-shadow-sheet: 0 0 0 .5px rgba(255,255,255,.07), 0 12px 32px rgba(0,0,0,.42);
 }
@@ -228,6 +228,27 @@ textarea,
 select {
   font: inherit;
   color: inherit;
+}
+
+.mp-mark {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: var(--mp-text-secondary);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: -.04em;
+  line-height: 1;
+}
+
+.mp-mark[data-size="small"] {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  font-size: 7px;
 }
 
 button {

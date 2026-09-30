@@ -69,6 +69,10 @@ const GLYPHS: Readonly<Record<string, number>> = Object.freeze({
   scroll: 0xe0d2,
   keyboard: 0xe092,
   chart: 0xe02f,
+  'arrow-left': 0xe00b,
+  'arrow-right': 0xe010,
+  context: 0xe01f,
+  profile: 0xe104,
 });
 
 const SIZES: readonly string[] = Object.freeze(['large', 'small', 'micro']);
@@ -94,6 +98,10 @@ function codepoint(name: unknown): number | null {
 }
 
 function html(name: unknown, size: unknown = 'large'): string {
+  if (name === 'mp-mark') {
+    const resolved = SIZES.includes(size as string) ? (size as string) : 'large';
+    return `<span class="mp-mark" data-size="${resolved}" aria-label="Magic Pointer">MP</span>`;
+  }
   const value = codepoint(name);
   if (value === null) {
     return '';

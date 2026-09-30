@@ -73,6 +73,30 @@ export interface RuntimeOptions {
   onEvent?: (event: AgentEvent) => void;
   onProgress?: (phase: string, fields: Data) => void;
 }
+
+function explicitResultPayloads(
+  results: unknown,
+  key: 'displayContent' | 'files',
+): Data[] {
+  if (!Array.isArray(results)) {
+    return [];
+  }
+  const values: Data[] = [];
+  for (const raw of results) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      continue;
+    }
+    const payload = (raw as Data)[key];
+    if (Array.isArray(payload)) {
+      for (const item of payload) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          values.push(structuredClone(item));
+        }
+      }
+    }
+  }
+  return values.slice(0, 24);
+}
 const presets: Record<string, PermissionMode> = {
   auto: 'accept_reversible',
   plan: 'plan',
@@ -615,6 +639,17 @@ export async function runRuntime(
       permissionPreset: preset,
       receipts: [terminal.receipt],
       events: terminal.results,
+      ...(explicitResultPayloads(terminal.results, 'displayContent').length
+        ? {
+            displayContent: explicitResultPayloads(
+              terminal.results,
+              'displayContent',
+            ),
+          }
+        : {}),
+      ...(explicitResultPayloads(terminal.results, 'files').length
+        ? {files: explicitResultPayloads(terminal.results, 'files')}
+        : {}),
       activities: sink.activities,
       trajectory: sink.trajectory,
       modelUsage: terminal.model_usage,

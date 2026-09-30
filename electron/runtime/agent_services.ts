@@ -1,4 +1,5 @@
 import {
+  cp,
   readFile,
   writeFile,
   mkdir,
@@ -284,7 +285,267 @@ export type Skill = {
   modifiedAt: number;
   userInvocable: boolean;
   whenToUse?: string;
+  state?: 'discovered' | 'enabled' | 'runnable' | 'blocked';
+  runnable?: boolean;
+  importedFrom?: string;
 };
+
+type ClaudePluginManifest = {
+  name: string;
+  description: string;
+  version?: string;
+  author?: unknown;
+  path: string;
+  source: string;
+  state: 'discovered' | 'enabled' | 'runnable' | 'blocked';
+  runnable: boolean;
+  enabled: boolean;
+  error?: string;
+  hasHooks: boolean;
+  hasMcpServers: boolean;
+  skills: string[];
+};
+
+function claudeHome(home = os.homedir()): string {
+  return process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+}
+
+async function readClaudePluginManifest(
+  directory: string,
+  source: string,
+  enabledNames: ReadonlySet<string>,
+): Promise<ClaudePluginManifest | null> {
+  const file = path.join(directory, '.claude-plugin', 'plugin.json');
+  try {
+    const metadata = asObject(JSON.parse(await readFile(file, 'utf8')));
+    const name = str(metadata.name);
+    if (!name) {
+      return null;
+    }
+    const description = str(metadata.description);
+    const skills = Array.isArray(metadata.skills)
+      ? metadata.skills.map(str).filter(Boolean)
+      : [];
+    const hasHooks = Boolean(metadata.hooks);
+    const hasMcpServers = Boolean(metadata.mcpServers);
+    const enabled = enabledNames.has(name) || enabledNames.has(`${name}@${source}`);
+    const blocked = name.toLocaleLowerCase().includes('superpowers');
+    return {
+      name,
+      description,
+      ...(metadata.version ? {version: str(metadata.version)} : {}),
+      ...(metadata.author ? {author: metadata.author} : {}),
+      path: directory,
+      source,
+      state: blocked ? 'blocked' : enabled ? 'enabled' : 'discovered',
+      runnable: false,
+      enabled,
+      hasHooks,
+      hasMcpServers,
+      skills,
+      ...(blocked ? {error: 'Superpowers is intentionally not imported as runnable.'} : {}),
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null;
+    }
+    return {
+      name: path.basename(directory),
+      description: '',
+      path: directory,
+      source,
+      state: 'blocked',
+      runnable: false,
+      enabled: false,
+      hasHooks: false,
+      hasMcpServers: false,
+      skills: [],
+      error: (error as Error).message,
+    };
+  }
+}
+
+async function claudeEnabledPlugins(home = claudeHome()): Promise<Set<string>> {
+  try {
+    const settings = asObject(
+      JSON.parse(await readFile(path.join(home, 'settings.json'), 'utf8')),
+    );
+    return new Set(
+      Object.entries(asObject(settings.enabledPlugins))
+        .filter(([, value]) => value === true)
+        .flatMap(([key]) => [key, key.split('@')[0]]),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+async function claudePluginDirectories(home = claudeHome()): Promise<
+  Array<{directory: string; source: string}>
+> {
+  const result: Array<{directory: string; source: string}> = [];
+  const seen = new Set<string>();
+  const add = async (directory: string, source: string) => {
+    const key = path.resolve(directory).toLocaleLowerCase();
+    if (!seen.has(key) && (await exists(path.join(directory, '.claude-plugin', 'plugin.json')))) {
+      seen.add(key);
+      result.push({directory, source});
+    }
+  };
+  try {
+    const installed = asObject(
+      JSON.parse(await readFile(path.join(home, 'plugins', 'installed_plugins.json'), 'utf8')),
+    );
+    for (const [key, records] of Object.entries(asObject(installed.plugins))) {
+      for (const record of Array.isArray(records) ? records : []) {
+        const installPath = str(asObject(record).installPath);
+        if (installPath) {
+          await add(installPath, 'claude-installed:' + key);
+        }
+      }
+    }
+  } catch {}
+  for (const entry of await list(path.join(home, 'plugins', 'cache'))) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    for (const vendor of await list(path.join(home, 'plugins', 'cache', entry.name))) {
+      if (!vendor.isDirectory()) {
+        continue;
+      }
+      for (const version of await list(path.join(home, 'plugins', 'cache', entry.name, vendor.name))) {
+        if (version.isDirectory()) {
+          await add(path.join(home, 'plugins', 'cache', entry.name, vendor.name, version.name), `claude-cache:${entry.name}`);
+        }
+      }
+    }
+  }
+  for (const entry of await list(path.join(home, 'plugins'))) {
+    if (entry.isDirectory() && !['cache', 'marketplaces'].includes(entry.name)) {
+      await add(path.join(home, 'plugins', entry.name), `claude-plugin:${entry.name}`);
+    }
+  }
+  for (const entry of await list(path.join(home, 'plugins', 'marketplaces'))) {
+    if (entry.isDirectory()) {
+      await add(path.join(home, 'plugins', 'marketplaces', entry.name), `claude-marketplace:${entry.name}`);
+    }
+  }
+  return result;
+}
+
+export async function discoverClaudeExtensions(
+  home = claudeHome(),
+): Promise<{plugins: ClaudePluginManifest[]; skills: Skill[]; errors: string[]}> {
+  const enabledNames = await claudeEnabledPlugins(home);
+  const errors: string[] = [];
+  const byPlugin = new Map<string, ClaudePluginManifest>();
+  for (const item of await claudePluginDirectories(home)) {
+    const plugin = await readClaudePluginManifest(item.directory, item.source, enabledNames);
+    if (plugin && !byPlugin.has(plugin.name)) {
+      byPlugin.set(plugin.name, plugin);
+    }
+  }
+  const skills: Skill[] = [];
+  for (const plugin of byPlugin.values()) {
+    const roots = [path.join(plugin.path, 'skills'), path.join(plugin.path, '.agents', 'skills')];
+    for (const root of roots) {
+      for (const entry of await list(root)) {
+        if (!entry.isDirectory() || entry.name.startsWith('_')) {
+          continue;
+        }
+        const file = path.join(root, entry.name, 'SKILL.md');
+        try {
+          const raw = await readFile(file, 'utf8');
+          const match = /^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
+          if (!match) {
+            continue;
+          }
+          const fields: Data = {};
+          for (const line of match[1].split(/\r?\n/)) {
+            const field = /^([\w-]+):\s*(.*)$/.exec(line);
+            if (field) {
+              fields[field[1]] = field[2].replace(/^['"]|['"]$/g, '');
+            }
+          }
+          const name = str(fields.name) || entry.name;
+          const userInvocable = !['false', 'no', 'off', '0'].includes(str(fields['user-invocable']));
+          const runnable = false;
+          skills.push({
+            name,
+            description: str(fields.description) || plugin.description,
+            source: `claude:${plugin.name}`,
+            path: file,
+            modifiedAt: (await stat(file)).mtimeMs,
+            userInvocable,
+            ...(fields.whenToUse ? {whenToUse: str(fields.whenToUse)} : {}),
+            state: plugin.state === 'blocked' ? 'blocked' : plugin.enabled ? 'enabled' : 'discovered',
+            runnable,
+            importedFrom: plugin.path,
+          });
+        } catch (error) {
+          errors.push(`${file}: ${(error as Error).message}`);
+        }
+      }
+    }
+  }
+  return {plugins: [...byPlugin.values()].sort((a, b) => a.name.localeCompare(b.name)), skills, errors};
+}
+
+export async function importClaudeSkill(
+  sourcePath: string,
+  userDataDir: string,
+  approved = false,
+): Promise<{ok: boolean; path?: string; error?: string}> {
+  if (!approved) {
+    return {ok: false, error: 'explicit_import_authorization_required'};
+  }
+  const resolved = path.resolve(sourcePath);
+  if (resolved.toLocaleLowerCase().includes('superpowers')) {
+    return {ok: false, error: 'superpowers_import_blocked'};
+  }
+  try {
+    const skillName = path.basename(path.dirname(resolved));
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skillName)) {
+      return {ok: false, error: 'invalid_skill_name'};
+    }
+    const target = path.join(userDataDir, 'skills', skillName, 'SKILL.md');
+    await mkdir(path.dirname(target), {recursive: true});
+    await cp(resolved, target, {force: true});
+    return {ok: true, path: target};
+  } catch (error) {
+    return {ok: false, error: error instanceof Error ? error.message : String(error)};
+  }
+}
+
+export async function importClaudePlugin(
+  sourceDirectory: string,
+  userDataDir: string,
+  approved = false,
+): Promise<{ok: boolean; path?: string; error?: string}> {
+  if (!approved) {
+    return {ok: false, error: 'explicit_import_authorization_required'};
+  }
+  const resolved = path.resolve(sourceDirectory);
+  if (resolved.toLocaleLowerCase().includes('superpowers')) {
+    return {ok: false, error: 'superpowers_import_blocked'};
+  }
+  try {
+    const manifest = asObject(
+      JSON.parse(
+        await readFile(path.join(resolved, '.claude-plugin', 'plugin.json'), 'utf8'),
+      ),
+    );
+    const name = str(manifest.name);
+    if (!name || !/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+      return {ok: false, error: 'invalid_plugin_name'};
+    }
+    const target = path.join(userDataDir, 'data', 'plugins', 'claude-' + name);
+    await cp(resolved, target, {recursive: true, force: true});
+    return {ok: true, path: target};
+  } catch (error) {
+    return {ok: false, error: error instanceof Error ? error.message : String(error)};
+  }
+}
 
 export async function listSkills(
   workspace?: string,
@@ -300,13 +561,14 @@ export async function listSkills(
       : []),
     path.join(home, '.agents', 'skills'),
     path.join(home, '.dsh', 'skills'),
+    path.join(claudeHome(home), 'skills'),
     ...(userDataDir ? [path.join(userDataDir, 'skills')] : []),
   ];
   const skills = new Map<string, Skill>();
   const errors: string[] = [];
   for (const directory of roots) {
     for (const item of await list(directory)) {
-      if (!item.isDirectory()) {
+      if (!item.isDirectory() && !item.isSymbolicLink()) {
         continue;
       }
       const file = path.join(directory, item.name, 'SKILL.md');
@@ -335,11 +597,14 @@ export async function listSkills(
           throw new Error('Skill requires a kebab-case name and description');
         }
         if (!skills.has(name)) {
+          const claudeSkill = directory.startsWith(claudeHome(home));
           skills.set(name, {
             name,
             description,
             source:
-              workspace && directory.startsWith(workspace)
+              claudeSkill
+                ? 'claude-user'
+                : workspace && directory.startsWith(workspace)
                 ? 'project-agents'
                 : 'user-agents',
             path: file,
@@ -348,6 +613,9 @@ export async function listSkills(
               str(fields['user-invocable']),
             ),
             ...(fields.whenToUse ? {whenToUse: str(fields.whenToUse)} : {}),
+            ...(claudeSkill
+              ? {state: 'discovered' as const, runnable: false}
+              : {}),
           });
         }
       } catch (error) {
@@ -357,6 +625,17 @@ export async function listSkills(
       }
     }
   }
+  const claude = await discoverClaudeExtensions().catch(error => ({
+    plugins: [],
+    skills: [],
+    errors: [`Claude extensions: ${(error as Error).message}`],
+  }));
+  for (const skill of claude.skills) {
+    if (!skills.has(skill.name)) {
+      skills.set(skill.name, skill);
+    }
+  }
+  errors.push(...claude.errors);
   return {
     skills: [...skills.values()].sort((a, b) => a.name.localeCompare(b.name)),
     errors,
@@ -410,7 +689,8 @@ export async function directoryPayload(
       {name: 'cwd', description: '查看或设置编码工作区'},
       {name: 'rewind', description: '恢复本任务文件检查点'},
     ],
-    skills: skills.filter(skill => skill.userInvocable),
+    skills: skills.filter(skill => skill.userInvocable && skill.runnable !== false),
+    discoveredSkills: skills.filter(skill => skill.state === 'discovered' || skill.state === 'enabled'),
     errors,
   };
 }
@@ -443,8 +723,25 @@ export async function extensionsInventory(userDataDir: string): Promise<Data> {
       row.status = 'invalid';
       row.error = (error as Error).message;
     }
-    items.push(row);
+    items.push({...row, state: row.status === 'configured' ? 'discovered' : 'blocked', runnable: false, enabled: false});
   }
+  const claude = await discoverClaudeExtensions();
+  const claudeItems = claude.plugins.map(plugin => ({
+    id: `claude:${plugin.name}`,
+    name: plugin.name,
+    description: plugin.description,
+    path: plugin.path,
+    source: plugin.source,
+    state: plugin.state,
+    status: plugin.state,
+    runnable: plugin.runnable,
+    enabled: plugin.enabled,
+    skills: plugin.skills,
+    hasHooks: plugin.hasHooks,
+    hasMcpServers: plugin.hasMcpServers,
+    ...(plugin.version ? {version: plugin.version} : {}),
+    ...(plugin.error ? {error: plugin.error} : {}),
+  }));
   const file = paths.mcp;
   const mcp: Data = {path: file, exists: await exists(file), servers: []};
   if (mcp.exists) {
@@ -477,7 +774,12 @@ export async function extensionsInventory(userDataDir: string): Promise<Data> {
   }
   return {
     ok: true,
-    plugins: {directory, exists: await exists(directory), items},
+    plugins: {
+      directory,
+      exists: await exists(directory),
+      items: [...items, ...claudeItems],
+      errors: claude.errors,
+    },
     mcp,
   };
 }

@@ -25,6 +25,11 @@ interface ProjectEnvironment {
   pullRequestUrl: string;
 }
 
+interface ProjectChangeSummary {
+  label: string;
+  tone: 'added' | 'changed' | 'deleted' | 'renamed' | 'untracked';
+}
+
 function normalizeGitRemoteUrl(value: string): string {
   const raw = String(value || '').trim();
   if (!raw) {
@@ -76,6 +81,31 @@ function githubPullRequestUrl(
   } catch (_) {
     return '';
   }
+}
+
+function projectChangeSummary(status: string): ProjectChangeSummary {
+  const normalized = String(status || '').trim().toUpperCase();
+  if (normalized === '??') {
+    return {label: '未跟踪', tone: 'untracked'};
+  }
+  if (normalized.includes('R')) {
+    return {label: '重命名', tone: 'renamed'};
+  }
+  if (normalized.includes('D')) {
+    return {label: '删除', tone: 'deleted'};
+  }
+  if (normalized.includes('A')) {
+    return {label: '新增', tone: 'added'};
+  }
+  return {label: '已修改', tone: 'changed'};
+}
+
+function projectEnvironmentLabel(environment: ProjectEnvironment): string {
+  if (!environment.isGit) {
+    return environment.name || '项目';
+  }
+  const branch = environment.branch || '未命名分支';
+  return `${environment.name || '项目'} · ${branch}`;
 }
 
 function parseGitEnvironment(
@@ -183,6 +213,12 @@ export {
   githubPullRequestUrl,
   normalizeGitRemoteUrl,
   parseGitEnvironment,
+  projectChangeSummary,
+  projectEnvironmentLabel,
   sourceLinksFromConversation,
 };
-export type {ProjectEnvironment, ProjectEnvironmentInput};
+export type {
+  ProjectChangeSummary,
+  ProjectEnvironment,
+  ProjectEnvironmentInput,
+};

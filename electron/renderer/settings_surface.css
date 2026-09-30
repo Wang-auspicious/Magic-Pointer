@@ -1,0 +1,200 @@
+/* Settings and Customize follow the desktop sheet geometry from the local reference capture. */
+.mpw-settings-panel {
+  width: min(960px, calc(100vw - 48px));
+  height: min(740px, calc(100vh - 80px));
+  grid-template-columns: 230px minmax(0, 1fr);
+  border-radius: 16px;
+}
+
+.mpw-settings-nav {
+  padding: 16px 12px;
+  background: var(--mp-sidebar);
+}
+
+.mpw-settings-nav-title {
+  margin: 0 8px 12px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.mpw-settings-search {
+  height: 32px;
+  border-radius: 6px;
+  background: var(--mp-panel);
+}
+
+.settings-nav-group h2 {
+  margin: 0 8px 5px;
+  color: var(--mp-text-muted);
+  font-size: 11px;
+  letter-spacing: .01em;
+  text-transform: none;
+}
+
+.settings-nav-item {
+  min-height: 32px;
+  gap: 9px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.settings-nav-item.is-on {
+  background: var(--mp-active);
+  color: var(--mp-text);
+  font-weight: 500;
+}
+
+.mpw-settings-content {
+  padding: 0 32px 36px;
+}
+
+.mpw-settings-header {
+  height: 48px;
+  margin-inline: -32px;
+  padding-inline: 20px;
+  border-bottom: 1px solid var(--mp-rule);
+}
+
+.mp-settings-page {
+  max-width: 720px;
+  padding-top: 28px;
+}
+
+.mp-settings-page-head {
+  padding-bottom: 20px;
+}
+
+.mp-settings-page-head h2 {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 500;
+}
+
+.mp-settings-page-head p {
+  margin-top: 5px;
+  font-size: 13px;
+}
+
+.mp-settings-section {
+  padding-top: 24px;
+}
+
+.mp-settings-section h3 {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mp-settings-row {
+  min-height: 58px;
+  grid-template-columns: minmax(0, 1fr) minmax(172px, auto);
+  gap: 28px;
+  padding: 9px 0;
+}
+
+.mp-settings-copy b {
+  font-size: 13px;
+}
+
+.mp-settings-copy small {
+  max-width: 480px;
+  font-size: 12px;
+}
+
+.settings-select,
+.settings-input {
+  min-width: 172px;
+  height: 32px;
+  border-radius: 7px;
+}
+
+.settings-switch {
+  width: 32px;
+  height: 20px;
+}
+
+.settings-switch::after {
+  width: 16px;
+  height: 16px;
+}
+
+.settings-switch.is-on {
+  background: var(--mp-focus);
+}
+
+.settings-switch.is-on::after {
+  transform: translateX(12px);
+}
+
+.mp-settings-row[data-save-state='saved']::after {
+  right: 0;
+  bottom: 2px;
+}
+
+/* Compact composer menus share one dense row rhythm and one direction-aware arrow. */
+.mpw-model-menu,
+.mpw-perm-menu,
+.mpw-mode-menu,
+.mpw-context-menu,
+.mpw-profile-menu {
+  min-width: 220px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--mp-panel);
+  box-shadow: var(--mp-shadow-menu);
+}
+
+.mpw-model-menu button,
+.mpw-perm-menu button,
+.mpw-mode-menu button,
+.mpw-context-menu button,
+.mpw-profile-menu button {
+  min-height: 32px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.mpw-model-menu button:hover,
+.mpw-perm-menu button:hover,
+.mpw-mode-menu button:hover,
+.mpw-context-menu button:hover,
+.mpw-profile-menu button:hover {
+  background: var(--mp-hover);
+}
+
+.mpw-menu-direction {
+  margin-left: auto;
+  color: var(--mp-text-muted);
+  transform: rotate(0deg);
+}
+
+[data-menu-direction='left'] .mpw-menu-direction {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 760px) {
+  .mpw-settings-panel {
+    width: calc(100vw - 24px);
+    height: calc(100vh - 32px);
+    grid-template-columns: 188px minmax(0, 1fr);
+  }
+
+  .mpw-settings-content {
+    padding-inline: 20px;
+  }
+
+  .mpw-settings-header {
+    margin-inline: -20px;
+  }
+
+  .mp-settings-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .mp-settings-control {
+    justify-content: flex-start;
+  }
+}

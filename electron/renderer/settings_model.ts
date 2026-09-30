@@ -136,7 +136,7 @@
     {
       id: 'models-agents',
       group: 'Agent',
-      icon: 'ic-spark',
+      icon: 'ic-code',
       title: 'Models & runtime',
       description:
         'Model selection, reasoning display, and Magic Pointer’s own execution runtime.',
@@ -238,7 +238,7 @@
     {
       id: 'skills',
       group: 'Customize',
-      icon: 'ic-spark',
+      icon: 'ic-scroll',
       title: 'Skills',
       description: 'View and invoke Skills installed on this device.',
       sections: [

@@ -67,6 +67,8 @@
 .node-cap .kind { margin-left: auto; }
 #canvas .node-shot { display: block; flex: 0 0 auto; max-width: 100%; }
 .node-desc { display: block; flex: 0 0 28px; padding: 6px 9px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node-context, .node-intent { display: block; padding: 0 9px; color: var(--mp-text-muted); font-size: 10px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node-intent { color: var(--mp-focus); }
 .node-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding: 0 9px; color: var(--mp-text-muted); font-size: 12px; line-height: 18px; }
 .node-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding: 0 12px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .canvas-rail, .canvas-zoom { position: absolute; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--mp-rule); border-radius: 9px; background: var(--mp-page); box-shadow: 0 2px 6px #0001; }

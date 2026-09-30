@@ -26,7 +26,13 @@ function svg(name: string, options: MarkOptions = {}): string {
     return '';
   }
   const mark = name as MarkName;
-  const source = MARKS[mark];
+  const source =
+    mark === 'spark'
+      ? MARKS[mark].replace(
+          'fill="var(--cds-clay, #d97757)"',
+          'fill="currentColor"',
+        )
+      : MARKS[mark];
   const className =
     typeof options.className === 'string' ? options.className : '';
   const merged = className
@@ -44,12 +50,14 @@ function svg(name: string, options: MarkOptions = {}): string {
 }
 
 function spark(state: 'idle' | 'thinking' | 'writing' = 'idle'): string {
-  const still = svg('spark');
+  const still = svg('spark').replace(
+    'fill="var(--cds-clay, #d97757)"',
+    'fill="currentColor"',
+  );
   if (state === 'idle') {
     return still;
   }
-  const frames = state === 'thinking' ? 9 : 8;
-  return `<span class="mp-spark-animation" data-cds="Spark" aria-hidden="true">${still}<span data-cds-spark-strip="true" style="height:${frames * 100}%;mask-image:url('assets/activity/spark-${state}.svg');--spark-end:-${(100 * (frames - 1)) / frames}%;animation:mp-spark-frames ${90 * frames}ms steps(${frames}, jump-none) infinite"></span></span>`;
+  return `<span class="mp-activity-mark mp-activity-mark-${state}" data-mp-mark="activity" aria-hidden="true">${still}</span>`;
 }
 
 const ActivityMarks = {MARKS, names, svg, spark};

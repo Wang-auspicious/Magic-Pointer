@@ -5,6 +5,24 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 
 type ProjectContextKind = 'directory' | 'file';
 
+type BrowserDocumentKind = 'file' | 'web';
+
+interface BrowserDocumentRequest {
+  kind: BrowserDocumentKind;
+  key: string;
+  root: string;
+  relativePath: string;
+  url: string;
+}
+
+interface BrowserTabIdentity {
+  key: string;
+  kind: BrowserDocumentKind;
+  root: string;
+  relativePath: string;
+  url: string;
+}
+
 const BROWSER_PROJECT_EXTENSIONS = new Set([
   '.avif',
   '.bmp',
@@ -38,6 +56,23 @@ function normalizeBrowserUrl(value: string): string {
   parsed.username = '';
   parsed.password = '';
   return parsed.toString();
+}
+
+/**
+ * A hash changes the viewport inside one document. It must not create a new
+ * right-workspace tab or replace the document's identity.
+ */
+function browserDocumentKey(url: string, kind: BrowserDocumentKind): string {
+  const parsed = new URL(url);
+  parsed.hash = '';
+  return `${kind}:${parsed.toString()}`;
+}
+
+function sameBrowserDocument(
+  left: BrowserTabIdentity,
+  right: BrowserTabIdentity,
+): boolean {
+  return left.key === right.key;
 }
 
 function isBrowserOpenableProjectPath(relativePath: string): boolean {
@@ -78,6 +113,51 @@ function normalizeProjectBrowserUrl(value: string, root: string): string {
   return normalizeBrowserUrl(raw);
 }
 
+function resolveBrowserDocument(
+  value: string,
+  root: string,
+  relativePath = '',
+): BrowserDocumentRequest {
+  const normalizedRoot = String(root || '').trim();
+  const normalizedPath = String(relativePath || '').trim();
+  if (normalizedPath) {
+    if (!normalizedRoot) {
+      throw new Error('invalid_project_root');
+    }
+    const url = projectBrowserFileUrl(normalizedRoot, normalizedPath);
+    return {
+      kind: 'file',
+      key: browserDocumentKey(url, 'file'),
+      root: path.resolve(normalizedRoot),
+      relativePath: normalizedPath.replace(/\\/g, '/'),
+      url,
+    };
+  }
+  const url = normalizedRoot
+    ? normalizeProjectBrowserUrl(value, normalizedRoot)
+    : normalizeBrowserUrl(value);
+  const kind: BrowserDocumentKind = url.startsWith('file:') ? 'file' : 'web';
+  return {
+    kind,
+    key: browserDocumentKey(url, kind),
+    root: normalizedRoot ? path.resolve(normalizedRoot) : '',
+    relativePath: '',
+    url,
+  };
+}
+
+function browserTabIdentity(
+  request: BrowserDocumentRequest,
+): BrowserTabIdentity {
+  return {
+    key: request.key,
+    kind: request.kind,
+    root: request.root,
+    relativePath: request.relativePath,
+    url: request.url,
+  };
+}
+
 function isProjectBrowserNavigationAllowed(
   value: string,
   root: string,
@@ -114,11 +194,20 @@ function projectContextActions(
 }
 
 export {
+  browserDocumentKey,
+  browserTabIdentity,
   isBrowserOpenableProjectPath,
   isProjectBrowserNavigationAllowed,
   normalizeBrowserUrl,
   normalizeProjectBrowserUrl,
   projectBrowserFileUrl,
   projectContextActions,
+  resolveBrowserDocument,
+  sameBrowserDocument,
 };
-export type {ProjectContextKind};
+export type {
+  BrowserDocumentKind,
+  BrowserDocumentRequest,
+  BrowserTabIdentity,
+  ProjectContextKind,
+};

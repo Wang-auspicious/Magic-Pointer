@@ -171,6 +171,13 @@ const ChatIcons = (() => {
         },
       ],
     },
+    mark: {
+      viewBox: '0 0 16 16',
+      paths: [
+        {d: 'M8 1.5 13.5 8 8 14.5 2.5 8 8 1.5Z'},
+        {d: 'M5.5 8h5'},
+      ],
+    },
   };
 
   const LINE_ICONS: Readonly<Record<string, IconSpec>> = {

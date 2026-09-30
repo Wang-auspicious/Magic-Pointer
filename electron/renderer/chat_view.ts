@@ -1,5 +1,12 @@
 /* exported ChatView */
 
+declare const ChatResults: {
+  render(
+    displayContent?: Array<Record<string, unknown>>,
+    files?: Array<Record<string, unknown>>,
+  ): Element | null;
+};
+
 const ChatView = (() => {
   const markdownRenderer =
     typeof ChatMarkdown !== 'undefined'
@@ -12,6 +19,12 @@ const ChatView = (() => {
       ? ChatIcons
       : typeof require === 'function'
         ? require('./chat_icons')
+        : null;
+  const richResults =
+    typeof ChatResults !== 'undefined'
+      ? ChatResults
+      : typeof require === 'function'
+        ? require('./chat_results')
         : null;
 
   interface ShimNode {
@@ -267,6 +280,15 @@ const ChatView = (() => {
       attach(row, item);
     }
 
+    if (expandable) {
+      const chevron = h('span', {
+        class: 'mp-chat-disclosure-chevron',
+        'aria-hidden': 'true',
+      });
+      attach(chevron, icon('chev', 14));
+      attach(row, chevron);
+    }
+
     attach(root, row);
     const bodyHost = h('div', {class: 'mp-chat-body-wrap'});
     if (opts.body) {
@@ -310,32 +332,32 @@ const ChatView = (() => {
     pwsh: 'Ran',
     search: 'Searched',
     list_dir: 'Listed files in working directory',
-    Tools: '加载工具',
-    'ToolResult.read': '读取执行详情',
-    'Browser.navigate': '打开网页',
-    list_apps: '查找应用窗口',
-    list_windows: '列出窗口',
-    get_focused: '查看当前窗口',
-    launch_app: '打开应用',
-    activate_window: '切换窗口',
-    get_app_state: '观察窗口',
-    observe_ui: '观察界面',
-    find_roots: '查找窗口',
-    search_ui: '查找控件',
-    inspect_ui: '查看控件',
-    expand_ui: '展开控件',
-    read_text: '读取界面文字',
-    click: '点击控件',
-    type_text: '输入文字',
-    press_key: '按键',
-    scroll: '滚动页面',
-    drag: '拖动',
-    set_value: '填写控件',
-    select_text: '选择文字',
-    perform_secondary_action: '操作控件',
-    act_ui: '执行桌面步骤',
-    wait_for: '等待界面结果',
-    turn_ended: '结束桌面操作',
+    Tools: 'Loaded tools',
+    'ToolResult.read': 'Read execution details',
+    'Browser.navigate': 'Opened webpage',
+    list_apps: 'Listed apps',
+    list_windows: 'Listed windows',
+    get_focused: 'Checked focused window',
+    launch_app: 'Launched app',
+    activate_window: 'Activated window',
+    get_app_state: 'Observed window',
+    observe_ui: 'Observed interface',
+    find_roots: 'Found windows',
+    search_ui: 'Searched controls',
+    inspect_ui: 'Inspected control',
+    expand_ui: 'Expanded control',
+    read_text: 'Read interface text',
+    click: 'Clicked control',
+    type_text: 'Typed text',
+    press_key: 'Pressed key',
+    scroll: 'Scrolled interface',
+    drag: 'Dragged control',
+    set_value: 'Set control value',
+    select_text: 'Selected text',
+    perform_secondary_action: 'Performed control action',
+    act_ui: 'Ran desktop step',
+    wait_for: 'Waited for interface',
+    turn_ended: 'Finished desktop action',
   };
   const DESKTOP_TOOLS = new Set([
     'list_apps',
@@ -751,11 +773,15 @@ const ChatView = (() => {
       rawError !== null && rawError.length > 60
         ? `${rawError.slice(0, 60)}…`
         : rawError;
+    const errorTitle =
+      state === 'error' && variant === 'read'
+        ? `Failed to fetch${summary ? ` ${summary}` : ''}`
+        : title;
     return {
       variant,
       name,
       argsRaw,
-      title,
+      title: errorTitle,
       summary,
       filePath: deriveFilePath(variant, argsRaw),
       body: deriveBody(variant, argsRaw),
@@ -1123,7 +1149,6 @@ const ChatView = (() => {
     const body: ChatNode[] = [];
     const diff = deriveDiff(model.name, model.argsRaw ?? '');
     const command = toolCommandOf(model);
-    const singleLine = command !== null && command.rest === '';
     let outputInCard = false;
     const checklist = todoChecklist(model) || questionHistory(model);
     if (checklist !== null) {
@@ -1135,19 +1160,17 @@ const ChatView = (() => {
     ) {
       body.push(diffNode(diff));
     } else if (command !== null) {
-      if (singleLine) {
-        const tag = h('div', {class: 'mp-chat-tool-tag'});
-        attach(tag, model.name);
-        body.push(tag);
-      }
+      const tag = h('div', {class: 'mp-chat-tool-tag'});
+      attach(tag, model.name);
+      body.push(tag);
       body.push(
         commandCardNode(command, commandPrompt(model), command.full, {
-          output: singleLine ? model.output : null,
+          output: model.output,
           error: model.state === 'error',
           toolName: model.name,
         }),
       );
-      outputInCard = singleLine && model.output !== null;
+      outputInCard = model.output !== null;
     } else if (model.body !== null) {
       body.push(
         commandCardNode(
@@ -1594,6 +1617,9 @@ const ChatView = (() => {
     conversationId?: string;
     turnIndex?: number;
     artifacts?: Array<Record<string, unknown>>;
+    /** Explicit Runtime-rendered results; markdown never infers these cards. */
+    displayContent?: Array<Record<string, unknown>>;
+    files?: Array<Record<string, unknown>>;
     timingMs?: number;
     pendingInput?: unknown;
   }
@@ -1768,6 +1794,12 @@ const ChatView = (() => {
       attach(label, stat);
     }
     attach(summary, label);
+    const chevron = h('span', {
+      class: 'mp-chat-tool-group-chevron',
+      'aria-hidden': 'true',
+    });
+    attach(chevron, icon('chev', 14));
+    attach(summary, chevron);
     const body = h('div', {class: 'mp-chat-tool-group-body'});
     const entries: FlowItem[] =
       work || chips.map(chip => ({type: 'chip', chip}));
@@ -1915,7 +1947,7 @@ const ChatView = (() => {
         ),
       ].slice(0, 3);
       const failed = failedCount(chips);
-      return `${labels.join('、')} · ${chips.length} 步${failed ? `（${failed} 步失败）` : ''}`;
+      return `${labels.join(', ')} · ${chips.length} step${chips.length === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''}`;
     }
     const counts = new Map<ToolVariant, number>();
     const failures = new Map<ToolVariant, number>();
@@ -2169,6 +2201,14 @@ const ChatView = (() => {
 
     if (turn.failed) {
       attach(bodyHost, turnErrorNode(turn.error || '这次没能完成。'));
+    }
+
+    const rich = richResults?.render?.(
+      turn.displayContent as unknown as Array<Record<string, unknown>> | undefined,
+      turn.files as unknown as Array<Record<string, unknown>> | undefined,
+    );
+    if (rich) {
+      attach(bodyHost, rich as unknown as ChatChild);
     }
 
     if (turn.running && !turn.answer && !turn.thinking) {
@@ -2814,6 +2854,82 @@ const ChatView = (() => {
     }
   }
 
+  let selectedMessageToolbar: HTMLElement | null = null;
+  let selectedMessageText = '';
+
+  function removeSelectedMessageToolbar(): void {
+    selectedMessageToolbar?.remove();
+    selectedMessageToolbar = null;
+    selectedMessageText = '';
+  }
+
+  function showSelectedMessageToolbar(
+    documentRef: Document,
+    range: Range,
+    message: string,
+  ): void {
+    removeSelectedMessageToolbar();
+    const toolbar = documentRef.createElement('div');
+    toolbar.className = 'mp-chat-selection-toolbar';
+    toolbar.setAttribute('role', 'toolbar');
+    toolbar.setAttribute('aria-label', 'Selected message actions');
+    const start = documentRef.createElement('button');
+    start.type = 'button';
+    start.textContent = 'Start a side chat';
+    start.setAttribute('data-selection-action', 'side-chat');
+    const reply = documentRef.createElement('button');
+    reply.type = 'button';
+    reply.textContent = 'Reply';
+    reply.setAttribute('data-selection-action', 'reply');
+    toolbar.append(start, reply);
+    documentRef.body.appendChild(toolbar);
+    selectedMessageToolbar = toolbar;
+    selectedMessageText = message;
+    const bounds = range.getBoundingClientRect();
+    const width = toolbar.getBoundingClientRect().width || 210;
+    toolbar.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, bounds.left + bounds.width / 2 - width / 2))}px`;
+    toolbar.style.top = `${Math.max(8, bounds.top - 42)}px`;
+    toolbar.addEventListener('mousedown', event => event.preventDefault());
+    toolbar.addEventListener('click', event => {
+      const action = (event.target as HTMLElement | null)?.getAttribute(
+        'data-selection-action',
+      );
+      if (!action || !selectedMessageText) {
+        return;
+      }
+      documentRef.dispatchEvent(
+        new CustomEvent(
+          action === 'side-chat' ? 'mp:start-side-chat' : 'mp:reply-selected',
+          {detail: {message: selectedMessageText, quote: selectedMessageText}},
+        ),
+      );
+      removeSelectedMessageToolbar();
+    });
+  }
+
+  function bindMessageSelectionToolbar(documentRef: Document): void {
+    const selectionChange = () => {
+      const selection = documentRef.getSelection();
+      if (!selection || selection.isCollapsed || !selection.rangeCount) {
+        removeSelectedMessageToolbar();
+        return;
+      }
+      const range = selection.getRangeAt(0);
+      const anchor = range.commonAncestorContainer.parentElement;
+      const message = anchor?.closest(
+        '.mp-chat-user, .mp-chat-assistant, .mp-chat-bubble, .mp-chat-markdown, .mp-chat-narration',
+      );
+      const text = selection.toString().trim();
+      if (!message || !text || !message.closest('.mp-chat-flow')) {
+        removeSelectedMessageToolbar();
+        return;
+      }
+      showSelectedMessageToolbar(documentRef, range, text);
+    };
+    documentRef.addEventListener('selectionchange', selectionChange);
+    documentRef.addEventListener('scroll', removeSelectedMessageToolbar, true);
+  }
+
   function bindDelegation(
     scope: Element | Document = DOC || ({} as Element),
   ): void {
@@ -2825,6 +2941,9 @@ const ChatView = (() => {
       return;
     }
     (host as unknown as {__mpChatBound?: boolean}).__mpChatBound = true;
+    if (DOC) {
+      bindMessageSelectionToolbar(DOC);
+    }
     host.addEventListener('toggle', rememberGroupToggle, true);
     host.addEventListener('click', (event: Event) => {
       const target = event.target as HTMLElement | null;
@@ -2896,6 +3015,28 @@ const ChatView = (() => {
         DOC.dispatchEvent(
           new CustomEvent('mp:open-artifact', {
             detail: {artifactId, conversationId},
+          }),
+        );
+      } else if (kind === 'open-result-file') {
+        const filePath = act.getAttribute('data-result-file-path') || '';
+        if (!filePath) {
+          return;
+        }
+        DOC.dispatchEvent(
+          new CustomEvent('mp:open-result-file', {
+            detail: {
+              path: filePath,
+              action: act.getAttribute('data-result-file-action') || 'preview',
+              artifactId: act.getAttribute('data-result-artifact-id') || '',
+            },
+          }),
+        );
+      } else if (kind === 'open-result-source') {
+        const sourceId = act.getAttribute('data-source-id') || '';
+        const url = act.getAttribute('data-source-url') || '';
+        DOC.dispatchEvent(
+          new CustomEvent('mp:open-result-source', {
+            detail: {sourceId, url},
           }),
         );
       } else if (kind === 'branch') {

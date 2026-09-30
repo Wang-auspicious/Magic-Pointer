@@ -279,6 +279,11 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
         userCategory: String(payload.userCategory || '').slice(0, 80),
         sourceId: String(payload.sourceId || '').slice(0, 300),
         sourceTimeMs: Number(payload.sourceTimeMs) || undefined,
+        url: String(payload.url || '').trim().slice(0, 4000),
+        intent:
+          payload.intent && typeof payload.intent === 'object'
+            ? payload.intent
+            : String(payload.intent || '').trim().slice(0, 500),
         locator: boundedTaskInput(payload.locator),
       }),
     addFiles: () => ipcRenderer.invoke('stash:add-files'),
@@ -325,6 +330,16 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
     onTerminalEvent: (callback: PayloadCallback) =>
       onPayload('projects:terminal-event', callback),
     list: () => ipcRenderer.invoke('projects:list'),
+    verifiedArtifacts: (conversationId: unknown) =>
+      ipcRenderer.invoke('projects:verified-artifacts', {
+        conversationId: String(conversationId || '').slice(0, 120),
+      }),
+    verifiedArtifactAction: (payload: UnknownRecord = {}) =>
+      ipcRenderer.invoke('projects:verified-artifact-action', {
+        conversationId: String(payload.conversationId || '').slice(0, 120),
+        artifactId: String(payload.artifactId || '').slice(0, 200),
+        action: String(payload.action || '').slice(0, 40),
+      }),
     open: () => ipcRenderer.invoke('projects:open'),
     pickFiles: (projectRoot: unknown, kind: unknown = 'files') =>
       ipcRenderer.invoke('projects:pick-files', {
@@ -412,6 +427,7 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
       bounds: UnknownRecord = {},
       projectRoot = '',
       relativePath = '',
+      artifact: UnknownRecord = {},
     ) =>
       ipcRenderer.invoke('browser:view-open', {
         url: String(url || '')
@@ -420,14 +436,23 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
         bounds,
         projectRoot,
         path: relativePath,
+        ...(artifact.conversationId && artifact.artifactId
+          ? {
+              conversationId: String(artifact.conversationId)
+                .trim()
+                .slice(0, 120),
+              artifactId: String(artifact.artifactId).trim().slice(0, 200),
+            }
+          : {}),
       }),
     resize: (bounds: UnknownRecord = {}) =>
       ipcRenderer.invoke('browser:view-resize', {bounds}),
-    command: (command: unknown) =>
+    command: (command: unknown, key: unknown = '') =>
       ipcRenderer.invoke('browser:view-command', {
         command: String(command || '')
           .trim()
           .slice(0, 40),
+        key: String(key || '').trim().slice(0, 500),
       }),
     onState: (callback: PayloadCallback) =>
       onPayload('browser:view-state', callback),

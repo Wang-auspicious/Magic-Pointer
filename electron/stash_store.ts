@@ -2,6 +2,12 @@
 
 type StashMedia = 'clip' | 'text' | 'image' | 'file';
 
+interface StashIntent {
+  text: string;
+  evidence: 'explicit' | 'inferred';
+  basis?: string;
+}
+
 interface BitmapSample {
   width: number;
   height: number;
@@ -17,6 +23,7 @@ interface StashInput {
   fingerprint?: string | null;
   fileExtension?: string;
   kind?: string;
+  intent?: StashIntent | string | null;
   locator?: Record<string, unknown> | null;
   media?: StashMedia;
   originalArtifactPath?: string;
@@ -25,6 +32,7 @@ interface StashInput {
   sourceTimeMs?: number;
   summary?: string;
   text?: string;
+  url?: string;
   userCategory?: string;
   windowTitle?: string;
 }
@@ -44,6 +52,8 @@ interface StashEntry extends StashInput {
   samples: number[];
   text: string;
   width?: number;
+  url?: string;
+  intent?: StashIntent;
 }
 
 interface StashBuildOptions {
@@ -201,6 +211,25 @@ function describe(input: StashInput = {}): string {
   return raw.length > MAX_DESC ? `${raw.slice(0, MAX_DESC - 1)}…` : raw;
 }
 
+function normalizeIntent(value: StashInput['intent']): StashIntent | undefined {
+  if (typeof value === 'string') {
+    const text = value.trim().slice(0, 500);
+    return text ? {text, evidence: 'explicit'} : undefined;
+  }
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+  const text = String(value.text || '').trim().slice(0, 500);
+  if (!text) {
+    return undefined;
+  }
+  return {
+    text,
+    evidence: value.evidence === 'inferred' ? 'inferred' : 'explicit',
+    ...(value.basis ? {basis: String(value.basis).trim().slice(0, 500)} : {}),
+  };
+}
+
 function assignBurst(
   previous: StashEntry | null,
   entry: StashInput & {capturedAt: number},
@@ -210,7 +239,12 @@ function assignBurst(
   if (!previous) {
     return {burstId: `b${entry.capturedAt}`, isNew: true};
   }
-  const sameSource = (previous.app || '') === (entry.app || '');
+  const sameSource =
+    (previous.app || '') === (entry.app || '') &&
+    (!previous.windowTitle ||
+      !entry.windowTitle ||
+      previous.windowTitle === entry.windowTitle) &&
+    (!previous.url || !entry.url || previous.url === entry.url);
   if (!sameSource) {
     return {burstId: `b${entry.capturedAt}`, isNew: true};
   }
@@ -385,6 +419,10 @@ function buildEntry(
       sourceTimeMs: Number.isFinite(Number(input.sourceTimeMs))
         ? Number(input.sourceTimeMs)
         : capturedAt,
+      url: String(input.url || '').trim().slice(0, 4000),
+      ...(normalizeIntent(input.intent)
+        ? {intent: normalizeIntent(input.intent)}
+        : {}),
       summary: String(input.summary || '')
         .trim()
         .slice(0, 2000),
@@ -427,6 +465,9 @@ function groupIntoBursts(entries: StashEntry[] = []) {
       app: string;
       kind: string;
       capturedAt: number;
+      windowTitle?: string;
+      url?: string;
+      intent?: StashIntent;
       items: StashEntry[];
     }
   >();
@@ -437,6 +478,9 @@ function groupIntoBursts(entries: StashEntry[] = []) {
         app: e.app,
         kind: e.kind,
         capturedAt: e.capturedAt,
+        windowTitle: e.windowTitle,
+        url: e.url,
+        intent: e.intent,
         items: [],
       });
       order.push(e.burstId);

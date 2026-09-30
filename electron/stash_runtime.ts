@@ -41,6 +41,7 @@ interface FocusInfo {
   elementName?: string;
   elementPath?: string;
   selectionText?: string;
+  url?: string;
   windowTitle?: string;
 }
 
@@ -57,6 +58,8 @@ interface RuntimeEntry {
   sourceId?: string;
   sourceTimeMs?: number;
   summary?: string;
+  url?: string;
+  intent?: {text: string; evidence: 'explicit' | 'inferred'; basis?: string};
   userCategory?: string;
   [key: string]: unknown;
 }
@@ -185,6 +188,7 @@ function createStashRuntime(options: StashRuntimeOptions) {
         elementName: input.elementName || focus.elementName || '',
         elementPath: input.elementPath || focus.elementPath || '',
         text: input.text || focus.selectionText || '',
+        url: input.url || focus.url || '',
       },
       previous,
       {

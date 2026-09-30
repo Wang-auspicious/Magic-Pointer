@@ -505,6 +505,8 @@ function stageEventFromBridge(value: unknown) {
     'trajectory',
     'activities',
     'events',
+    'displayContent',
+    'files',
     'receipts',
     'usedBackend',
     'timingMs',

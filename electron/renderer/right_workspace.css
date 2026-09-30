@@ -94,3 +94,340 @@
   color: var(--mp-text-muted);
   font-size: 11px;
 }
+
+/* The workspace keeps one real document per tab. The rail can stay narrow
+ * because titles elide before the close affordance, instead of widening the
+ * whole inspector for a long path or URL. */
+.mpw-workspace-tabs {
+  display: flex;
+  min-width: 0;
+  flex: 0 0 28px;
+  align-items: stretch;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--mp-rule);
+  background: var(--mp-panel-subtle);
+  scrollbar-width: thin;
+}
+
+/* Compact file browsing keeps the document surface dominant. Long project
+ * names are readable through ellipsis and the selected row still has a clear
+ * rail, instead of spending inspector width on padding. */
+#inspector-files .mp-inspector-filter {
+  height: 30px;
+  padding-inline: 8px;
+}
+
+#inspector-files .mp-file-tree {
+  padding: 3px 5px;
+}
+
+#inspector-files .mp-file-tree-row {
+  height: 22px;
+  gap: 5px;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+#inspector-files .mp-file-tree-row svg {
+  width: 13px;
+  height: 13px;
+}
+
+#inspector-files .mp-file-tree-row.is-on {
+  box-shadow: inset 2px 0 0 var(--mp-focus);
+}
+
+#inspector-terminal .mp-terminal-output {
+  padding: 9px 10px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+#inspector-terminal .mp-terminal-form {
+  height: 30px;
+  gap: 5px;
+  padding-inline: 8px;
+}
+
+#inspector-terminal .mp-terminal-form button {
+  min-width: 42px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--mp-rule);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mp-text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+#inspector-terminal .mp-terminal-form button:hover {
+  background: var(--mp-hover);
+  color: var(--mp-text);
+}
+
+.mpw-workspace-tab {
+  display: flex;
+  min-width: 0;
+  max-width: 190px;
+  align-items: center;
+  border-radius: 5px 5px 0 0;
+  color: var(--mp-text-muted);
+}
+
+.mpw-workspace-tab.is-active {
+  color: var(--mp-text);
+  background: var(--mp-panel);
+  box-shadow: inset 0 -1px 0 var(--mp-focus);
+}
+
+.mpw-workspace-tab-select,
+.mpw-workspace-tab-close {
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 12px/26px var(--mp-font);
+  cursor: pointer;
+}
+
+.mpw-workspace-tab-select {
+  min-width: 0;
+  max-width: 160px;
+  padding: 0 6px 0 9px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpw-workspace-tab-close {
+  width: 22px;
+  padding: 0;
+  color: var(--mp-text-muted);
+  font-size: 15px;
+}
+
+.mpw-workspace-tab-select:hover,
+.mpw-workspace-tab-close:hover {
+  color: var(--mp-text);
+  background: var(--mp-hover);
+}
+
+.mpw-transcript-detail {
+  display: flex;
+  min-width: 0;
+  min-height: 100%;
+  flex-direction: column;
+  background: var(--mp-panel);
+  color: var(--mp-text);
+}
+
+.mpw-transcript-header {
+  display: flex;
+  min-height: 48px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--mp-rule);
+}
+
+.mpw-transcript-back,
+.mpw-transcript-controls button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--mp-text-muted);
+  cursor: pointer;
+}
+
+.mpw-transcript-back:hover,
+.mpw-transcript-controls button:hover {
+  background: var(--mp-hover);
+  color: var(--mp-text);
+}
+
+.mpw-transcript-heading {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mpw-transcript-heading strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpw-transcript-heading small {
+  overflow: hidden;
+  color: var(--mp-text-muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpw-transcript-controls {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.mpw-transcript-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 10px 12px 24px;
+  scrollbar-width: thin;
+}
+
+.mpw-transcript-input,
+.mpw-transcript-events {
+  border: 1px solid var(--mp-rule);
+  border-radius: 7px;
+  background: var(--mp-panel-subtle);
+}
+
+.mpw-transcript-input summary,
+.mpw-transcript-event details summary {
+  padding: 8px 10px;
+  color: var(--mp-text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mpw-transcript-input pre,
+.mpw-transcript-event pre {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  padding: 0 10px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--mp-text-secondary);
+  font: 11px/17px var(--mp-font-mono);
+}
+
+.mpw-transcript-summary {
+  margin: 10px 2px;
+  color: var(--mp-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+}
+
+.mpw-transcript-browser {
+  display: flex;
+  min-width: 0;
+  margin: 10px 0;
+  overflow: hidden;
+  border: 1px solid var(--mp-rule);
+  border-radius: 8px;
+  background: var(--mp-panel-subtle);
+}
+
+.mpw-transcript-browser img {
+  width: 104px;
+  height: 76px;
+  flex: 0 0 104px;
+  object-fit: cover;
+  background: var(--mp-page);
+}
+
+.mpw-transcript-browser-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+}
+
+.mpw-transcript-browser-copy strong,
+.mpw-transcript-browser-copy small,
+.mpw-transcript-browser-copy p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpw-transcript-browser-copy strong { font-size: 12px; font-weight: 550; }
+.mpw-transcript-browser-copy small { color: var(--mp-text-muted); font: 10px/14px var(--mp-font-mono); }
+.mpw-transcript-browser-copy p { margin: 0; color: var(--mp-text-secondary); font-size: 11px; }
+
+.mpw-transcript-browser-copy button {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 3px 8px;
+  border: 1px solid var(--mp-rule);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mp-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mpw-transcript-browser-copy button:hover { background: var(--mp-hover); }
+
+.mpw-transcript-events { overflow: hidden; }
+
+.mpw-transcript-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--mp-rule);
+}
+
+.mpw-transcript-event:last-child { border-bottom: 0; }
+.mpw-transcript-event > strong { min-width: 0; overflow: hidden; font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.mpw-transcript-event > small { color: var(--mp-text-muted); font: 10px/16px var(--mp-font-mono); }
+.mpw-transcript-event > p { grid-column: 1 / -1; margin: 1px 0 0; color: var(--mp-text-secondary); font-size: 11px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mpw-transcript-event[data-status="failed"] > strong,
+.mpw-transcript-event[data-status="error"] > strong { color: var(--mp-danger); }
+.mpw-transcript-event[data-status="running"] > strong,
+.mpw-transcript-event[data-status="waiting"] > strong { color: var(--mp-clay); }
+.mpw-transcript-event details { grid-column: 1 / -1; margin-top: 4px; border-top: 1px solid var(--mp-rule); }
+.mpw-transcript-detail-label { display: block; padding: 6px 10px 0; color: var(--mp-text-muted); font-size: 10px; }
+
+.mpw-side-chat-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--mp-rule);
+  border-radius: 7px;
+  background: var(--mp-panel);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--mp-text) 12%, transparent);
+}
+
+.mpw-side-chat-actions button {
+  min-height: 25px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mp-text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mpw-side-chat-actions button:hover { background: var(--mp-hover); color: var(--mp-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mpw-workspace-tab,
+  .mpw-side-chat-actions,
+  .mpw-transcript-browser { transition: none; }
+}

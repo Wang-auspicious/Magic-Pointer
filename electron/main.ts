@@ -163,16 +163,11 @@ let personalActivityService: InstanceType<
 > | null = null;
 let personalActivityShutdown = false;
 const {conversationFailureMessage} = require('./conversation_error');
-const {
-  listProjectDirectory,
-  projectPath,
-  readProjectPreview,
-} = require('./project_inspector');
-const {ProjectTerminal} = require('./project_terminal');
-const {
+import {ProjectTerminal} from './project_terminal';
+import {
   parseGitEnvironment,
   sourceLinksFromConversation,
-} = require('./project_environment');
+} from './project_environment';
 const {
   isManagedWorktreePath,
   worktreeAddArgs,
@@ -181,13 +176,28 @@ const {
   worktreeReuseArgs,
   worktreeSlug,
 } = require('./session_worktree');
-const {
+import {
+  listProjectDirectoryResult,
+  projectPath,
+  readProjectPreview,
+} from './project_inspector';
+import {
   normalizeBrowserUrl,
-  normalizeProjectBrowserUrl,
+  resolveBrowserDocument,
   isProjectBrowserNavigationAllowed,
-  projectBrowserFileUrl,
   projectContextActions,
-} = require('./browser_view_policy');
+  type BrowserTabIdentity,
+} from './browser_view_policy';
+import {
+  inspectGitProject,
+  preloadGitProjects,
+  type GitProject,
+} from './runtime/git_projects';
+import {ArtifactRegistry} from './runtime/artifacts';
+import {
+  BrowserViewRegistry,
+  type BrowserViewEntry,
+} from './browser_view_registry';
 const {withKeptStrokes} = require('./stage_turn_stream');
 
 const CONVERSATION_EFFORT_LEVELS = new Set([
@@ -209,7 +219,16 @@ let overlayWindow: InstanceType<typeof BrowserWindow> | null = null;
 let agentCursorSurfaces: InstanceType<typeof AgentCursorSurfaces> | null = null;
 let dashboardWindow: InstanceType<typeof BrowserWindow> | null = null;
 let dashboardBrowserView: InstanceType<typeof WebContentsView> | null = null;
-let dashboardBrowserProjectRoot = '';
+let dashboardBrowserBounds: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} | null = null;
+const dashboardBrowserRegistry = new BrowserViewRegistry<
+  InstanceType<typeof WebContentsView>
+>({maxEntries: Infinity});
+type DashboardBrowserEntry = BrowserViewEntry<InstanceType<typeof WebContentsView>>;
 const projectTerminal = new ProjectTerminal();
 let projectTerminalDirectory = '';
 let projectTerminalGeneration = 0;
@@ -1346,6 +1365,8 @@ type StageUpdatePayload = {
       text?: string;
       detail?: string;
       actions?: unknown[];
+      displayContent?: unknown[];
+      files?: unknown[];
     };
   };
 };
@@ -1586,6 +1607,72 @@ function answerTextFrom(
   return String(r.answer || r.prompt || r.text || r.detail || '').trim();
 }
 
+function conversationArtifactsFromRuntime(
+  result: Record<string, unknown> = {},
+): Array<Record<string, unknown>> {
+  const records: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+  const actions = Array.isArray(result.actions) ? result.actions : [];
+  for (const raw of actions) {
+    const action = raw as Record<string, unknown>;
+    if (!action.artifact) {
+      continue;
+    }
+    const artifactId = String(action.artifactId || '').trim();
+    if (artifactId) {
+      seen.add(artifactId);
+    }
+    records.push({
+      name: String(action.label || action.artifact || artifactId || 'file'),
+      kind: 'file',
+      ...(artifactId ? {artifactId} : {}),
+    });
+  }
+  const receipts = Array.isArray(result.receipts) ? result.receipts : [];
+  for (const raw of receipts) {
+    const receipt = raw as Record<string, unknown>;
+    const ids = Array.isArray(receipt.artifactIds)
+      ? receipt.artifactIds
+      : [];
+    for (const rawId of ids) {
+      const artifactId = String(rawId || '').trim();
+      if (!artifactId || seen.has(artifactId)) {
+        continue;
+      }
+      seen.add(artifactId);
+      records.push({name: artifactId, kind: 'file', artifactId});
+    }
+  }
+  return records.slice(0, 12);
+}
+
+function explicitRuntimePayload(
+  result: Record<string, unknown>,
+  key: 'displayContent' | 'files',
+): Array<Record<string, unknown>> {
+  const value = result[key];
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter(
+      item => item && typeof item === 'object' && !Array.isArray(item),
+    )
+    .slice(0, 24) as Array<Record<string, unknown>>;
+}
+
+function conversationFilesFromRuntime(
+  result: Record<string, unknown>,
+): Array<Record<string, unknown>> {
+  const explicit = explicitRuntimePayload(result, 'files');
+  if (explicit.length) {
+    return explicit;
+  }
+  return conversationArtifactsFromRuntime(result)
+    .filter(item => String(item.artifactId || '').trim())
+    .map(item => ({artifactId: String(item.artifactId)}));
+}
+
 type SelectionLiveProgress = {
   answer: string;
   thinking: string;
@@ -1817,14 +1904,18 @@ function recordConversationTurn(
               verificationPending,
             taskContext: eventResult.taskContext,
             pendingInput: eventResult.pendingInput || null,
-            artifacts: Array.isArray(eventResult?.actions)
-              ? eventResult.actions
-                  .filter((a: any) => a?.artifact)
-                  .map((a: any) => ({
-                    name: a.label || a.artifact,
-                    kind: 'file',
-                  }))
-              : undefined,
+            artifacts: conversationArtifactsFromRuntime(eventResult),
+            ...(explicitRuntimePayload(eventResult, 'displayContent').length
+              ? {
+                  displayContent: explicitRuntimePayload(
+                    eventResult,
+                    'displayContent',
+                  ),
+                }
+              : {}),
+            ...(conversationFilesFromRuntime(eventResult).length
+              ? {files: conversationFilesFromRuntime(eventResult)}
+              : {}),
             events: eventResult?.events,
             trajectory: eventResult?.trajectory,
             activities: eventResult?.activities,
@@ -1855,11 +1946,28 @@ function recordConversationTurn(
               : type === 'COMPLETE'
                 ? '已完成'
                 : String(result.route?.tier || ''),
-          artifacts: Array.isArray(result.actions)
-            ? result.actions
-                .filter((a: any) => a?.artifact)
-                .map((a: any) => ({name: a.label || a.artifact, kind: 'file'}))
-            : [],
+          artifacts: conversationArtifactsFromRuntime(
+            result as Record<string, unknown>,
+          ),
+          ...(explicitRuntimePayload(
+            result as Record<string, unknown>,
+            'displayContent',
+          ).length
+            ? {
+                displayContent: explicitRuntimePayload(
+                  result as Record<string, unknown>,
+                  'displayContent',
+                ),
+              }
+            : {}),
+          ...(conversationFilesFromRuntime(result as Record<string, unknown>)
+            .length
+            ? {
+                files: conversationFilesFromRuntime(
+                  result as Record<string, unknown>,
+                ),
+              }
+            : {}),
           evidence,
           object: {
             app: object.app || '',
@@ -1904,12 +2012,180 @@ ipcMain.handle('conversations:stats', (event: Electron.IpcMainInvokeEvent) => {
     return null;
   }
 });
-ipcMain.handle('projects:list', (event: Electron.IpcMainInvokeEvent) => {
+
+async function verifiedArtifactsForConversation(
+  conversationId: string,
+): Promise<Array<Record<string, unknown>>> {
+  const conversation = conversations().get(conversationId) as
+    | Record<string, unknown>
+    | null;
+  if (!conversation) {
+    return [];
+  }
+  const artifactIds = new Set<string>();
+  const turns = Array.isArray(conversation.turns)
+    ? conversation.turns
+    : [];
+  for (const rawTurn of turns) {
+    const turn = rawTurn as Record<string, unknown>;
+    const artifacts = Array.isArray(turn.artifacts) ? turn.artifacts : [];
+    artifacts.forEach(rawArtifact => {
+      const id = String(
+        (rawArtifact as Record<string, unknown>)?.artifactId || '',
+      ).trim();
+      if (id) {
+        artifactIds.add(id);
+      }
+    });
+    const receipts = Array.isArray(turn.receipts) ? turn.receipts : [];
+    receipts.forEach(rawReceipt => {
+      const ids: unknown[] = Array.isArray(
+        (rawReceipt as Record<string, unknown>)?.artifactIds,
+      )
+        ? ((rawReceipt as Record<string, unknown>).artifactIds as unknown[])
+        : [];
+      ids.forEach(rawId => {
+        const id = String(rawId || '').trim();
+        if (id) {
+          artifactIds.add(id);
+        }
+      });
+    });
+  }
+  const sessionId = String(conversation.agentSessionId || '').trim();
+  const registry = new ArtifactRegistry(FABRIC_DATA_DIR);
+  const entries = await registry.list(10000);
+  return entries
+    .filter((raw: Record<string, unknown>) => {
+      const id = String(raw.artifactId || '');
+      const taskId = String(raw.taskId || '');
+      const artifactPath = String(raw.path || '');
+      return (
+        (raw.state === 'active' || raw.state === 'external') &&
+        (artifactIds.has(id) || (sessionId !== '' && taskId === sessionId)) &&
+        Boolean(artifactPath) &&
+        fs.existsSync(artifactPath) &&
+        fs.statSync(artifactPath).isFile()
+      );
+    })
+    .map((raw: Record<string, unknown>) => ({
+      artifactId: String(raw.artifactId || ''),
+      name: path.basename(String(raw.path || '')),
+      kind: String(raw.kind || path.extname(String(raw.path || '')).slice(1)),
+      path: path.resolve(String(raw.path || '')),
+      sizeBytes: Number(raw.sizeBytes || 0),
+      updatedAt: String(raw.updatedAt || ''),
+    }));
+}
+
+ipcMain.handle(
+  'projects:verified-artifacts',
+  async (event: Electron.IpcMainInvokeEvent, raw: any = {}) => {
+    if (!isDashboardSender(event)) {
+      return {ok: false, error: 'unauthorized_project_sender'};
+    }
+    try {
+      const conversationId = String(raw?.conversationId || '').slice(0, 120);
+      return {ok: true, artifacts: await verifiedArtifactsForConversation(conversationId)};
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  },
+);
+
+ipcMain.handle(
+  'projects:verified-artifact-action',
+  async (event: Electron.IpcMainInvokeEvent, raw: any = {}) => {
+    if (!isDashboardSender(event)) {
+      return {ok: false, error: 'unauthorized_project_sender'};
+    }
+    const conversationId = String(raw?.conversationId || '').slice(0, 120);
+    const artifactId = String(raw?.artifactId || '').slice(0, 200);
+    const artifact = (await verifiedArtifactsForConversation(conversationId)).find(
+      item => item.artifactId === artifactId,
+    );
+    if (!artifact) {
+      return {ok: false, error: 'verified_artifact_not_found'};
+    }
+    const artifactPath = String(artifact.path || '');
+    const action = String(raw?.action || '');
+    try {
+      if (action === 'reveal') {
+        shell.showItemInFolder(artifactPath);
+      } else if (action === 'open') {
+        const error = await shell.openPath(artifactPath);
+        if (error) {
+          return {ok: false, error};
+        }
+      } else if (action === 'preview') {
+        const extension = path.extname(artifactPath).toLowerCase();
+        if (
+          new Set([
+            '.avif',
+            '.bmp',
+            '.gif',
+            '.htm',
+            '.html',
+            '.jpeg',
+            '.jpg',
+            '.pdf',
+            '.png',
+            '.svg',
+            '.webp',
+            '.xml',
+          ]).has(extension)
+        ) {
+          return {
+            ok: true,
+            artifact,
+            fileUrl: pathToFileURL(artifactPath).href,
+          };
+        }
+        return {
+          ok: true,
+          artifact,
+          preview: await readProjectPreview(
+            path.dirname(artifactPath),
+            path.basename(artifactPath),
+          ),
+        };
+      } else {
+        return {ok: false, error: 'unknown_verified_artifact_action'};
+      }
+      return {ok: true, artifact};
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  },
+);
+
+ipcMain.handle('projects:list', async (event: Electron.IpcMainInvokeEvent) => {
   if (!isDashboardSender(event)) {
     return [];
   }
   try {
-    return conversations().listProjects();
+    const projects = conversations().listProjects();
+    const gitProjects = await preloadGitProjects(
+      projects.map((project: {root: string}) => project.root),
+    );
+    const byRoot = new Map(
+      gitProjects.map((project: GitProject) => [
+        path.resolve(project.root).toLocaleLowerCase(),
+        project,
+      ]),
+    );
+    return projects.map((project: Record<string, unknown>) => ({
+        ...project,
+        git: byRoot.get(
+          path.resolve(String(project.root || '')).toLocaleLowerCase(),
+        ),
+      }));
   } catch (_) {
     return [];
   }
@@ -1927,7 +2203,11 @@ ipcMain.handle('projects:open', async (event: Electron.IpcMainInvokeEvent) => {
   if (picked.canceled || !picked.filePaths?.length) {
     return {ok: false, canceled: true};
   }
-  const project = conversations().registerProject(picked.filePaths[0]);
+  const selectedRoot = path.resolve(picked.filePaths[0]);
+  if (!fs.existsSync(selectedRoot) || !fs.statSync(selectedRoot).isDirectory()) {
+    return {ok: false, error: '请选择一个项目文件夹。'};
+  }
+  const project = conversations().registerProject(selectedRoot);
   return project
     ? {ok: true, project}
     : {ok: false, error: 'invalid_project_folder'};
@@ -2170,6 +2450,7 @@ ipcMain.handle(
           .join('\n'),
         remoteUrl,
       }),
+      branches: (await inspectGitProject(root))?.branches || [],
       sources: sourceLinksFromConversation(conversation),
     };
   },
@@ -2274,7 +2555,10 @@ ipcMain.handle(
     try {
       return {
         ok: true,
-        entries: listProjectDirectory(root, String(raw?.path || '')),
+        ...listProjectDirectoryResult(root, String(raw?.path || ''), {
+          includeMetadata: raw?.includeMetadata === true,
+          maxEntries: Number(raw?.maxEntries) || 2000,
+        }),
       };
     } catch (error) {
       return {
@@ -2459,11 +2743,47 @@ function normalizedBrowserBounds(raw: any = {}): {
   return {x, y, width, height};
 }
 
+function syncDashboardBrowserViewVisibility(): void {
+  const activeKey = dashboardBrowserRegistry.active?.tab.key || '';
+  dashboardBrowserRegistry.snapshot().forEach((entry: DashboardBrowserEntry) => {
+    try {
+      entry.view.setVisible(entry.tab.key === activeKey);
+    } catch (_) {}
+  });
+}
+
+function destroyDashboardBrowserEntry(
+  view: InstanceType<typeof WebContentsView>,
+): void {
+  try {
+    dashboardWindow?.contentView.removeChildView(view);
+  } catch (_) {}
+  try {
+    if (!view.webContents.isDestroyed()) {
+      view.webContents.close();
+    }
+  } catch (_) {}
+}
+
 function emitBrowserViewState(extra: Record<string, unknown> = {}) {
   if (!dashboardWindow || dashboardWindow.isDestroyed()) {
     return;
   }
   const webContents = dashboardBrowserView?.webContents;
+  const tabs = dashboardBrowserRegistry.snapshot().map((entry: DashboardBrowserEntry) => ({
+    id: entry.tab.key,
+    key: entry.tab.key,
+    kind: entry.tab.kind,
+    title: entry.view.webContents.isDestroyed()
+      ? entry.tab.url
+      : entry.view.webContents.getTitle() || entry.tab.url,
+    url: entry.view.webContents.isDestroyed()
+      ? entry.tab.url
+      : entry.view.webContents.getURL() || entry.tab.url,
+    root: entry.tab.root,
+    relativePath: entry.tab.relativePath,
+    active: entry.active,
+  }));
   dashboardWindow.webContents.send('browser:view-state', {
     url: webContents && !webContents.isDestroyed() ? webContents.getURL() : '',
     title:
@@ -2481,33 +2801,44 @@ function emitBrowserViewState(extra: Record<string, unknown> = {}) {
     loading: Boolean(
       webContents && !webContents.isDestroyed() && webContents.isLoading(),
     ),
+    activeKey: dashboardBrowserRegistry.active?.tab.key || '',
+    tabs,
     ...extra,
   });
 }
 
 function destroyDashboardBrowserView() {
-  const view = dashboardBrowserView;
+  const active = dashboardBrowserRegistry.active;
   dashboardBrowserView = null;
-  dashboardBrowserProjectRoot = '';
-  if (!view) {
+  if (!active) {
     return;
   }
-  try {
-    dashboardWindow?.contentView.removeChildView(view);
-  } catch (_) {}
-  try {
-    if (!view.webContents.isDestroyed()) {
-      view.webContents.close();
-    }
-  } catch (_) {}
+  dashboardBrowserRegistry.close(
+    active.tab.key,
+    destroyDashboardBrowserEntry,
+  );
+  const next = dashboardBrowserRegistry.active;
+  if (next) {
+    dashboardBrowserView = next.view;
+    syncDashboardBrowserViewVisibility();
+  }
+  emitBrowserViewState();
 }
 
-function ensureDashboardBrowserView() {
-  if (dashboardBrowserView && !dashboardBrowserView.webContents.isDestroyed()) {
-    return dashboardBrowserView;
-  }
+function ensureDashboardBrowserView(tab: BrowserTabIdentity) {
   if (!dashboardWindow || dashboardWindow.isDestroyed()) {
     throw new Error('dashboard_unavailable');
+  }
+  const existing = dashboardBrowserRegistry.activate(tab.key);
+  if (existing && existing.view.webContents.isDestroyed()) {
+    dashboardBrowserRegistry.close(tab.key, () => {});
+  }
+  if (existing && !existing.view.webContents.isDestroyed()) {
+    dashboardBrowserView = existing.view;
+    dashboardBrowserRegistry.snapshot().forEach((entry: DashboardBrowserEntry) => {
+      entry.view.setVisible(entry.tab.key === tab.key);
+    });
+    return existing.view;
   }
   const view = new WebContentsView({
     webPreferences: {
@@ -2520,7 +2851,19 @@ function ensureDashboardBrowserView() {
   });
   dashboardWindow.contentView.addChildView(view);
   securityHardening.registerBrowserContents(view.webContents);
+  const opened = dashboardBrowserRegistry.open(tab, () => view);
+  if (opened.evicted) {
+    try {
+      dashboardWindow.contentView.removeChildView(opened.evicted.view);
+      if (!opened.evicted.view.webContents.isDestroyed()) {
+        opened.evicted.view.webContents.close();
+      }
+    } catch (_) {}
+  }
   dashboardBrowserView = view;
+  dashboardBrowserRegistry.snapshot().forEach((entry: DashboardBrowserEntry) => {
+    entry.view.setVisible(entry.tab.key === tab.key);
+  });
   view.setBackgroundColor(
     nativeTheme.shouldUseDarkColors ? '#292927' : '#f7f6f2',
   );
@@ -2531,16 +2874,22 @@ function ensureDashboardBrowserView() {
     return {action: 'deny'};
   });
   view.webContents.on('will-navigate', (event: Electron.Event, url: string) => {
-    if (!isProjectBrowserNavigationAllowed(url, dashboardBrowserProjectRoot)) {
+    if (!isProjectBrowserNavigationAllowed(url, tab.root)) {
       event.preventDefault();
     }
   });
-  view.webContents.on('did-start-loading', () =>
-    emitBrowserViewState({loading: true}),
-  );
-  view.webContents.on('did-stop-loading', () =>
-    emitBrowserViewState({loading: false}),
-  );
+  const isActiveBrowserTab = (): boolean =>
+    dashboardBrowserRegistry.active?.tab.key === tab.key;
+  view.webContents.on('did-start-loading', () => {
+    if (isActiveBrowserTab()) {
+      emitBrowserViewState({loading: true});
+    }
+  });
+  view.webContents.on('did-stop-loading', () => {
+    if (isActiveBrowserTab()) {
+      emitBrowserViewState({loading: false});
+    }
+  });
   view.webContents.on('did-navigate', () => emitBrowserViewState());
   view.webContents.on('did-navigate-in-page', () => emitBrowserViewState());
   view.webContents.on('page-title-updated', () => emitBrowserViewState());
@@ -2601,6 +2950,12 @@ function ensureDashboardBrowserView() {
     if (dashboardBrowserView === view) {
       dashboardBrowserView = null;
     }
+    dashboardBrowserRegistry.close(tab.key, () => {});
+    if (dashboardBrowserRegistry.active) {
+      dashboardBrowserView = dashboardBrowserRegistry.active.view;
+    }
+    syncDashboardBrowserViewVisibility();
+    emitBrowserViewState();
   });
   return view;
 }
@@ -2612,21 +2967,50 @@ ipcMain.handle(
       return {ok: false, error: 'unauthorized_browser_sender'};
     }
     try {
-      const root = knownProjectRoot(raw?.projectRoot) || '';
+      let root = knownProjectRoot(raw?.projectRoot) || '';
       const requested = String(raw?.url || '');
-      const url =
-        raw?.path && root
-          ? projectBrowserFileUrl(root, String(raw.path))
-          : root
-            ? normalizeProjectBrowserUrl(requested, root)
-            : normalizeBrowserUrl(requested);
-      const view = ensureDashboardBrowserView();
-      dashboardBrowserProjectRoot = root;
-      view.setBounds(normalizedBrowserBounds(raw?.bounds));
+      let relativePath = raw?.path ? String(raw.path) : '';
+      if (raw?.artifactId && raw?.conversationId) {
+        const artifact = (
+          await verifiedArtifactsForConversation(
+            String(raw.conversationId).slice(0, 120),
+          )
+        ).find(
+          item => String(item.artifactId || '') === String(raw.artifactId),
+        );
+        if (!artifact) {
+          throw new Error('verified_artifact_not_found');
+        }
+        const artifactPath = String(artifact.path || '');
+        root = path.dirname(artifactPath);
+        relativePath = path.basename(artifactPath);
+      }
+      const document = resolveBrowserDocument(
+        requested,
+        root,
+        relativePath,
+      );
+      const view = ensureDashboardBrowserView(document);
+      const bounds = normalizedBrowserBounds(
+        raw?.bounds || dashboardBrowserBounds || {},
+      );
+      dashboardBrowserBounds = bounds;
+      view.setBounds(bounds);
       view.setVisible(true);
-      await view.webContents.loadURL(url);
+      const currentUrl = view.webContents.getURL();
+      if (!currentUrl || currentUrl !== document.url) {
+        await view.webContents.loadURL(document.url);
+      }
       emitBrowserViewState();
-      return {ok: true, url: view.webContents.getURL() || url};
+      return {
+        ok: true,
+        url: view.webContents.getURL() || document.url,
+        key: document.key,
+        reused: currentUrl === document.url,
+        tabs: dashboardBrowserRegistry
+          .snapshot()
+          .map((entry: DashboardBrowserEntry) => entry.tab),
+      };
     } catch (error) {
       return {
         ok: false,
@@ -2648,7 +3032,11 @@ ipcMain.handle(
     ) {
       return {ok: false, error: 'browser_view_closed'};
     }
-    dashboardBrowserView.setBounds(normalizedBrowserBounds(raw?.bounds));
+    const bounds = normalizedBrowserBounds(
+      raw?.bounds || dashboardBrowserBounds || {},
+    );
+    dashboardBrowserBounds = bounds;
+    dashboardBrowserView.setBounds(bounds);
     dashboardBrowserView.setVisible(true);
     return {ok: true};
   },
@@ -2665,6 +3053,43 @@ ipcMain.handle(
     if (command === 'close') {
       destroyDashboardBrowserView();
       return {ok: true};
+    }
+    if (command === 'close-tab') {
+      const key = String(raw?.key || '');
+      const entry = dashboardBrowserRegistry.snapshot().find(
+        (item: DashboardBrowserEntry) => item.tab.key === key,
+      );
+      if (!entry) {
+        return {ok: false, error: 'browser_tab_not_found'};
+      }
+      if (dashboardBrowserRegistry.active?.tab.key === key) {
+        destroyDashboardBrowserView();
+      } else {
+        dashboardBrowserRegistry.close(key, destroyDashboardBrowserEntry);
+        syncDashboardBrowserViewVisibility();
+        emitBrowserViewState();
+      }
+      return {ok: true, key};
+    }
+    if (command === 'activate') {
+      const key = String(raw?.key || '');
+      const entry = dashboardBrowserRegistry.activate(key);
+      if (!entry) {
+        return {ok: false, error: 'browser_tab_not_found'};
+      }
+      dashboardBrowserView = entry.view;
+      const bounds = normalizedBrowserBounds(
+        raw?.bounds || dashboardBrowserBounds || {},
+      );
+      dashboardBrowserBounds = bounds;
+      dashboardBrowserRegistry.snapshot().forEach((item: DashboardBrowserEntry) => {
+        item.view.setVisible(item.tab.key === key);
+        if (item.tab.key === key) {
+          item.view.setBounds(bounds);
+        }
+      });
+      emitBrowserViewState();
+      return {ok: true, key};
     }
     if (!view || view.webContents.isDestroyed()) {
       return {ok: false, error: 'browser_view_closed'};
@@ -4943,7 +5368,11 @@ function createDashboardWindow(initialView = 'chat') {
     }
   });
   dashboardWindow.on('closed', () => {
-    destroyDashboardBrowserView();
+    dashboardBrowserRegistry.closeAll(
+      destroyDashboardBrowserEntry,
+    );
+    dashboardBrowserView = null;
+    dashboardBrowserBounds = null;
     projectTerminal.stop();
     dashboardWindow = null;
   });
@@ -4988,6 +5417,7 @@ function initializeStashRuntime() {
           elementName: object.label || '',
           elementPath: object.snapshotId || '',
           selectionText: object.content || '',
+          url: object.source?.url || '',
         };
       } catch (_) {
         return fallback();
@@ -5172,6 +5602,11 @@ ipcMain.handle(
         sourceTimeMs: Number.isFinite(Number(payload?.sourceTimeMs))
           ? Number(payload.sourceTimeMs)
           : Date.now(),
+        url: String(payload?.url || '').trim().slice(0, 4000),
+        intent:
+          payload?.intent && typeof payload.intent === 'object'
+            ? structuredClone(payload.intent)
+            : String(payload?.intent || '').trim().slice(0, 500),
         locator:
           payload?.locator && typeof payload.locator === 'object'
             ? structuredClone(payload.locator)

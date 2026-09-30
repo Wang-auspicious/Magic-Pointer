@@ -19,6 +19,38 @@
   transform-origin: center bottom;
   animation: decision-arrive 240ms cubic-bezier(.2,.8,.2,1) both;
 }
+
+/* Docked questions and permissions use the same quiet stacked surface as the
+ * Suggested task card. Inline composer approvals keep their compact sheet. */
+.mp-decision-card[data-presentation='dock'] {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  overflow: visible;
+  margin: 8px 10px 16px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--mp-rule);
+  border-radius: 16px;
+  background: var(--mp-panel);
+  box-shadow: 0 12px 30px color-mix(in srgb, #000 12%, transparent);
+}
+.mp-decision-card[data-presentation='dock']::before,
+.mp-decision-card[data-presentation='dock']::after {
+  position: absolute;
+  z-index: -1;
+  content: '';
+  border: 1px solid var(--mp-rule);
+  border-radius: inherit;
+  background: var(--mp-panel);
+}
+.mp-decision-card[data-presentation='dock']::before {
+  inset: 7px -7px -7px 7px;
+  opacity: .78;
+}
+.mp-decision-card[data-presentation='dock']::after {
+  inset: 13px -13px -13px 13px;
+  opacity: .48;
+}
 .mp-decision-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 3px; scrollbar-width: thin; }
 .mp-decision-eyebrow { display: inline-flex; align-items: center; gap: 7px; color: var(--decision-accent); font-size: 11px; font-weight: 550; }
 .mp-decision-saving { display: flex; align-items: center; gap: 10px; margin: 0; padding: 15px 18px; color: var(--mp-text-muted); }
