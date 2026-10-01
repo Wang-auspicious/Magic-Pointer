@@ -521,7 +521,7 @@ function renderProjectContext() {
   const hasProject = Boolean(activeProjectRoot);
   const homeVisible = !document.getElementById('studio-home')?.hidden;
   if (contextRow) {
-    contextRow.hidden = homeVisible;
+    contextRow.hidden = shell.dataset.view !== 'chat';
   }
   if (repositoryRow && (!hasProject || homeVisible || !activeConversationId)) {
     repositoryRow.hidden = true;
@@ -3082,7 +3082,7 @@ function setStudioHomeVisible(visible: boolean) {
     trajectory.hidden = visible || activeConversationTab !== 'trajectory';
   }
   if (contextRow) {
-    contextRow.hidden = !visible && Boolean(activeProjectRoot);
+    contextRow.hidden = shell.dataset.view !== 'chat';
   }
   if (textarea) {
     applyComposerPlaceholder(textarea);

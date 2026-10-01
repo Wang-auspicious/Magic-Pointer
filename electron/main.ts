@@ -25,6 +25,13 @@ const {configureDesktop} = require('./runtime/desktop');
 const fs = require('fs');
 const crypto = require('crypto');
 
+// The development overlay reloads renderer assets on every launch. This is
+// deliberately limited to unpackaged runs; installed builds keep normal cache
+// behavior and rely on their versioned resources.
+if (!app.isPackaged) {
+  app.commandLine.appendSwitch('disable-http-cache');
+}
+
 if (fs.existsSync(path.join(__dirname, 'runtime_paths.ts'))) {
   require('tsx/cjs');
 }
@@ -901,6 +908,18 @@ if (!gotLock) {
 } else {
   app.on('second-instance', () => {
     log('second-instance -> showPrimarySurface');
+    if (!app.isPackaged) {
+      for (const window of [
+        overlayWindow,
+        stageWindow,
+        dashboardWindow,
+        companionWindow,
+      ]) {
+        if (window && !window.isDestroyed()) {
+          window.webContents.reloadIgnoringCache();
+        }
+      }
+    }
     showPrimarySurface({activate: true});
   });
 }

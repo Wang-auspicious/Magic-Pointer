@@ -1,4 +1,10 @@
-import {cpSync, readFileSync, readdirSync, rmSync} from 'node:fs';
+import {
+  cpSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 
@@ -41,6 +47,33 @@ cpSync(sourceRoot, outputRoot, {
     return !/\.tsx?$/i.test(source);
   },
 });
+
+// A development overlay can reuse Chromium's file:// cache across launches.
+// Every build gets a fresh asset query so the running dashboard cannot keep an
+// older renderer bundle after `npm run overlay`.
+const assetCacheKey = `b=${Date.now().toString(36)}`;
+function refreshHtmlAssetQueries(directory: string): void {
+  for (const entry of readdirSync(directory, {withFileTypes: true})) {
+    const source = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      refreshHtmlAssetQueries(source);
+      continue;
+    }
+    if (!entry.isFile() || !entry.name.endsWith('.html')) {
+      continue;
+    }
+    const html = readFileSync(source, 'utf8');
+    const refreshed = html.replace(
+      /(\b(?:src|href)=["'])(?!https?:|data:|#)([^"']+\.(?:js|css))(?:\?[^"']*)?(["'])/gi,
+      `$1$2?${assetCacheKey}$3`,
+    );
+    if (refreshed !== html) {
+      writeFileSync(source, refreshed, 'utf8');
+    }
+  }
+}
+
+refreshHtmlAssetQueries(path.join(outputRoot, 'renderer'));
 
 function verifyCopiedJavaScript(directory: string): void {
   for (const entry of readdirSync(directory, {withFileTypes: true})) {
