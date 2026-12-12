@@ -28,7 +28,7 @@ import {
 } from './context';
 import {DocumentReader} from './context_documents';
 import {synchronizeProjectKnowledge} from './project_knowledge';
-import {readVaultNote, searchKnowledgeVault} from '../knowledge_vault';
+import {VaultWorkspace} from '../vault_workspace';
 import type {ProjectContext} from '../project_context';
 import {ExcelLiveReader} from './context_excel_live';
 import {PowerPointLiveReader} from './context_powerpoint_live';
@@ -1121,12 +1121,22 @@ export async function prepareTaskContext(
   const knowledgeVaultDir = String(
     options.knowledgeVaultDir || payload.knowledgeVaultDir || '',
   ).trim();
+  const vaults = new VaultWorkspace(options.userDataDir, knowledgeVaultDir);
+  options.registry.register({
+    name: 'Knowledge.vaults',
+    description: 'List connected Obsidian vaults and the default writing destination. Use the returned IDs to scope Knowledge.search or Learn.capture_to_course.',
+    input_schema: schema({}),
+    is_concurrency_safe: true,
+    execute: async () => vaults.vaults().map(({id, name}) => ({
+      id, name, defaultDestination: id === vaults.active().id,
+    })),
+  });
   options.registry.register({
     name: 'Knowledge.search',
-    description:
-      'Search user notes in the Knowledge Vault and explicitly saved stash materials.',
+    description: 'Search notes across connected Obsidian vaults and saved stash materials. Set vaultId for notes from one vault only. Pass entryId unchanged to Knowledge.read.',
     input_schema: schema({
       query: string,
+      vaultId: string,
       category: string,
       limit: {type: 'integer', minimum: 1, maximum: 100},
     }),
@@ -1134,9 +1144,11 @@ export async function prepareTaskContext(
     execute: async args => {
       const query = String(args.query ?? '');
       const limit = Number(args.limit ?? 20);
-      const vaultHits = knowledgeVaultDir
-        ? searchKnowledgeVault(knowledgeVaultDir, query, limit)
-        : [];
+      const scope = args.vaultId ? vaults.resolve(String(args.vaultId)).id : undefined;
+      const vaultHits = (await vaults.ready()).search(query, limit, scope);
+      if (scope) {
+        return vaultHits;
+      }
       const stashHits = await knowledge.search(
         query,
         args.category as string | undefined,
@@ -1159,15 +1171,20 @@ export async function prepareTaskContext(
     input_schema: schema({entry_id: string}, ['entry_id']),
     execute: async args => {
       const id = String(args.entry_id);
-      if (id.startsWith('vault:') && knowledgeVaultDir) {
-        const note = readVaultNote(knowledgeVaultDir, id.slice(6));
+      const entry = id.startsWith('vault:') ? undefined :
+        (await knowledge.entries()).find(item => item.entryId === id);
+      if (!entry) {
+        const note = (await vaults.ready()).read(id);
         if (!note.ok) {
           throw new Error(note.error || 'Unknown vault note');
         }
         return {
           available: true,
           source: 'knowledge_vault',
-          entryId: id,
+          entryId: note.entryId,
+          vaultId: note.vaultId,
+          vaultName: note.vaultName,
+          uri: note.uri,
           title: note.title,
           relativePath: note.relativePath,
           tags: note.tags,
@@ -1175,28 +1192,6 @@ export async function prepareTaskContext(
           backlinks: note.backlinks,
           content: note.content,
         };
-      }
-      const entry = (await knowledge.entries()).find(
-        item => item.entryId === id,
-      );
-      if (!entry) {
-        if (knowledgeVaultDir) {
-          const note = readVaultNote(knowledgeVaultDir, id);
-          if (note.ok) {
-            return {
-              available: true,
-              source: 'knowledge_vault',
-              entryId: `vault:${note.relativePath}`,
-              title: note.title,
-              relativePath: note.relativePath,
-              tags: note.tags,
-              links: note.links,
-              backlinks: note.backlinks,
-              content: note.content,
-            };
-          }
-        }
-        throw new Error('Unknown knowledge entry');
       }
       const allowed = knowledgeScope(entry);
       if (!allowed.paths.length) {

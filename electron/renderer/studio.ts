@@ -16280,7 +16280,7 @@ function insertSlashToken(name: string) {
   const token = `/${name} `;
   const caret = ta.selectionStart ?? ta.value.length;
   const before = ta.value.slice(0, caret);
-  const trimmed = before.replace(/\/[a-z0-9_-]*$/i, '');
+  const trimmed = before.replace(/\/[\p{L}0-9_-]*$/u, '');
   ta.value = trimmed + token + ta.value.slice(caret);
   const nextCaret = (trimmed + token).length;
   ta.setSelectionRange(nextCaret, nextCaret);

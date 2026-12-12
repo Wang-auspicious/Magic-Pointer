@@ -1,4 +1,5 @@
 import {appendVaultTodo, saveVaultNote} from '../knowledge_vault';
+import {VaultWorkspace} from '../vault_workspace';
 import {
   ensureRoadshowCs336Course,
   getLearnCourse,
@@ -89,6 +90,10 @@ export function registerLearnCaptureTool(
           description:
             'Optional mastery/confusion signal to update the course learner profile.',
         },
+        vaultId: {
+          type: 'string',
+          description: 'Destination from Knowledge.vaults for both note and todo. Defaults to the selected writing vault.',
+        },
         saveToVault: {
           type: 'boolean',
           description:
@@ -143,6 +148,11 @@ export function registerLearnCaptureTool(
         typeof args.courseId === 'string' ? args.courseId : undefined,
         options.storeOpts,
       );
+      const todoText = typeof args.addTodo === 'string' ? args.addTodo.trim() : '';
+      const destination = args.saveToVault === true || todoText ?
+        new VaultWorkspace(options.userDataDir, options.vaultDir || course.vaultDir)
+          .destination(typeof args.vaultId === 'string' ? args.vaultId : undefined) : undefined;
+      const vaultRoot = destination?.dir;
       const updated = recordAnnotationFeedback(
         options.userDataDir,
         course.id,
@@ -155,9 +165,6 @@ export function registerLearnCaptureTool(
         },
         options.storeOpts,
       );
-      const vaultRoot =
-        String(options.vaultDir || '').trim() ||
-        String(course.vaultDir || '').trim();
       let vaultResult:
         | {ok: boolean; filePath: string; relativePath: string}
         | undefined;
@@ -183,19 +190,19 @@ export function registerLearnCaptureTool(
       let todoResult:
         | {ok: boolean; filePath: string; appended: boolean; error?: string}
         | undefined;
-      const todoText =
-        typeof args.addTodo === 'string' ? args.addTodo.trim() : '';
       if (todoText && vaultRoot) {
         todoResult = appendVaultTodo(vaultRoot, {
           text: todoText,
           title: section || course.title,
+          relatedLink: vaultResult?.ok ? vaultResult.relativePath.replace(/\.md$/i, '') : undefined,
           ...(typeof args.sourceUrl === 'string' && args.sourceUrl.trim()
             ? {sourceUrl: args.sourceUrl.trim()}
             : {}),
         });
       }
       return {
-        ok: true,
+        ok: vaultResult?.ok !== false && todoResult?.ok !== false,
+        ...(destination ? {vaultId: destination.id, vaultName: destination.name} : {}),
         courseId: course.id,
         courseTitle: course.title,
         section,

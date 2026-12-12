@@ -44,6 +44,7 @@ import {
   type RuntimePlugin,
 } from './agent_plugins';
 import {RuntimeActivitySink} from './agent_activity';
+import {VaultWorkspace} from '../vault_workspace';
 import {EventSession} from './session';
 import {ToolRegistry} from './tools';
 import {resolveModelConfig, streamModel, requestVision} from './model';
@@ -303,6 +304,29 @@ export async function runRuntime(
     userDataDir,
     resolveSessionId(payload),
   );
+  const notes = /^\/(?:笔记|notes)(?:\s+([\s\S]*))?$/i.exec(instruction);
+  if (notes && !payload.inputResponse && !payload.resume) {
+    const vaults = await new VaultWorkspace(userDataDir).ready();
+    const query = notes[1]?.trim() || '';
+    const hits = vaults.search(query, 10);
+    const answer = hits.length ? [
+      query ? '笔记搜索 · ' + query : '最近更新的笔记',
+      ...hits.map((hit, i) => [
+        (i + 1) + '. ' + hit.vaultName + ' / ' + hit.relativePath,
+        hit.excerpt,
+      ].join('\n')),
+    ].join('\n\n') : '没找到匹配的笔记。可以在学习面板检查已连接的仓库，或换个关键词。';
+    await session.appendMessage({role: 'user', content: instruction});
+    const references = hits.map((hit, i) => (i + 1) + '. ' + hit.entryId);
+    await session.appendMessage({
+      role: 'assistant',
+      content: references.length ? '本地笔记检索结果，追问时用 Knowledge.read 读取对应原文。\n' + references.join('\n') : answer,
+    });
+    return {
+      ok: true, answer, command: {type: 'notes'}, agentSessionId: session.id,
+      usedBackend: 'knowledge_vault', timingMs: performance.now() - started,
+    };
+  }
   const preset =
     requestedPreset ??
     presetForPermissionMode(session.permissionMode('default')) ??

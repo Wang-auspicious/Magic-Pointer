@@ -647,6 +647,7 @@ export async function directoryPayload(
   return {
     ok: true,
     commands: [
+      {name: '笔记', description: '跨仓查笔记，支持 /notes，例如「/笔记 梯度下降」'},
       {name: 'help', description: '显示命令帮助'},
       {
         name: 'workflow',

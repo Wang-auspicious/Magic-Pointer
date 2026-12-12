@@ -419,7 +419,12 @@ export class VaultWorkspace {
       .slice(0, limit);
   }
 
-  read(id: string) {
+  read(id: string): ReturnType<typeof readVaultNote> & {
+    vaultId: string;
+    vaultName: string;
+    entryId: string;
+    uri: string;
+  } {
     const match = /^vault:([^:]+):(.+)$/u.exec(id);
     const raw = match ? match[2] : id.replace(/^vault:/, '');
     const root = match
