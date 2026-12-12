@@ -19,8 +19,8 @@ import {registerLearnCaptureTool} from '../electron/runtime/learn_capture_tool';
 test('study notes command searches both roots and an exact reference survives a write target change', async t => {
   const root = mkdtempSync(join(tmpdir(), 'mp-dual-'));
   t.after(() => rmSync(root, {recursive: true, force: true}));
-  const a = join(root, 'First'),
-    b = join(root, 'Second');
+  const a = join(root, 'First');
+  const b = join(root, 'Second');
   for (const dir of [a, b]) {
     mkdirSync(dir);
   }
@@ -30,6 +30,13 @@ test('study notes command searches both roots and an exact reference survives a 
   const workspace = new VaultWorkspace(root);
   const dest = workspace.bind(b);
   await workspace.refresh();
+  const original = workspace.active();
+  workspace.activate(dest.id);
+  assert.equal(
+    workspace.read('vault://First/Lesson.md').content,
+    '梯度下降 theoretical proof',
+  );
+  workspace.activate(original.id);
   for (const prefix of ['/笔记', '/notes']) {
     const result = await runRuntime(
       {question: prefix + ' 梯度下降', conversationId: 'vault-study'},
@@ -65,6 +72,15 @@ test('study notes command searches both roots and an exact reference survives a 
   });
   assert.equal(
     (read.value as {content: string}).content,
+    '梯度下降 worked example',
+  );
+  const fromDraft = await registry.execute({
+    id: 'draft',
+    name: 'Knowledge.read',
+    arguments: {entry_id: 'vault://Second/Lesson.md'},
+  });
+  assert.equal(
+    (fromDraft.value as {content: string}).content,
     '梯度下降 worked example',
   );
   registerLearnCaptureTool(registry, {

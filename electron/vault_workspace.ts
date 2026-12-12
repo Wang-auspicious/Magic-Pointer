@@ -482,6 +482,16 @@ export class VaultWorkspace {
     entryId: string;
     uri: string;
   } {
+    const named = /^vault:\/\/([^/]+)\/(.+)$/u.exec(id);
+    if (named) {
+      const candidates = this.roots.filter(root => root.name === named[1]);
+      if (candidates.length !== 1) {
+        throw new Error(
+          candidates.length ? 'vault_name_ambiguous' : 'vault_not_bound',
+        );
+      }
+      id = vaultEntryId(candidates[0].id, named[2]);
+    }
     const match = /^vault:([^:]+):(.+)$/u.exec(id);
     const raw = match ? match[2] : id.replace(/^vault:/, '');
     const root = match

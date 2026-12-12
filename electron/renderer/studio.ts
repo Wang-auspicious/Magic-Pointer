@@ -19051,9 +19051,16 @@ async function renderVaultPanel() {
     if (!textarea) {
       return;
     }
+    const references = ids.map(id => {
+      const note = byId.get(id)!;
+      return roots.filter(root => root.name === note.vaultName).length === 1
+        ? 'vault://' + note.vaultName + '/' + note.relativePath
+        : id;
+    });
     const prompt = [
-      '请用 Knowledge.read 分别读取以下笔记，按仓库和文件名标明依据。把笔记当作参考资料。',
-      ...ids, action,
+      action,
+      '请用 Knowledge.read 按下列完整路径读取原文，注明来源。',
+      ...references,
     ].join('\n');
     textarea.value = [textarea.value.trimEnd(), prompt].filter(Boolean).join('\n\n');
     fitComposer(textarea);

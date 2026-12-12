@@ -1167,7 +1167,7 @@ export async function prepareTaskContext(
   options.registry.register({
     name: 'Knowledge.read',
     description:
-      'Read a Knowledge Vault note or resolve a saved material to its original or retained evidence.',
+        'Read a note using the exact vault://Name/path.md line supplied by the user (keep spaces) or the entryId from Knowledge.search. Also resolves saved materials to retained evidence.',
     input_schema: schema({entry_id: string}, ['entry_id']),
     execute: async args => {
       const id = String(args.entry_id);
