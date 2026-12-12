@@ -12,6 +12,8 @@ export interface VaultTodoItem {
 }
 
 export interface VaultNoteSummary {
+  aliases?: string[];
+  backlinkPaths?: string[];
   filePath: string;
   relativePath: string;
   title: string;
@@ -36,13 +38,9 @@ export interface VaultOverview {
   todos: VaultTodoItem[];
 }
 
-const IGNORED_DIRS = new Set([
-  '.obsidian',
-  '.git',
-  '.trash',
-  'node_modules',
-  '.gemini',
-]);
+export function vaultDirectory(name: string): boolean {
+  return !name.startsWith('.') && name !== 'node_modules';
+}
 
 function safeFilename(title: string): string {
   const cleaned = String(title || 'Untitled')
@@ -122,13 +120,8 @@ function extractInlineTags(text: string): string[] {
   return Array.from(found);
 }
 
-function collectMarkdownFiles(
-  rootDir: string,
-  dir: string,
-  out: string[],
-  limit = 500,
-): void {
-  if (out.length >= limit || !fs.existsSync(dir)) {
+function collectMarkdownFiles(dir: string, out: string[]): void {
+  if (!fs.existsSync(dir)) {
     return;
   }
   let entries: fs.Dirent[];
@@ -138,14 +131,11 @@ function collectMarkdownFiles(
     return;
   }
   for (const entry of entries) {
-    if (out.length >= limit) {
-      return;
-    }
     if (entry.isDirectory()) {
-      if (IGNORED_DIRS.has(entry.name)) {
+      if (!vaultDirectory(entry.name)) {
         continue;
       }
-      collectMarkdownFiles(rootDir, path.join(dir, entry.name), out, limit);
+      collectMarkdownFiles(path.join(dir, entry.name), out);
     } else if (entry.isFile() && /\.md$/i.test(entry.name)) {
       out.push(path.join(dir, entry.name));
     }
@@ -158,66 +148,84 @@ export function scanKnowledgeVault(vaultDir: string): VaultOverview {
     return {vaultDir: normalizedRoot, notes: [], tags: [], todos: []};
   }
   const files: string[] = [];
-  collectMarkdownFiles(normalizedRoot, normalizedRoot, files, 500);
-
-  const notes: VaultNoteSummary[] = [];
-  const todos: VaultTodoItem[] = [];
-  const tagCounts = new Map<string, number>();
-
+  collectMarkdownFiles(normalizedRoot, files);
+  const documents: VaultDocument[] = [];
   for (const filePath of files) {
-    let raw = '';
-    let mtimeMs = 0;
     try {
-      raw = fs.readFileSync(filePath, 'utf8');
-      mtimeMs = fs.statSync(filePath).mtimeMs;
+      documents.push(
+        parseVaultDocument(
+          normalizedRoot,
+          filePath,
+          fs.readFileSync(filePath, 'utf8'),
+          fs.statSync(filePath).mtimeMs,
+        ),
+      );
     } catch {
       continue;
     }
-    const {meta, body} = parseFrontmatter(raw);
-    const relativePath = path
-      .relative(normalizedRoot, filePath)
-      .replace(/\\/g, '/');
-    const folder = path.dirname(relativePath) === '.' ? '' : path.dirname(relativePath);
-    const baseTitle = path.basename(filePath, path.extname(filePath));
-    const title =
-      typeof meta.title === 'string' && meta.title.trim()
-        ? meta.title.trim()
-        : baseTitle;
-    const source = typeof meta.source === 'string' ? meta.source.trim() : '';
+  }
+  return vaultOverview(normalizedRoot, documents);
+}
 
-    const fmTags = Array.isArray(meta.tags)
-      ? meta.tags
-      : typeof meta.tags === 'string' && meta.tags
-        ? [meta.tags]
-        : [];
-    const tags = Array.from(new Set([...fmTags, ...extractInlineTags(body)]));
-    for (const tag of tags) {
-      tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+export interface VaultDocument {
+  note: VaultNoteSummary;
+  todos: VaultTodoItem[];
+  body: string;
+}
+
+export function parseVaultDocument(
+  normalizedRoot: string,
+  filePath: string,
+  raw: string,
+  mtimeMs: number,
+): VaultDocument {
+  const todos: VaultTodoItem[] = [];
+  const {meta, body} = parseFrontmatter(raw);
+  const relativePath = path
+    .relative(normalizedRoot, filePath)
+    .replace(/\\/g, '/');
+  const folder =
+    path.dirname(relativePath) === '.' ? '' : path.dirname(relativePath);
+  const baseTitle = path.basename(filePath, path.extname(filePath));
+  const title =
+    typeof meta.title === 'string' && meta.title.trim()
+      ? meta.title.trim()
+      : baseTitle;
+  const source = typeof meta.source === 'string' ? meta.source.trim() : '';
+
+  const fmTags = Array.isArray(meta.tags)
+    ? meta.tags
+    : typeof meta.tags === 'string' && meta.tags
+      ? [meta.tags]
+      : [];
+  const tags = Array.from(new Set([...fmTags, ...extractInlineTags(body)]));
+  const links = extractWikilinks(body);
+  const allLines = raw.split(/\r?\n/);
+  for (let i = 0; i < allLines.length; i++) {
+    const todoMatch = /^\s*[-*]\s+\[([ xX])\]\s+(.+)$/.exec(allLines[i]);
+    if (todoMatch) {
+      todos.push({
+        filePath,
+        noteTitle: title,
+        lineIndex: i,
+        text: todoMatch[2].trim(),
+        done: todoMatch[1].toLowerCase() === 'x',
+      });
     }
+  }
 
-    const links = extractWikilinks(body);
-    const allLines = raw.split(/\r?\n/);
-    for (let i = 0; i < allLines.length; i++) {
-      const todoMatch = /^\s*[-*]\s+\[([ xX])\]\s+(.+)$/.exec(allLines[i]);
-      if (todoMatch) {
-        todos.push({
-          filePath,
-          noteTitle: title,
-          lineIndex: i,
-          text: todoMatch[2].trim(),
-          done: todoMatch[1].toLowerCase() === 'x',
-        });
-      }
-    }
-
-    const excerpt = body
-      .replace(/```[\s\S]*?```/g, '')
-      .replace(/[#>*`[\]]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 160);
-
-    notes.push({
+  const excerpt = body
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/[#>*`[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+  const aliases = meta.aliases ?? meta.alias ?? [];
+  return {
+    todos,
+    body,
+    note: {
+      aliases: Array.isArray(aliases) ? aliases : [aliases],
       filePath,
       relativePath,
       title,
@@ -228,25 +236,56 @@ export function scanKnowledgeVault(vaultDir: string): VaultOverview {
       backlinks: [],
       excerpt,
       updatedAt: mtimeMs,
-    });
-  }
+    },
+  };
+}
 
-  // Compute bidirectional Obsidian [[wikilink]] backlinks
-  const noteByKey = new Map<string, VaultNoteSummary>();
+export function vaultOverview(
+  normalizedRoot: string,
+  documents: VaultDocument[],
+): VaultOverview {
+  const notes = documents.map(doc => ({
+    ...doc.note,
+    backlinks: [] as string[],
+    backlinkPaths: [] as string[],
+  }));
+  const todos = documents.flatMap(doc => doc.todos);
+  const tagCounts = new Map<string, number>();
+  const noteByKey = new Map<string, (typeof notes)[number] | null>();
+  const paths = new Map<string, (typeof notes)[number]>();
   for (const note of notes) {
-    noteByKey.set(note.title.toLowerCase(), note);
-    const base = path.basename(note.relativePath, '.md').toLowerCase();
-    noteByKey.set(base, note);
-  }
-  for (const note of notes) {
-    for (const linkTarget of note.links) {
-      const target = noteByKey.get(linkTarget.toLowerCase());
-      if (target && target !== note && !target.backlinks.includes(note.title)) {
-        target.backlinks.push(note.title);
+    for (const tag of note.tags) {
+      tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+    }
+    paths.set(note.relativePath.slice(0, -3).toLowerCase(), note);
+    for (const value of [
+      note.title,
+      path.basename(note.relativePath).slice(0, -3),
+      ...(note.aliases || []),
+    ]) {
+      const key = value.toLowerCase();
+      if (!noteByKey.has(key)) {
+        noteByKey.set(key, note);
+      } else if (noteByKey.get(key) !== note) {
+        noteByKey.set(key, null);
       }
     }
   }
-
+  for (const note of notes) {
+    for (const link of note.links) {
+      const key = link.replace(/\.md$/i, '').toLowerCase();
+      const sibling = path.posix.join(note.folder, key).toLowerCase();
+      const target = paths.get(sibling) || paths.get(key) || noteByKey.get(key);
+      if (
+        target &&
+        target !== note &&
+        !target.backlinkPaths.includes(note.relativePath)
+      ) {
+        target.backlinks.push(note.title);
+        target.backlinkPaths.push(note.relativePath);
+      }
+    }
+  }
   notes.sort((a, b) => b.updatedAt - a.updatedAt);
   const tags: VaultTagCount[] = Array.from(tagCounts.entries())
     .map(([tag, count]) => ({tag, count}))
@@ -274,8 +313,8 @@ export function saveVaultNote(
     : normalizedRoot;
   fs.mkdirSync(targetDir, {recursive: true});
 
-  const fileName = `${safeFilename(input.title)}.md`;
-  const filePath = path.join(targetDir, fileName);
+  const stem = safeFilename(input.title);
+  let filePath = path.join(targetDir, stem + '.md');
   const cleanTags = (input.tags || [])
     .map(t => String(t).replace(/^#/, '').trim())
     .filter(Boolean);
@@ -291,7 +330,10 @@ export function saveVaultNote(
     '',
   ];
   const fullContent = `${frontmatterLines.join('\n')}${String(input.body || '').trim()}\n`;
-  fs.writeFileSync(filePath, fullContent, 'utf8');
+  for (let number = 2; fs.existsSync(filePath); number++) {
+    filePath = path.join(targetDir, stem + ' (' + number + ').md');
+  }
+  fs.writeFileSync(filePath, fullContent, {encoding: 'utf8', flag: 'wx'});
   return {
     ok: true,
     filePath,
@@ -304,17 +346,32 @@ export function toggleVaultTodo(
   filePath: string,
   lineIndex: number,
   done: boolean,
+  expectedText?: string,
 ): {ok: boolean; error?: string} {
   const normalizedRoot = path.resolve(String(vaultDir || ''));
   const resolvedFile = path.resolve(String(filePath || ''));
-  if (!resolvedFile.startsWith(normalizedRoot) || !fs.existsSync(resolvedFile)) {
+  if (
+    !resolvedFile.startsWith(normalizedRoot + path.sep) ||
+    !/\.md$/i.test(resolvedFile) ||
+    !fs.existsSync(resolvedFile)
+  ) {
     return {ok: false, error: 'vault_file_not_found'};
   }
   const raw = fs.readFileSync(resolvedFile, 'utf8');
   const eol = raw.includes('\r\n') ? '\r\n' : '\n';
   const lines = raw.split(/\r?\n/);
-  if (lineIndex < 0 || lineIndex >= lines.length) {
+  if (
+    !Number.isInteger(lineIndex) ||
+    lineIndex < 0 ||
+    lineIndex >= lines.length
+  ) {
     return {ok: false, error: 'invalid_todo_line'};
+  }
+  const currentText = lines[lineIndex]
+    .match(/^\s*[-*]\s+\[[ xX]\]\s+(.+)$/)?.[1]
+    .trim();
+  if (expectedText !== undefined && currentText !== expectedText) {
+    return {ok: false, error: 'todo_changed'};
   }
   const updated = lines[lineIndex].replace(
     /^(\s*[-*]\s+\[)[ xX](\]\s+)/,
@@ -345,12 +402,23 @@ export function searchKnowledgeVault(
   query: string,
   limit = 10,
 ): VaultSearchHit[] {
-  const overview = scanKnowledgeVault(vaultDir);
+  return searchVaultOverview(scanKnowledgeVault(vaultDir), query, limit);
+}
+
+export function searchVaultOverview(
+  overview: VaultOverview,
+  query: string,
+  limit: number,
+  bodyFor: (note: VaultNoteSummary) => string = note =>
+    fs.readFileSync(note.filePath, 'utf8'),
+): VaultSearchHit[] {
   const notes = overview.notes;
   if (!notes.length) {
     return [];
   }
-  const rawQuery = String(query || '').trim().toLowerCase();
+  const rawQuery = String(query || '')
+    .trim()
+    .toLowerCase();
   const terms = Array.from(
     new Set(
       rawQuery
@@ -360,7 +428,7 @@ export function searchKnowledgeVault(
     ),
   );
   // Extract substrings/pairs from longer CJK chunks for resilient fuzzy matching
-  const subTerms = new Set<string>(terms);
+  const subTerms = new Set<string>();
   for (const term of terms) {
     if (/^[\u4e00-\u9fff]{3,}$/.test(term)) {
       for (let i = 0; i <= term.length - 2; i++) {
@@ -368,15 +436,30 @@ export function searchKnowledgeVault(
       }
     }
   }
+  const wordPatterns = new Map<string, RegExp>();
+  for (const term of [...terms, rawQuery]) {
+    if (/^[a-z0-9]+$/i.test(term)) {
+      wordPatterns.set(
+        term,
+        new RegExp('(?<![a-z0-9])' + term + '(?![a-z0-9])', 'i'),
+      );
+    }
+  }
+  const locate = (text: string, term: string) => {
+    const pattern = wordPatterns.get(term);
+    return pattern ? text.search(pattern) : text.indexOf(term);
+  };
   const normalizedRoot = overview.vaultDir;
   const maxResults = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
   const scored: VaultSearchHit[] = [];
   for (const note of notes) {
-    const titleLower = note.title.toLowerCase();
+    const titleLower = [note.title, note.relativePath, ...(note.aliases || [])]
+      .join(' ')
+      .toLowerCase();
     const tagsLower = note.tags.map(t => t.toLowerCase()).join(' ');
     let contentLower = '';
     try {
-      contentLower = fs.readFileSync(note.filePath, 'utf8').toLowerCase();
+      contentLower = bodyFor(note).toLowerCase();
     } catch {
       contentLower = note.excerpt.toLowerCase();
     }
@@ -384,20 +467,20 @@ export function searchKnowledgeVault(
     if (!rawQuery) {
       score = 1;
     } else {
-      if (titleLower.includes(rawQuery)) {
+      if (locate(titleLower, rawQuery) >= 0) {
         score += 40;
       }
-      if (contentLower.includes(rawQuery)) {
+      if (locate(contentLower, rawQuery) >= 0) {
         score += 20;
       }
       for (const term of terms) {
-        if (titleLower.includes(term)) {
+        if (locate(titleLower, term) >= 0) {
           score += 18;
         }
-        if (tagsLower.includes(term)) {
+        if (locate(tagsLower, term) >= 0) {
           score += 10;
         }
-        if (contentLower.includes(term)) {
+        if (locate(contentLower, term) >= 0) {
           score += 6;
         }
       }
@@ -411,7 +494,17 @@ export function searchKnowledgeVault(
         }
       }
     }
-    if (score > 0 && note.filePath.startsWith(normalizedRoot)) {
+    if (score > 0 && note.filePath.startsWith(normalizedRoot + path.sep)) {
+      const position =
+        terms
+          .map(term => locate(contentLower, term))
+          .find(offset => offset >= 0) ?? -1;
+      const excerpt =
+        position > 100
+          ? bodyFor(note)
+              .slice(position - 60, position + 120)
+              .replace(/\s+/g, ' ')
+          : note.excerpt;
       scored.push({
         entryId: `vault:${note.relativePath}`,
         title: note.title,
@@ -419,7 +512,7 @@ export function searchKnowledgeVault(
         folder: note.folder,
         tags: note.tags,
         backlinks: note.backlinks,
-        excerpt: note.excerpt,
+        excerpt,
         score,
         source: 'knowledge_vault',
       });
@@ -432,6 +525,7 @@ export function searchKnowledgeVault(
 export function readVaultNote(
   vaultDir: string,
   relativeOrFilePath: string,
+  indexed?: VaultOverview,
 ): {
   ok: boolean;
   error?: string;
@@ -443,18 +537,20 @@ export function readVaultNote(
   tags?: string[];
   links?: string[];
   backlinks?: string[];
+  backlinkPaths?: string[];
 } {
   const normalizedRoot = path.resolve(String(vaultDir || ''));
   const rawTarget = String(relativeOrFilePath || '').trim();
   if (!normalizedRoot || !rawTarget) {
     return {ok: false, error: 'vault_target_missing'};
   }
-  const overview = scanKnowledgeVault(normalizedRoot);
+  const overview = indexed ?? scanKnowledgeVault(normalizedRoot);
   const candidate = path.isAbsolute(rawTarget)
     ? path.resolve(rawTarget)
     : path.resolve(normalizedRoot, rawTarget.replace(/^[/\\]+/, ''));
   const resolved =
-    candidate === normalizedRoot || candidate.startsWith(normalizedRoot + path.sep)
+    candidate === normalizedRoot ||
+    candidate.startsWith(normalizedRoot + path.sep)
       ? candidate
       : '';
   const matched =
@@ -466,7 +562,7 @@ export function readVaultNote(
         n.relativePath.toLowerCase() === rawTarget.toLowerCase() ||
         n.title.toLowerCase() === rawTarget.toLowerCase(),
     );
-  const filePath = matched?.filePath || (resolved && fs.existsSync(resolved) ? resolved : '');
+  const filePath = matched?.filePath || '';
   if (!filePath || !filePath.startsWith(normalizedRoot + path.sep)) {
     return {ok: false, error: 'vault_note_not_found'};
   }
@@ -486,6 +582,7 @@ export function readVaultNote(
       tags: matched?.tags || [],
       links: matched?.links || extractWikilinks(body),
       backlinks: matched?.backlinks || [],
+      backlinkPaths: matched?.backlinkPaths || [],
     };
   } catch (error) {
     return {
@@ -524,9 +621,7 @@ export function appendVaultTodo(
   const existingOpenNormalized = new Set(
     existing
       .split(/\r?\n/)
-      .map(
-        line => line.match(/^\s*[-*]\s+\[\s\]\s+(.+)$/)?.[1]?.trim() || '',
-      )
+      .map(line => line.match(/^\s*[-*]\s+\[\s\]\s+(.+)$/)?.[1]?.trim() || '')
       .filter(Boolean)
       .map(entry => entry.replace(/\s*·\s*(?:\[\[|https?:).*$/, '').trim()),
   );
@@ -546,7 +641,9 @@ export function appendVaultTodo(
     suffixParts.length ? ` · ${suffixParts.join(' · ')}` : ''
   }`;
   const prefix =
-    existing.endsWith('\n') || existing.length === 0 ? existing : `${existing}\n`;
+    existing.endsWith('\n') || existing.length === 0
+      ? existing
+      : `${existing}\n`;
   fs.writeFileSync(filePath, `${prefix}${line}\n`, 'utf8');
   return {ok: true, filePath, appended: true};
 }
