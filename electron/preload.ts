@@ -340,9 +340,17 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
   vault: {
     overview: () => ipcRenderer.invoke('vault:overview'),
     selectDir: () => ipcRenderer.invoke('vault:select-dir'),
+    manage: (action: string, id?: string) => ipcRenderer.invoke('vault:manage', action, id),
+    search: (query: string, id?: string) => ipcRenderer.invoke('vault:search', query, id),
+    open: (id: string) => ipcRenderer.invoke('vault:open', id),
+    onChanged: (callback: () => void) => {
+      ipcRenderer.on('vault:changed', callback);
+      return () => ipcRenderer.removeListener('vault:changed', callback);
+    },
     readNote: (relativePath: string) =>
       ipcRenderer.invoke('vault:read-note', {relativePath}),
     saveNote: (payload: {
+      vaultId?: string;
       title?: unknown;
       folder?: unknown;
       tags?: unknown;
@@ -350,6 +358,8 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
       body?: unknown;
     }) => ipcRenderer.invoke('vault:save-note', payload),
     toggleTodo: (payload: {
+      vaultId: string;
+      expectedText: string;
       filePath?: unknown;
       lineIndex?: unknown;
       done?: unknown;

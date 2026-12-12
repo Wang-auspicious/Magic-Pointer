@@ -2,10 +2,11 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  scanKnowledgeVault,
+  type VaultOverview,
   type VaultNoteSummary,
 } from './knowledge_vault';
 import {
+  courseVaultOverviews,
   DEFAULT_ATHENAEUM_DIR,
   DEFAULT_PERSISTENCE_DIR,
   ROADSHOW_CS336_COURSE_ID,
@@ -31,6 +32,7 @@ export interface LearnDreamRunOptions {
   courseId?: string;
   persistenceDir?: string;
   athenaeumDir?: string;
+  vaults?: VaultOverview[];
   recentTranscripts?: LearnDreamTranscriptSnippet[];
 }
 
@@ -353,35 +355,9 @@ function deduplicateAndPruneCourse(
 
 function discoverCrossBridges(
   course: LearnCourse,
-  persistenceDir: string,
+  vaults: VaultOverview[],
 ): Array<{fromTitle: string; toTitle: string; toPath: string; insight: string}> {
-  const candidates: VaultNoteSummary[] = [];
-  const seenPaths = new Set<string>();
-
-  if (fs.existsSync(persistenceDir)) {
-    const overview = scanKnowledgeVault(persistenceDir);
-    for (const note of overview.notes) {
-      const resolved = path.resolve(note.filePath);
-      if (!seenPaths.has(resolved)) {
-        seenPaths.add(resolved);
-        candidates.push(note);
-      }
-    }
-  }
-  if (
-    course.vaultDir &&
-    path.resolve(course.vaultDir) !== path.resolve(persistenceDir) &&
-    fs.existsSync(course.vaultDir)
-  ) {
-    const courseOverview = scanKnowledgeVault(course.vaultDir);
-    for (const note of courseOverview.notes) {
-      const resolved = path.resolve(note.filePath);
-      if (!seenPaths.has(resolved)) {
-        seenPaths.add(resolved);
-        candidates.push(note);
-      }
-    }
-  }
+  const candidates = vaults.flatMap(overview => overview.notes);
 
   const bridges: Array<{
     fromTitle: string;
@@ -679,7 +655,10 @@ export function runLearnDreamConsolidation(
     options.recentTranscripts || [],
     nowIso,
   );
-  const crossBridges = discoverCrossBridges(course, persistenceDir);
+  const crossBridges = discoverCrossBridges(
+    course,
+    options.vaults ?? courseVaultOverviews(persistenceDir, course.vaultDir),
+  );
   const nudges = buildStudyNudges(course, crossBridges);
   const memoryFilePath = learnerMemoryFilePath(options.userDataDir, course.id);
 

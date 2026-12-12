@@ -88,6 +88,7 @@ export type ResourceAction =
 export type CollectionBrowserCommand =
   'back' | 'forward' | 'reload' | 'stop' | 'resize' | 'hide';
 export interface ResourceRequest {
+  limit?: number;
   sort?: 'time' | 'importance';
   focus?: string;
   sourceAccount?: string;

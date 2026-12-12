@@ -1045,8 +1045,13 @@ declare global {
     vault?: {
       overview(): Promise<Record<string, unknown>>;
       selectDir(): Promise<Record<string, unknown>>;
+      manage(action: 'activate' | 'detach' | 'refresh', id?: string): Promise<Record<string, unknown>>;
+      search(query: string, id?: string): Promise<Array<{entryId: string; excerpt: string}>>;
+      open(id: string): Promise<boolean>;
+      onChanged(callback: () => void): () => void;
       readNote(relativePath: string): Promise<Record<string, unknown>>;
       saveNote(payload: {
+        vaultId?: string;
         title: string;
         folder?: string;
         tags?: string[];
@@ -1054,6 +1059,8 @@ declare global {
         body: string;
       }): Promise<Record<string, unknown>>;
       toggleTodo(payload: {
+        vaultId: string;
+        expectedText: string;
         filePath: string;
         lineIndex: number;
         done: boolean;

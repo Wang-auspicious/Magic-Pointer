@@ -215,6 +215,50 @@ export class VaultWorkspace {
     }
   }
 
+  watch(onChange: () => void, onError: (error: Error) => void) {
+    const watchers: fs.FSWatcher[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const update = async () => {
+      if (this.loading) {
+        await this.loading;
+      }
+      if (!stopped) {
+        await this.refresh();
+        onChange();
+      }
+    };
+    for (const root of this.roots) {
+      if (!fs.existsSync(root.dir)) {
+        continue;
+      }
+      try {
+        const watcher = fs.watch(root.dir, {recursive: true}, (event, name) => {
+          if (
+            name &&
+            (!name.split(path.sep).every(vaultDirectory) ||
+              (event !== 'rename' && !/\.md$/i.test(name)))
+          ) {
+            return;
+          }
+          clearTimeout(timer);
+          timer = setTimeout(() => void update().catch(onError), 500);
+        });
+        watcher.on('error', onError);
+        watchers.push(watcher);
+      } catch (error) {
+        onError(error as Error);
+      }
+    }
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      for (const watcher of watchers) {
+        watcher.close();
+      }
+    };
+  }
+
   async ready() {
     if (
       !fs.existsSync(this.indexFile) ||
@@ -399,6 +443,15 @@ export class VaultWorkspace {
   }
 
   search(query: string, limit = 12, vaultId?: string) {
+    const updated = new Map<string, number>();
+    if (!query.trim()) {
+      for (const note of this.overview().notes) {
+        updated.set(
+          vaultEntryId(note.vaultId, note.relativePath),
+          note.updatedAt,
+        );
+      }
+    }
     return this.cached()
       .filter(s => !vaultId || s.binding.id === vaultId)
       .flatMap(s =>
@@ -415,7 +468,11 @@ export class VaultWorkspace {
           uri: obsidianLink(s.binding, hit.relativePath),
         })),
       )
-      .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+      .sort((a, b) =>
+        updated.size
+          ? updated.get(b.entryId)! - updated.get(a.entryId)!
+          : b.score - a.score || a.title.localeCompare(b.title),
+      )
       .slice(0, limit);
   }
 

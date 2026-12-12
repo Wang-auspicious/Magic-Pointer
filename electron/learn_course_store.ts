@@ -2366,9 +2366,18 @@ function scoreVaultNoteAgainstCourse(
   };
 }
 
+export function courseVaultOverviews(persistenceDir: string, courseDir?: string): VaultOverview[] {
+  const roots = [persistenceDir];
+  if (courseDir && path.resolve(courseDir) !== persistenceDir &&
+      !path.resolve(courseDir).startsWith(persistenceDir + path.sep)) {
+    roots.push(courseDir);
+  }
+  return roots.filter(dir => fs.existsSync(dir)).map(dir => scanKnowledgeVault(dir));
+}
+
 export function buildLearnNeuralGraph(
   userDataDir: string,
-  options?: {courseId?: string; persistenceDir?: string; athenaeumDir?: string},
+  options?: {courseId?: string; persistenceDir?: string; athenaeumDir?: string; vaults?: VaultOverview[]},
 ): LearnNeuralGraph {
   const persistenceDir = path.resolve(options?.persistenceDir || DEFAULT_PERSISTENCE_DIR);
   const athenaeumDir = path.resolve(options?.athenaeumDir || DEFAULT_ATHENAEUM_DIR);
@@ -2496,32 +2505,14 @@ export function buildLearnNeuralGraph(
     }
   }
 
-  // 4. Vault notes from Persistence (+ course vaultDir if separate)
-  const vaultOverviews: VaultOverview[] = [];
-  if (fs.existsSync(persistenceDir)) {
-    vaultOverviews.push(scanKnowledgeVault(persistenceDir));
-  }
-  if (
-    course.vaultDir &&
-    path.resolve(course.vaultDir) !== persistenceDir &&
-    !path.resolve(course.vaultDir).startsWith(persistenceDir + path.sep) &&
-    fs.existsSync(course.vaultDir)
-  ) {
-    vaultOverviews.push(scanKnowledgeVault(course.vaultDir));
-  }
-
-  const allVaultNotes: VaultNoteSummary[] = [];
-  const seenFilePaths = new Set<string>();
-  for (const ov of vaultOverviews) {
-    for (const note of ov.notes) {
-      const resolved = path.resolve(note.filePath);
-      if (!seenFilePaths.has(resolved)) {
-        seenFilePaths.add(resolved);
-        allVaultNotes.push(note);
-      }
+  const vaultOverviews = options?.vaults ?? courseVaultOverviews(persistenceDir, course.vaultDir);
+  const roots = new Map<string, string>();
+  const allVaultNotes = vaultOverviews.flatMap(overview => {
+    for (const note of overview.notes) {
+      roots.set(note.filePath, overview.vaultDir);
     }
-  }
-
+    return overview.notes;
+  });
   const scoredNotes = allVaultNotes
     .map(note => ({
       note,
@@ -2534,7 +2525,7 @@ export function buildLearnNeuralGraph(
     .filter(item => item.score > 0 || item.note.links.length > 0)
     .slice(0, Math.min(16, maxVaultBudget));
 
-  const vaultIdByKey = new Map<string, string>();
+  const nodeByFile = new Map<string, string>();
   const chosenWithIds: Array<{
     id: string;
     note: VaultNoteSummary;
@@ -2544,30 +2535,29 @@ export function buildLearnNeuralGraph(
   }> = [];
 
   for (const item of chosenVault) {
-    const vId = `vault:${item.note.relativePath}`;
+    const vId = 'vault:' + item.note.filePath;
     addNode({
       id: vId,
-      label: item.note.title,
+      label: vaultOverviews.length > 1
+        ? path.basename(roots.get(item.note.filePath)!) + ' / ' + item.note.title
+        : item.note.title,
       group: 'vault',
       degree: 0,
       sourcePath: item.note.filePath,
       excerpt: item.note.excerpt,
     });
-    vaultIdByKey.set(item.note.title.toLowerCase(), vId);
-    vaultIdByKey.set(
-      path.basename(item.note.relativePath, '.md').toLowerCase(),
-      vId,
-    );
+    nodeByFile.set(path.resolve(item.note.filePath), vId);
     chosenWithIds.push({id: vId, ...item});
   }
 
   for (const item of chosenWithIds) {
-    for (const link of item.note.links) {
-      const targetVaultId = vaultIdByKey.get(link.toLowerCase());
-      if (targetVaultId) {
+    const root = roots.get(item.note.filePath)!;
+    for (const link of item.note.backlinkPaths || []) {
+      const source = nodeByFile.get(path.resolve(root, link));
+      if (source) {
         addEdge({
-          source: item.id,
-          target: targetVaultId,
+          source,
+          target: item.id,
           kind: 'wikilink',
         });
       }
@@ -2585,12 +2575,7 @@ export function buildLearnNeuralGraph(
   // Also preserve explicit cross-bridges discovered in dreamHistory
   for (const dream of course.dreamHistory.slice(-3)) {
     for (const bridge of dream.crossBridges) {
-      const targetVaultId =
-        chosenWithIds.find(
-          v =>
-            path.resolve(v.note.filePath) === path.resolve(bridge.toPath) ||
-            v.note.title === bridge.toTitle,
-        )?.id || vaultIdByKey.get(bridge.toTitle.toLowerCase());
+      const targetVaultId = nodeByFile.get(path.resolve(bridge.toPath));
       const sourceDag =
         course.dag.find(n => n.title === bridge.fromTitle) ||
         course.dag.find(n => n.status === 'current') ||

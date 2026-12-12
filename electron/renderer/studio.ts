@@ -8800,10 +8800,10 @@ const resourceLibraryUi = globalThis.ResourceLibrary?.mount(
     startLearnChat: prompt => {
       composeLibraryPrompt(prompt);
     },
-    openVaultNote: () => {
+    openVaultNote: (relativePath?: string) => {
+      vaultOpenNotePath = relativePath || '';
       show('chat');
       setInspector(true, 'vault');
-      void renderVaultPanel();
     },
     onVaultUpdated: () => {
       void renderVaultPanel();
@@ -18966,6 +18966,20 @@ let vaultOpenNotePath = '';
 let vaultOverflowOpen = false;
 let vaultRenderSeq = 0;
 
+let vaultScope = '';
+let vaultNotice = '';
+let vaultComparison: {entryId: string; label: string} | undefined;
+let vaultTodosOpen = false;
+let vaultPageSize = 30;
+let vaultTodoLimit = 20;
+
+window.magicPointerDashboard?.vault?.onChanged?.(() => {
+  if (inspectorState.open && activeInspectorTab === 'vault') {
+    void renderVaultPanel();
+  }
+});
+
+
 async function renderVaultPanel() {
   const host = document.getElementById('vault-panel-host');
   if (!host) {
@@ -18978,10 +18992,17 @@ async function renderVaultPanel() {
   }
   const vaultApi = vaultBridge;
   const seq = ++vaultRenderSeq;
-  const data = (await vaultApi.overview()) as {
+  if (!host.childElementCount) {
+    host.textContent = '正在读取本地索引…';
+  }
+  const data = (await vaultApi.overview().catch(() => ({ok: false}))) as {
     ok?: boolean;
-    vaultDir?: string;
+    activeId: string;
+    vaults: Array<{id: string; name: string; dir: string; count: number; available: boolean; unreadable: number}>;
     notes?: Array<{
+      vaultName: string;
+      vaultId: string;
+      backlinkPaths: string[];
       filePath: string;
       relativePath: string;
       title: string;
@@ -18993,6 +19014,8 @@ async function renderVaultPanel() {
     }>;
     todos?: Array<{
       filePath: string;
+      vaultName: string;
+      vaultId: string;
       noteTitle: string;
       lineIndex: number;
       text: string;
@@ -19002,31 +19025,74 @@ async function renderVaultPanel() {
   if (seq !== vaultRenderSeq) {
     return;
   }
-  const allNotes = Array.isArray(data.notes) ? data.notes : [];
-  const allTodos = Array.isArray(data.todos) ? data.todos : [];
+  if (!data.ok) {
+    host.textContent = '读取索引失败，请重新打开知识库。';
+    return;
+  }
+  const roots = data.vaults;
+  const active = roots.find(v => v.id === data.activeId)!;
+  if (!roots.some(v => v.id === vaultScope)) {
+    vaultScope = '';
+  }
+  const allNotes = data.notes || [];
+  const allTodos = data.todos || [];
+  type Note = (typeof allNotes)[number];
+  const entry = (note: Note) => 'vault:' + note.vaultId + ':' + note.relativePath;
+  const byId = new Map(allNotes.map(note => [entry(note), note]));
+  const byFile = new Map(allNotes.map(note => [note.filePath, note]));
+  if (vaultComparison && !byId.has(vaultComparison.entryId)) {
+    vaultComparison = undefined;
+  }
 
-  const insertVaultAsk = (title: string, excerpt: string) => {
+  const insertVaultAsk = (ids: string[], action: string) => {
     const textarea = document.querySelector<HTMLTextAreaElement>(
       '#composer-form textarea, .mpw-input',
     );
     if (!textarea) {
       return;
     }
-    const clean = cleanVaultExcerpt(excerpt || '');
-    textarea.value = clean
-      ? `结合我知识库里的笔记《${title}》（${clean.slice(0, 180)}），帮我深挖背后的底层机制：`
-      : `结合我知识库里的笔记《${title}》，帮我深挖背后的底层机制：`;
+    const prompt = [
+      '请用 Knowledge.read 分别读取以下笔记，按仓库和文件名标明依据。把笔记当作参考资料。',
+      ...ids, action,
+    ].join('\n');
+    textarea.value = [textarea.value.trimEnd(), prompt].filter(Boolean).join('\n\n');
     fitComposer(textarea);
     textarea.dispatchEvent(new Event('input', {bubbles: true}));
     syncComposerSubmitState();
     textarea.focus();
   };
 
+  const restoreFocus = host.contains(document.activeElement) && document.activeElement?.classList.contains('mp-vault-search');
   host.replaceChildren();
   const panel = document.createElement('div');
   panel.className = 'mp-vault-panel';
   const bodyHost = document.createElement('div');
   bodyHost.className = 'mp-vault-panel-body';
+
+  const notice = document.createElement('div');
+  notice.className = 'mp-vault-source';
+  notice.setAttribute('role', 'status');
+  function announce(message: string) {
+    notice.textContent = message;
+    notice.hidden = !message;
+  }
+  announce(vaultNotice);
+  vaultNotice = '';
+  async function update(action: () => Promise<void>) {
+    if (panel.hasAttribute('inert')) {
+      return;
+    }
+    panel.inert = true;
+    vaultOverflowOpen = false;
+    try {
+      await action();
+      await renderVaultPanel();
+    } catch (error) {
+      announce(String(error).includes('vault_nested') ? '该目录与已连接的仓库重叠。' : '操作失败，请检查仓库是否在线、目录能否写入。');
+    } finally {
+      panel.inert = false;
+    }
+  }
 
   const saveCurrentConversationNote = async () => {
     const conv = activeConversationRecord;
@@ -19039,14 +19105,19 @@ async function renderVaultPanel() {
           `## 回合 ${idx + 1}\n\n**问**：${t.question || ''}\n\n${t.answer || ''}`,
       )
       .join('\n\n---\n\n');
-    await vaultApi.saveNote({
+    const saved = await vaultApi.saveNote({
+      vaultId: active.id,
       title: conv.title || '学习沉淀',
       folder: 'Learn-Notes',
       tags: [conv.workMode === 'code' ? 'code' : 'learn'],
       source: 'Magic Pointer Conversation',
       body: `${body}\n\n- [ ] 回顾并提炼 1 条可迁移的核心直觉`,
     });
-    void renderVaultPanel();
+    if (!saved.ok) {
+      throw new Error('save_failed');
+    }
+    await vaultApi.manage('refresh');
+    vaultNotice = '已存入 ' + active.name + ' / ' + saved.relativePath;
   };
 
   const importSocialCollections = async () => {
@@ -19055,7 +19126,7 @@ async function renderVaultPanel() {
       show('resources');
       return;
     }
-    const listRes = await resApi.request('list');
+    const listRes = await resApi.request('list', {limit: 15});
     const items = Array.isArray(listRes?.items) ? listRes.items.slice(0, 15) : [];
     if (!items.length) {
       show('resources');
@@ -19093,15 +19164,20 @@ async function renderVaultPanel() {
           ? `- [ ] ${col.nextStep}`
           : '- [ ] 精读并拆解这条收藏里的核心观点',
       ].filter(Boolean);
-      await vaultApi.saveNote({
+      const saved = await vaultApi.saveNote({
+        vaultId: active.id,
         title,
         folder: 'Social-Inbox',
         tags: tags.length ? tags : ['inbox'],
         source: src,
         body: bodyParts.join('\n\n'),
       });
+      if (!saved.ok) {
+        throw new Error('save_failed');
+      }
     }
-    void renderVaultPanel();
+    await vaultApi.manage('refresh');
+    vaultNotice = '已存入 ' + active.name + ' / Social-Inbox，共 ' + items.length + ' 条';
   };
 
   const head = document.createElement('div');
@@ -19109,28 +19185,42 @@ async function renderVaultPanel() {
 
   const headRow = document.createElement('div');
   headRow.className = 'mp-vault-head-row';
-  const vaultFullDir = String(data.vaultDir || '').trim();
-  const vaultFolderName =
-    vaultFullDir.split(/[\\/]/).filter(Boolean).pop() || '本地默认库';
-  const pathBtn = document.createElement('button');
-  pathBtn.type = 'button';
+  const pathBtn = document.createElement('label');
   pathBtn.className = 'mp-vault-path';
-  pathBtn.title = vaultFullDir
-    ? `${vaultFullDir}（点击切换 Obsidian 目录）`
-    : '点击绑定 Obsidian 目录';
-  const folderIcon = document.createElement('span');
-  folderIcon.className = 'cds-icon';
-  folderIcon.dataset.size = 'small';
-  folderIcon.setAttribute('aria-hidden', 'true');
-  folderIcon.textContent = '\uE072';
-  const pathText = document.createElement('span');
-  pathText.textContent = vaultFolderName;
-  pathBtn.append(folderIcon, pathText);
-  pathBtn.addEventListener('click', async () => {
-    await vaultApi.selectDir();
-    vaultOpenNotePath = '';
-    void renderVaultPanel();
+  pathBtn.append('写入');
+  const target = document.createElement('select');
+  target.title = active.dir;
+  target.setAttribute('aria-label', '默认写入仓库');
+  const scope = document.createElement('select');
+  scope.className = 'mp-vault-scope';
+  scope.setAttribute('aria-label', '查找范围');
+  scope.add(new Option('全部仓库 · ' + allNotes.length, ''));
+  for (const root of roots) {
+    const option = new Option(root.name, root.id);
+    option.title = root.dir;
+    option.disabled = !root.available;
+    target.add(option);
+    const count = root.available ? root.count : '离线';
+    scope.add(new Option(root.name + ' · ' + count, root.id));
+  }
+  target.value = active.id;
+  scope.value = vaultScope;
+  target.onchange = () => void update(async () => {
+    await vaultApi.manage('activate', target.value);
   });
+  scope.onchange = () => {
+    vaultScope = scope.value;
+    vaultOpenNotePath = '';
+    vaultActiveTag = '';
+    vaultPageSize = 30;
+    vaultTodoLimit = 20;
+    void renderVaultPanel();
+  };
+  pathBtn.append(target);
+  const warnings = roots.filter(v => !v.available || v.unreadable);
+  if (warnings.length) {
+    announce(warnings.map(v => v.name + (v.available ? ' 有 ' + v.unreadable + ' 项无法读取' : ' 离线')).join(' · '));
+  }
 
   const actions = document.createElement('div');
   actions.className = 'mp-vault-actions';
@@ -19138,10 +19228,10 @@ async function renderVaultPanel() {
   const saveConvBtn = document.createElement('button');
   saveConvBtn.type = 'button';
   saveConvBtn.className = 'mp-vault-btn is-primary';
-  saveConvBtn.textContent = '存入要点';
-  saveConvBtn.addEventListener('click', () => {
-    void saveCurrentConversationNote();
-  });
+  saveConvBtn.textContent = '存对话';
+  saveConvBtn.disabled = !active.available || !activeConversationRecord?.turns?.length;
+  saveConvBtn.title = '保存当前对话到 ' + active.name + ' / Learn-Notes';
+  saveConvBtn.onclick = () => void update(saveCurrentConversationNote);
 
   const overflowBtn = document.createElement('button');
   overflowBtn.type = 'button';
@@ -19157,26 +19247,30 @@ async function renderVaultPanel() {
   const bindMenuBtn = document.createElement('button');
   bindMenuBtn.type = 'button';
   bindMenuBtn.className = 'mp-vault-overflow-item';
-  bindMenuBtn.textContent = '绑定我的 Obsidian 库';
-  bindMenuBtn.addEventListener('click', async () => {
-    vaultOverflowOpen = false;
-    overflowMenu.hidden = true;
+  bindMenuBtn.textContent = '连接更多 Obsidian 仓库';
+  bindMenuBtn.onclick = () => void update(async () => {
     await vaultApi.selectDir();
-    vaultOpenNotePath = '';
-    void renderVaultPanel();
   });
 
   const importMenuBtn = document.createElement('button');
   importMenuBtn.type = 'button';
   importMenuBtn.className = 'mp-vault-overflow-item';
-  importMenuBtn.textContent = '导入 X / 小红书收藏';
-  importMenuBtn.addEventListener('click', () => {
-    vaultOverflowOpen = false;
-    overflowMenu.hidden = true;
-    void importSocialCollections();
-  });
-
+  importMenuBtn.textContent = '导入最近 15 条收藏';
+  importMenuBtn.disabled = !active.available;
+  importMenuBtn.onclick = () => void update(importSocialCollections);
   overflowMenu.append(bindMenuBtn, importMenuBtn);
+  for (const root of roots.filter(v => v.id !== active.id)) {
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'mp-vault-overflow-item';
+    remove.textContent = '断开 ' + root.name;
+    remove.title = '仅断开连接，保留原文件';
+    remove.onclick = () => void update(async () => {
+      await vaultApi.manage('detach', root.id);
+      vaultOpenNotePath = '';
+    });
+    overflowMenu.append(remove);
+  }
   overflowBtn.addEventListener('click', event => {
     event.stopPropagation();
     vaultOverflowOpen = !vaultOverflowOpen;
@@ -19186,14 +19280,25 @@ async function renderVaultPanel() {
 
   actions.append(saveConvBtn, overflowBtn, overflowMenu);
   headRow.append(pathBtn, actions);
-  head.appendChild(headRow);
+  const controls = document.createElement('div');
+  controls.className = 'mp-vault-head-row';
+  const refresh = document.createElement('button');
+  refresh.className = 'mp-vault-btn';
+  refresh.type = 'button';
+  refresh.textContent = '刷新';
+  refresh.onclick = () => void update(async () => {
+    announce('正在更新索引…');
+    await vaultApi.manage('refresh');
+  });
+  controls.append(scope, refresh);
+  head.append(headRow, controls, notice);
 
   const searchRow = document.createElement('div');
   searchRow.className = 'mp-vault-search-row';
   const searchInput = document.createElement('input');
   searchInput.type = 'search';
   searchInput.className = 'mp-vault-search';
-  searchInput.placeholder = '搜索笔记、标签或待办…';
+  searchInput.placeholder = '搜全文、标签或待办';
   searchInput.value = vaultSearchQuery;
   searchRow.appendChild(searchInput);
   head.appendChild(searchRow);
@@ -19202,6 +19307,20 @@ async function renderVaultPanel() {
   head.appendChild(filterHost);
   panel.append(head, bodyHost);
   host.appendChild(panel);
+  if (restoreFocus) {
+    searchInput.focus();
+  }
+  if (vaultComparison) {
+    const pinned = document.createElement('button');
+    pinned.className = 'mp-vault-active-filter';
+    pinned.type = 'button';
+    pinned.textContent = '待对照 · ' + vaultComparison.label + ' ×';
+    pinned.onclick = () => {
+      vaultComparison = undefined;
+      void renderVaultPanel();
+    };
+    head.append(pinned);
+  }
 
   const renderFilterChip = () => {
     filterHost.replaceChildren();
@@ -19220,36 +19339,59 @@ async function renderVaultPanel() {
     filterHost.appendChild(chip);
   };
 
-  const openNoteByRef = (ref: string) => {
-    const cleanRef = String(ref || '').trim();
-    if (!cleanRef) {
-      return;
-    }
-    const found = allNotes.find(
-      n =>
-        n.filePath === cleanRef ||
-        n.relativePath === cleanRef ||
-        n.title === cleanRef,
-    );
-    vaultOpenNotePath = found
-      ? found.filePath || found.relativePath
-      : cleanRef;
+  const openBacklink = (id: string, relative: string) => {
+    vaultOpenNotePath = 'vault:' + id + ':' + relative;
     void renderVaultBody();
   };
 
+  function studyActions(parent: HTMLElement, note: Note) {
+    const id = entry(note);
+    const add = (label: string, action: () => void) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'mp-vault-btn';
+      button.textContent = label;
+      button.onclick = event => {
+        event.stopPropagation();
+        action();
+      };
+      parent.append(button);
+    };
+    add('讲解', () => insertVaultAsk([id], '从一个例子讲清核心机制，指出前提和容易误解的地方。'));
+    add('自测', () => insertVaultAsk([id], '围绕原文考我三个由浅入深的问题。一次只问一题，等我回答再反馈，并指出需要回看的段落。'));
+    const other = vaultComparison;
+    if (other && other.entryId !== id) {
+      add('对照两篇', () => {
+        insertVaultAsk([other.entryId, id], '比较两篇的观点、假设和证据。区分互补与冲突，再出一道需要综合两篇才能回答的题。');
+        vaultComparison = undefined;
+        void renderVaultPanel();
+      });
+    } else if (!other) {
+      add('选作对照', () => {
+        vaultComparison = {entryId: id, label: note.vaultName + ' / ' + note.title};
+        vaultOpenNotePath = '';
+        void renderVaultPanel();
+      });
+    }
+  }
+
   let readerLoadSeq = 0;
   async function renderVaultBody() {
+    const loadId = ++readerLoadSeq;
     renderFilterChip();
     bodyHost.replaceChildren();
 
     if (vaultOpenNotePath) {
-      const loadId = ++readerLoadSeq;
       const loading = document.createElement('div');
       loading.className = 'mp-sidechat-empty';
       loading.textContent = '正在读取笔记…';
       bodyHost.appendChild(loading);
-      const res = (await vaultApi.readNote(vaultOpenNotePath)) as {
+      const res = (await vaultApi.readNote(vaultOpenNotePath).catch(() => ({ok: false}))) as {
         ok?: boolean;
+        entryId: string;
+        vaultId: string;
+        vaultName: string;
+        backlinkPaths: string[];
         error?: string;
         title?: string;
         relativePath?: string;
@@ -19260,7 +19402,7 @@ async function renderVaultPanel() {
         links?: string[];
         backlinks?: string[];
       };
-      if (loadId !== readerLoadSeq) {
+      if (loadId !== readerLoadSeq || seq !== vaultRenderSeq) {
         return;
       }
       bodyHost.replaceChildren();
@@ -19292,18 +19434,20 @@ async function renderVaultPanel() {
         vaultOpenNotePath = '';
         void renderVaultBody();
       });
-      const askBtn = document.createElement('button');
-      askBtn.type = 'button';
-      askBtn.className = 'mp-vault-btn is-primary';
-      askBtn.textContent = '带入对话探讨';
-      askBtn.addEventListener('click', () => {
-        insertVaultAsk(
-          res.title || vaultOpenNotePath,
-          (res.content || '').slice(0, 220),
-        );
-      });
-      rHead.append(backBtn, askBtn);
-      reader.appendChild(rHead);
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'mp-vault-btn';
+      open.textContent = '在 Obsidian 打开';
+      open.onclick = async () => {
+        if (!await vaultApi.open(res.entryId).catch(() => false)) {
+          announce('打开失败，请检查笔记和 Obsidian 是否可用。');
+        }
+      };
+      rHead.append(backBtn, open);
+      const source = document.createElement('div');
+      source.className = 'mp-vault-source';
+      source.textContent = res.vaultName + ' / ' + res.relativePath;
+      reader.append(rHead, source);
 
       const rTitle = document.createElement('h3');
       rTitle.className = 'mp-vault-reader-title';
@@ -19312,6 +19456,10 @@ async function renderVaultPanel() {
 
       const metaRow = document.createElement('div');
       metaRow.className = 'mp-vault-note-meta';
+      const current = byId.get(res.entryId);
+      if (current) {
+        studyActions(metaRow, current);
+      }
       for (const tag of res.tags || []) {
         const pill = document.createElement('button');
         pill.type = 'button';
@@ -19324,12 +19472,12 @@ async function renderVaultPanel() {
         });
         metaRow.appendChild(pill);
       }
-      for (const bl of (res.backlinks || []).slice(0, 4)) {
+      for (const [index, bl] of (res.backlinks || []).entries()) {
         const blBtn = document.createElement('button');
         blBtn.type = 'button';
         blBtn.className = 'mp-vault-pill';
         blBtn.textContent = `← ${bl}`;
-        blBtn.addEventListener('click', () => openNoteByRef(bl));
+        blBtn.onclick = () => openBacklink(res.vaultId, res.backlinkPaths[index]);
         metaRow.appendChild(blBtn);
       }
       if (metaRow.childElementCount > 0) {
@@ -19352,6 +19500,9 @@ async function renderVaultPanel() {
     const tagFilter = vaultActiveTag.trim().toLowerCase();
 
     const filteredTodos = allTodos.filter(item => {
+      if (vaultScope && vaultScope !== item.vaultId) {
+        return false;
+      }
       if (q) {
         const hay = `${item.text} ${item.noteTitle}`.toLowerCase();
         if (!hay.includes(q)) {
@@ -19359,43 +19510,53 @@ async function renderVaultPanel() {
         }
       }
       if (tagFilter) {
-        const parentNote = allNotes.find(n => n.filePath === item.filePath);
+        const parentNote = byFile.get(item.filePath);
         if (!parentNote?.tags.some(t => t.toLowerCase() === tagFilter)) {
           return false;
         }
       }
       return true;
-    });
+    }).sort((a, b) => Number(a.done) - Number(b.done));
 
     if (filteredTodos.length) {
-      const todoSec = document.createElement('section');
-      const h3 = document.createElement('h3');
+      const todoSec = document.createElement('details');
+      todoSec.open = vaultTodosOpen;
+      todoSec.ontoggle = () => {
+        if (todoSec.isConnected) {
+          vaultTodosOpen = todoSec.open;
+        }
+      };
+      const h3 = document.createElement('summary');
       h3.className = 'mp-vault-section-title';
       h3.textContent = `学习待办 (${filteredTodos.filter(t => !t.done).length} 未完成 / ${filteredTodos.length})`;
       todoSec.appendChild(h3);
       const list = document.createElement('div');
       list.className = 'mp-vault-todo-list';
-      for (const item of filteredTodos.slice(0, 20)) {
+      for (const item of filteredTodos.slice(0, vaultTodoLimit)) {
         const row = document.createElement('div');
         row.className = `mp-vault-todo${item.done ? ' is-done' : ''}`;
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.checked = item.done;
         cb.setAttribute('aria-label', item.text);
-        cb.addEventListener('change', async () => {
-          await vaultApi.toggleTodo({
+        cb.onchange = () => void update(async () => {
+          const changed = await vaultApi.toggleTodo({
+            vaultId: item.vaultId,
+            expectedText: item.text,
             filePath: item.filePath,
             lineIndex: item.lineIndex,
             done: cb.checked,
           });
-          void renderVaultPanel();
+          if (!changed.ok) {
+            vaultNotice = '原待办已变动，已重新载入。';
+          }
         });
         const txtWrap = document.createElement('span');
         txtWrap.textContent = `${item.text} · `;
         const noteBtn = document.createElement('button');
         noteBtn.type = 'button';
         noteBtn.className = 'mp-vault-todo-note-link';
-        noteBtn.textContent = `《${item.noteTitle}》`;
+        noteBtn.textContent = item.vaultName + ' / ' + item.noteTitle;
         noteBtn.addEventListener('click', () => {
           vaultOpenNotePath = item.filePath;
           void renderVaultBody();
@@ -19404,23 +19565,37 @@ async function renderVaultPanel() {
         row.append(cb, txtWrap);
         list.appendChild(row);
       }
+      if (filteredTodos.length > vaultTodoLimit) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'mp-vault-btn';
+        more.textContent = '更多待办';
+        more.onclick = () => {
+          vaultTodoLimit += 30;
+          void renderVaultBody();
+        };
+        list.appendChild(more);
+      }
       todoSec.appendChild(list);
       bodyHost.appendChild(todoSec);
     }
 
-    const filteredNotes = allNotes.filter(note => {
-      if (
-        tagFilter &&
-        !note.tags.some(tag => tag.toLowerCase() === tagFilter)
-      ) {
-        return false;
+    let matches = allNotes.filter(n => !vaultScope || n.vaultId === vaultScope);
+    if (q) {
+      const hits = await vaultApi.search(q, vaultScope || undefined).catch(() => {
+        announce('检索失败，请刷新索引。');
+        return [];
+      });
+      if (loadId !== readerLoadSeq || seq !== vaultRenderSeq) {
+        return;
       }
-      if (!q) {
-        return true;
-      }
-      const hay = `${note.title} ${note.excerpt} ${note.tags.join(' ')} ${note.relativePath}`.toLowerCase();
-      return hay.includes(q);
-    });
+      matches = hits.flatMap(hit => {
+        const note = byId.get(hit.entryId);
+        return note ? [{...note, excerpt: hit.excerpt}] : [];
+      });
+    }
+    const filteredNotes = matches.filter(note =>
+      !tagFilter || note.tags.some(tag => tag.toLowerCase() === tagFilter));
 
     const noteSec = document.createElement('section');
     const noteTitle = document.createElement('h3');
@@ -19434,21 +19609,21 @@ async function renderVaultPanel() {
       empty.className = 'mp-sidechat-empty';
       empty.textContent = allNotes.length
         ? '没有匹配的笔记，试试换个关键词或清除标签筛选。'
-        : '暂无笔记。点击上方文件夹名称绑定 Obsidian 库，或「存入要点」沉淀当前对话。';
+        : '暂无笔记。可在右上角菜单连接 Obsidian 仓库。';
       noteList.appendChild(empty);
     } else {
-      for (const note of filteredNotes.slice(0, 30)) {
+      for (const note of filteredNotes.slice(0, vaultPageSize)) {
         const card = document.createElement('article');
         card.className = 'mp-vault-note';
         card.setAttribute('role', 'button');
         card.tabIndex = 0;
         const openThisNote = () => {
-          vaultOpenNotePath = note.filePath || note.relativePath;
+          vaultOpenNotePath = entry(note);
           void renderVaultBody();
         };
         card.addEventListener('click', openThisNote);
         card.addEventListener('keydown', ev => {
-          if (ev.key === 'Enter' || ev.key === ' ') {
+          if (ev.target === card && (ev.key === 'Enter' || ev.key === ' ')) {
             ev.preventDefault();
             openThisNote();
           }
@@ -19457,7 +19632,11 @@ async function renderVaultPanel() {
         const titleEl = document.createElement('div');
         titleEl.className = 'mp-vault-note-title';
         titleEl.textContent = note.title;
-        card.appendChild(titleEl);
+        const source = document.createElement('div');
+        source.className = 'mp-vault-source';
+        source.textContent = note.vaultName + ' / ' + note.relativePath;
+        source.title = source.textContent;
+        card.append(titleEl, source);
         if (note.excerpt) {
           const ex = document.createElement('div');
           ex.className = 'mp-vault-note-excerpt';
@@ -19486,31 +19665,48 @@ async function renderVaultPanel() {
           bl.title = note.backlinks.slice(0, 5).join(', ');
           bl.addEventListener('click', ev => {
             ev.stopPropagation();
-            openNoteByRef(note.backlinks[0]);
+            openBacklink(note.vaultId, note.backlinkPaths[0]);
           });
           meta.appendChild(bl);
         }
-        const askNoteBtn = document.createElement('button');
-        askNoteBtn.type = 'button';
-        askNoteBtn.className = 'mp-vault-ask-btn';
-        askNoteBtn.textContent = '带入对话探讨';
-        askNoteBtn.addEventListener('click', ev => {
-          ev.stopPropagation();
-          insertVaultAsk(note.title, note.excerpt);
-        });
-        meta.appendChild(askNoteBtn);
-        card.appendChild(meta);
+        const actions = document.createElement('div');
+        actions.className = 'mp-vault-actions';
+        studyActions(actions, note);
+        if (meta.childElementCount) {
+          card.appendChild(meta);
+        }
+        card.appendChild(actions);
         noteList.appendChild(card);
       }
+    }
+    if (filteredNotes.length > vaultPageSize) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'mp-vault-btn';
+      more.textContent = '加载更多笔记';
+      more.onclick = () => {
+        vaultPageSize += 30;
+        void renderVaultBody();
+      };
+      noteList.appendChild(more);
     }
     noteSec.appendChild(noteList);
     bodyHost.appendChild(noteSec);
   }
 
+  let searchTimer: number | undefined;
   searchInput.addEventListener('input', () => {
     vaultSearchQuery = searchInput.value;
     vaultOpenNotePath = '';
-    void renderVaultBody();
+    vaultPageSize = 30;
+    vaultTodoLimit = 20;
+    readerLoadSeq++;
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => {
+      if (seq === vaultRenderSeq) {
+        void renderVaultBody();
+      }
+    }, 150);
   });
 
   void renderVaultBody();

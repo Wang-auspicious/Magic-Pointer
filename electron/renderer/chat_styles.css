@@ -6257,12 +6257,50 @@ body[data-ds-dark-theme] .mpw-model-more-panel {
   position: relative;
 }
 
+.mp-vault-panel select {
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  font: inherit;
+  color: var(--mp-text);
+  background: var(--mp-page);
+  border: 1px solid var(--mp-rule);
+  border-radius: 7px;
+  text-overflow: ellipsis;
+}
+
+.mp-vault-scope {
+  flex: 1;
+}
+
+.mp-vault-source {
+  color: var(--cds-text-secondary, var(--mp-text-secondary));
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mp-vault-note .mp-vault-source {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-vault-panel summary {
+  cursor: pointer;
+}
+
+.mp-vault-panel button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .mp-vault-path {
+  flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 180px;
-  padding: 4px 8px;
+  padding: 0;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -6464,6 +6502,7 @@ body[data-ds-dark-theme] .mpw-model-more-panel {
 }
 
 .mp-vault-note-title {
+  overflow-wrap: anywhere;
   font-size: 13.5px;
   font-weight: 500;
   color: var(--mp-text);

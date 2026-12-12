@@ -450,19 +450,22 @@ export function searchVaultOverview(
     return pattern ? text.search(pattern) : text.indexOf(term);
   };
   const normalizedRoot = overview.vaultDir;
-  const maxResults = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
+  const maxResults = Math.max(1, Math.floor(Number(limit) || 10));
   const scored: VaultSearchHit[] = [];
   for (const note of notes) {
     const titleLower = [note.title, note.relativePath, ...(note.aliases || [])]
       .join(' ')
       .toLowerCase();
     const tagsLower = note.tags.map(t => t.toLowerCase()).join(' ');
-    let contentLower = '';
-    try {
-      contentLower = bodyFor(note).toLowerCase();
-    } catch {
-      contentLower = note.excerpt.toLowerCase();
+    let content = note.excerpt;
+    if (rawQuery) {
+      try {
+        content = bodyFor(note);
+      } catch {
+        // A file can be moved between listing and reading it.
+      }
     }
+    const contentLower = content.toLowerCase();
     let score = 0;
     if (!rawQuery) {
       score = 1;
@@ -501,7 +504,7 @@ export function searchVaultOverview(
           .find(offset => offset >= 0) ?? -1;
       const excerpt =
         position > 100
-          ? bodyFor(note)
+          ? content
               .slice(position - 60, position + 120)
               .replace(/\s+/g, ' ')
           : note.excerpt;
@@ -518,7 +521,9 @@ export function searchVaultOverview(
       });
     }
   }
-  scored.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+  if (rawQuery) {
+    scored.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+  }
   return scored.slice(0, maxResults);
 }
 

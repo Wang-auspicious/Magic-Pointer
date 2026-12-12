@@ -268,13 +268,8 @@ const {
   CuLiveOverlayWindow,
   formatRecordedTourMarkdown,
 } = require('./cu_live_overlay');
-const {
-  readVaultNote,
-  scanKnowledgeVault,
-  saveVaultNote,
-  toggleVaultTodo,
-  appendVaultTodo,
-} = require('./knowledge_vault');
+import {VaultWorkspace} from './vault_workspace';
+import {saveVaultNote, toggleVaultTodo, appendVaultTodo} from './knowledge_vault';
 const {
   ensureRoadshowCs336Course,
   listLearnCourses,
@@ -7654,7 +7649,7 @@ ipcMain.handle(
       });
       let vaultPath: string | undefined;
       if (raw.saveToVault !== false) {
-        const vaultDir = activeKnowledgeVaultDir();
+        const vaultDir = studyVaults.destination().dir;
         if (vaultDir) {
           const saved = saveVaultNote(vaultDir, {
             title: `${section} - ${quote.slice(0, 28)}`,
@@ -10704,7 +10699,7 @@ ipcMain.handle(
         const recent: Array<{title: string; projectId: string; summary?: string}> =
           conversations().list(12);
         const focus = input.focus || recent.map(item => item.title).join(' · ');
-        const vaultOverview = scanKnowledgeVault(activeKnowledgeVaultDir());
+        const vaultOverview = (await studyVaults.ready()).overview();
         const learningContext = buildLearningGoalContext({
           threads: recent,
           vault: vaultOverview,
@@ -10728,7 +10723,7 @@ ipcMain.handle(
           string,
           ReturnType<typeof enrichResourceForLearning>
         > = {};
-        const enrichedItems = ordered.map((item: any) => {
+        const enrichedItems = ordered.slice(0, input.limit).map((item: any) => {
           const bridge = enrichResourceForLearning(item, learningContext);
           learningBridge[item.id] = bridge;
           return {
@@ -10961,10 +10956,10 @@ ipcMain.handle(
         }
         const recent: Array<{title: string; summary?: string}> =
           conversations().list(6);
-        const vaultDir = activeKnowledgeVaultDir();
+        const vaultDir = studyVaults.destination().dir;
         const learningContext = buildLearningGoalContext({
           threads: recent,
-          vault: scanKnowledgeVault(vaultDir),
+          vault: await writingVaultOverview(vaultDir),
         });
         const enrichment = enrichResourceForLearning(
           {
@@ -10987,25 +10982,21 @@ ipcMain.handle(
         );
         const saved = saveVaultNote(vaultDir, {
           title: built.title,
-          content: built.markdown,
+          body: built.markdown,
           source: postUrl || entry.collection?.url || 'resources',
           tags: built.tags,
         });
-        return {
-          ok: saved.ok,
-          vaultResult: saved,
-          ...(saved.ok ? {} : {error: saved.error || 'save_to_vault_failed'}),
-        };
+        return {ok: saved.ok, vaultResult: saved};
       }
       if (raw.action === 'add-vault-todo') {
         const id = String(input.id || '');
         const entry = service.list().find((item: any) => item.id === id);
         const recent: Array<{title: string; summary?: string}> =
           conversations().list(6);
-        const vaultDir = activeKnowledgeVaultDir();
+        const vaultDir = studyVaults.destination().dir;
         const learningContext = buildLearningGoalContext({
           threads: recent,
-          vault: scanKnowledgeVault(vaultDir),
+          vault: await writingVaultOverview(vaultDir),
         });
         const enrichment = entry
           ? enrichResourceForLearning(entry, learningContext)
@@ -11057,7 +11048,7 @@ ipcMain.handle(
           conversations().list(6);
         const learningContext = buildLearningGoalContext({
           threads: recent,
-          vault: scanKnowledgeVault(activeKnowledgeVaultDir()),
+          vault: (await studyVaults.ready()).overview(),
         });
         const enrichment = enrichResourceForLearning(
           {
@@ -16331,24 +16322,32 @@ ipcMain.handle('cu-overlay:stop', async () => {
   return {ok: true, state};
 });
 
-function vaultConfigPath(): string {
-  return path.join(FABRIC_DATA_DIR, 'vault-config.json');
+const studyVaults = new VaultWorkspace(FABRIC_DATA_DIR);
+let stopVaultWatch: (() => void) | undefined;
+
+function watchStudyVaults() {
+  stopVaultWatch?.();
+  stopVaultWatch = studyVaults.watch(() => {
+    if (dashboardWindow && !dashboardWindow.isDestroyed()) {
+      dashboardWindow.webContents.send('vault:changed');
+    }
+  }, error => log('vault watch: ' + error.message));
 }
 
+app.whenReady().then(() => {
+  watchStudyVaults();
+  setTimeout(() => {
+    void studyVaults.refresh().catch(error => log('vault refresh: ' + String(error)));
+  }, 3500).unref();
+});
+app.once('will-quit', () => stopVaultWatch?.());
+
 function activeKnowledgeVaultDir(): string {
-  try {
-    const cfg = JSON.parse(fs.readFileSync(vaultConfigPath(), 'utf8'));
-    if (cfg && typeof cfg.vaultDir === 'string' && cfg.vaultDir.trim() && fs.existsSync(cfg.vaultDir)) {
-      return cfg.vaultDir.trim();
-    }
-  } catch {
-    /* fall through to default local vault */
-  }
-  const fallback = path.join(FABRIC_DATA_DIR, 'knowledge-vault');
-  try {
-    fs.mkdirSync(fallback, {recursive: true});
-  } catch {}
-  return fallback;
+  return studyVaults.active().dir;
+}
+
+async function writingVaultOverview(dir: string) {
+  return (await studyVaults.ready()).overviews().find(overview => overview.vaultDir === dir);
 }
 
 async function generateAutoConversationTitle(
@@ -16396,8 +16395,45 @@ ipcMain.handle('vault:overview', async (event: Electron.IpcMainInvokeEvent) => {
   if (!isDashboardSender(event)) {
     return {ok: false, error: 'unauthorized_vault_sender'};
   }
-  const dir = activeKnowledgeVaultDir();
-  return {ok: true, ...scanKnowledgeVault(dir)};
+  return {ok: true, ...(await studyVaults.ready()).overview()};
+});
+
+ipcMain.handle('vault:manage', async (event: Electron.IpcMainInvokeEvent,
+  action: string, id: string) => {
+  if (!isDashboardSender(event)) {
+    return {ok: false, error: 'unauthorized_vault_sender'};
+  }
+  if (action === 'activate') {
+    studyVaults.activate(id);
+  } else if (action === 'detach') {
+    studyVaults.detach(id);
+  } else if (action !== 'refresh') {
+    return {ok: false, error: 'unknown_action'};
+  }
+  watchStudyVaults();
+  await studyVaults.refresh();
+  return {ok: true};
+});
+
+ipcMain.handle('vault:search', async (event: Electron.IpcMainInvokeEvent,
+  query: string, id?: string) => {
+  if (!isDashboardSender(event)) {
+    return [];
+  }
+  return (await studyVaults.ready()).search(query, Number.MAX_SAFE_INTEGER, id)
+    .map(({entryId, excerpt}) => ({entryId, excerpt}));
+});
+
+ipcMain.handle('vault:open', async (event: Electron.IpcMainInvokeEvent, id: string) => {
+  if (!isDashboardSender(event)) {
+    return false;
+  }
+  const note = (await studyVaults.ready()).read(id);
+  if (!note.ok) {
+    return false;
+  }
+  await shell.openExternal(note.uri);
+  return true;
 });
 
 ipcMain.handle(
@@ -16409,8 +16445,7 @@ ipcMain.handle(
     if (!isDashboardSender(event)) {
       return {ok: false, error: 'unauthorized_vault_sender'};
     }
-    const dir = activeKnowledgeVaultDir();
-    return readVaultNote(dir, String(payload.relativePath || ''));
+    return (await studyVaults.ready()).read(String(payload.relativePath || ''));
   },
 );
 
@@ -16426,12 +16461,10 @@ ipcMain.handle('vault:select-dir', async (event: Electron.IpcMainInvokeEvent) =>
   if (picked.canceled || !picked.filePaths?.length) {
     return {ok: false, canceled: true};
   }
-  const vaultDir = picked.filePaths[0];
-  try {
-    fs.mkdirSync(FABRIC_DATA_DIR, {recursive: true});
-    fs.writeFileSync(vaultConfigPath(), JSON.stringify({vaultDir}, null, 2), 'utf8');
-  } catch {}
-  return {ok: true, ...scanKnowledgeVault(vaultDir)};
+  studyVaults.bind(picked.filePaths[0]);
+  watchStudyVaults();
+  await studyVaults.refresh();
+  return {ok: true};
 });
 
 ipcMain.handle(
@@ -16439,6 +16472,7 @@ ipcMain.handle(
   async (
     event: Electron.IpcMainInvokeEvent,
     payload: {
+      vaultId?: string;
       title?: unknown;
       folder?: unknown;
       tags?: unknown;
@@ -16449,7 +16483,7 @@ ipcMain.handle(
     if (!isDashboardSender(event)) {
       return {ok: false, error: 'unauthorized_vault_sender'};
     }
-    const dir = activeKnowledgeVaultDir();
+    const dir = studyVaults.destination(payload.vaultId).dir;
     const tags = Array.isArray(payload.tags)
       ? payload.tags.map(t => String(t))
       : [];
@@ -16460,7 +16494,7 @@ ipcMain.handle(
       source: String(payload.source || 'Magic Pointer'),
       body: String(payload.body || ''),
     });
-    return {...saved, overview: scanKnowledgeVault(dir)};
+    return saved;
   },
 );
 
@@ -16468,19 +16502,21 @@ ipcMain.handle(
   'vault:toggle-todo',
   async (
     event: Electron.IpcMainInvokeEvent,
-    payload: {filePath?: unknown; lineIndex?: unknown; done?: unknown} = {},
+    payload: {vaultId?: string; expectedText?: string; filePath?: unknown; lineIndex?: unknown; done?: unknown} = {},
   ) => {
     if (!isDashboardSender(event)) {
       return {ok: false, error: 'unauthorized_vault_sender'};
     }
-    const dir = activeKnowledgeVaultDir();
+    const dir = studyVaults.destination(payload.vaultId).dir;
     const res = toggleVaultTodo(
       dir,
       String(payload.filePath || ''),
       Number(payload.lineIndex),
       Boolean(payload.done),
+      payload.expectedText,
     );
-    return {...res, overview: scanKnowledgeVault(dir)};
+    await studyVaults.refresh();
+    return res;
   },
 );
 
@@ -16700,7 +16736,10 @@ ipcMain.handle(
     }
     try {
       const courseId = String(payload.courseId || '').trim() || undefined;
-      const graph = buildLearnNeuralGraph(FABRIC_DATA_DIR, {courseId});
+      const graph = buildLearnNeuralGraph(FABRIC_DATA_DIR, {
+        courseId,
+        vaults: (await studyVaults.ready()).overviews(),
+      });
       return {ok: true, graph};
     } catch (error) {
       return {
@@ -16730,6 +16769,7 @@ ipcMain.handle(
       const courseId = String(payload.courseId || '').trim() || undefined;
       const dream = runLearnDreamConsolidation({
         userDataDir: FABRIC_DATA_DIR,
+        vaults: (await studyVaults.ready()).overviews(),
         ...(courseId ? {courseId} : {}),
       });
       const resolvedId =
