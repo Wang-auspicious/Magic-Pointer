@@ -363,7 +363,7 @@ function renderSettings() {
     ${pages
       .map(
         page => `<button type="button" class="settings-nav-item${!settingsQuery && page.id === activeSettingsPage ? ' is-on' : ''}"
-      data-settings-page="${escSetting(page.id)}"${page.ref ? ` data-ref="${escSetting(page.ref)}" title="${escSetting(page.ref)}"` : ''}>${settingIcon(page.icon)}<span>${escSetting(page.title)}</span></button>`,
+      data-settings-page="${escSetting(page.id)}"${page.ref ? ` data-ref="${escSetting(page.ref)}"` : ''}>${settingIcon(page.icon)}<span>${escSetting(page.title)}</span></button>`,
       )
       .join('')}
   </section>`,

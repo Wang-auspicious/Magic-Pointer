@@ -153,6 +153,7 @@ function resolveActiveModelRuntimeConfig(
     model: String(profile.model || ''),
     apiMode: String(profile.apiMode || ''),
     credential,
+    ...(profile.sourceRef ? {sourceRef: String(profile.sourceRef)} : {}),
     headers:
       profile.headers && typeof profile.headers === 'object'
         ? profile.headers

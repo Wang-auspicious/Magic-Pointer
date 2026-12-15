@@ -10,6 +10,10 @@ declare global {
           | 'testModelConnection'
           | 'modelsCatalog'
           | 'listModelConnectionModels'
+          | 'discoverLocalModels'
+          | 'quickConnectModel'
+          | 'removeModelConnection'
+          | 'setDefaultModelConnection'
         > | null,
         onSaved: (
           response: import('../model_connection').ModelConnectionResponse,
@@ -23,49 +27,134 @@ window.ModelConnections = (() => {
   type Input = import('../model_connection').ModelConnectionInput;
   type Profile = import('../model_connection').ConnectedModelProfile;
   type Response = import('../model_connection').ModelConnectionResponse;
+  type DiscoveredSource =
+    import('../local_model_discovery').DiscoveredModelSource;
   type Api = Pick<
     MagicPointerDashboardApi,
     | 'connectModel'
     | 'testModelConnection'
     | 'modelsCatalog'
     | 'listModelConnectionModels'
+    | 'discoverLocalModels'
+    | 'quickConnectModel'
+    | 'removeModelConnection'
+    | 'setDefaultModelConnection'
   >;
 
   const presets: Record<
     string,
     {name: string; url: string; mode: Input['apiMode']; model: string}
   > = {
+    magpie: {
+      name: 'Magpie 本地网关',
+      url: 'http://127.0.0.1:3425/v1',
+      mode: 'chat-completions',
+      model: 'auto/deepseek-v4.1-flash',
+    },
     'opencode-go': {
       name: 'OpenCode Go',
       url: 'https://opencode.ai/zen/go/v1',
       mode: 'chat-completions',
       model: 'deepseek-v4.1-flash',
     },
+    'opencode-zen': {
+      name: 'OpenCode Zen',
+      url: 'https://opencode.ai/zen/v1',
+      mode: 'chat-completions',
+      model: '',
+    },
+    deepseek: {
+      name: 'DeepSeek',
+      url: 'https://api.deepseek.com/v1',
+      mode: 'chat-completions',
+      model: 'deepseek-chat',
+    },
+    openrouter: {
+      name: 'OpenRouter',
+      url: 'https://openrouter.ai/api/v1',
+      mode: 'chat-completions',
+      model: 'anthropic/claude-sonnet-4.6',
+    },
     openai: {
       name: 'OpenAI',
       url: 'https://api.openai.com/v1',
       mode: 'responses',
-      model: '',
+      model: 'gpt-5.4',
     },
     anthropic: {
       name: 'Anthropic',
       url: 'https://api.anthropic.com/v1',
       mode: 'messages',
+      model: 'claude-sonnet-4-6',
+    },
+    moonshot: {
+      name: 'Kimi / Moonshot',
+      url: 'https://api.moonshot.cn/v1',
+      mode: 'chat-completions',
+      model: 'kimi-k2.5',
+    },
+    zhipu: {
+      name: '智谱 GLM',
+      url: 'https://open.bigmodel.cn/api/paas/v4',
+      mode: 'chat-completions',
+      model: 'glm-5-turbo',
+    },
+    qwen: {
+      name: '通义千问 Qwen',
+      url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      mode: 'chat-completions',
+      model: 'qwen-max',
+    },
+    minimax: {
+      name: 'MiniMax',
+      url: 'https://api.minimaxi.com/v1',
+      mode: 'chat-completions',
+      model: 'MiniMax-M2.5',
+    },
+    siliconflow: {
+      name: '硅基流动 SiliconFlow',
+      url: 'https://api.siliconflow.cn/v1',
+      mode: 'chat-completions',
+      model: 'deepseek-ai/DeepSeek-V3',
+    },
+    groq: {
+      name: 'Groq',
+      url: 'https://api.groq.com/openai/v1',
+      mode: 'chat-completions',
+      model: 'openai/gpt-oss-120b',
+    },
+    xai: {
+      name: 'xAI Grok',
+      url: 'https://api.x.ai/v1',
+      mode: 'chat-completions',
+      model: 'grok-4',
+    },
+    google: {
+      name: 'Google Gemini',
+      url: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      mode: 'chat-completions',
+      model: 'gemini-2.5-pro',
+    },
+    ollama: {
+      name: 'Ollama 本地',
+      url: 'http://127.0.0.1:11434/v1',
+      mode: 'local',
+      model: '',
+    },
+    lmstudio: {
+      name: 'LM Studio 本地',
+      url: 'http://127.0.0.1:1234/v1',
+      mode: 'local',
       model: '',
     },
     custom: {
-      name: 'OpenAI compatible',
+      name: '自定义 OpenAI 兼容',
       url: '',
       mode: 'chat-completions',
       model: '',
     },
-    local: {
-      name: 'Local model',
-      url: 'http://localhost:11434/v1',
-      mode: 'local',
-      model: '',
-    },
   };
+
   let draft: Input | null = null;
   let busy = false;
   let message = '';
@@ -78,6 +167,12 @@ window.ModelConnections = (() => {
   let modelsLoading = false;
   let discoveryVersion = 0;
 
+  let localSources: DiscoveredSource[] = [];
+  let scanningLocal = false;
+  let scanDone = false;
+  let armedRemoveId = '';
+  let armedRemoveTimer: ReturnType<typeof setTimeout> | undefined;
+
   const t = (en: string, zh: string): string =>
     document.documentElement.lang.startsWith('zh') ? zh : en;
   const escape = (value: unknown): string =>
@@ -88,8 +183,8 @@ window.ModelConnections = (() => {
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
-  function fresh(provider = 'opencode-go'): Input {
-    const preset = presets[provider];
+  function fresh(provider = 'deepseek'): Input {
+    const preset = presets[provider] || presets.custom;
     return {
       displayName: preset.name,
       provider,
@@ -101,6 +196,14 @@ window.ModelConnections = (() => {
     };
   }
 
+  function clearArmedRemove(): void {
+    armedRemoveId = '';
+    if (armedRemoveTimer) {
+      clearTimeout(armedRemoveTimer);
+      armedRemoveTimer = undefined;
+    }
+  }
+
   function mount(
     container: HTMLElement,
     settings: Record<string, any>,
@@ -109,6 +212,7 @@ window.ModelConnections = (() => {
   ): void {
     const profiles: Profile[] = settings.models?.profiles || [];
     const defaultId = settings.models?.defaultProfileId;
+
     const modelChoices = (input: Input): string[] => {
       const profile = profiles.find(
         item =>
@@ -137,6 +241,166 @@ window.ModelConnections = (() => {
         ? [...known, input.model]
         : known;
     };
+
+    const runLocalScan = async (): Promise<void> => {
+      if (!api?.discoverLocalModels || scanningLocal) {
+        return;
+      }
+      scanningLocal = true;
+      redraw?.();
+      try {
+        const res = await api.discoverLocalModels();
+        if (res?.ok && Array.isArray(res.sources)) {
+          localSources = res.sources;
+        }
+      } catch {
+        // Non-fatal: manual connection remains available.
+      } finally {
+        scanningLocal = false;
+        scanDone = true;
+        redraw?.();
+      }
+    };
+
+    const runQuickConnect = async (
+      sourceRefs: string[],
+      makeDefault = false,
+    ): Promise<void> => {
+      if (busy || !api?.quickConnectModel || !sourceRefs.length) {
+        return;
+      }
+      busy = true;
+      failed = false;
+      message =
+        sourceRefs.length > 1
+          ? t(
+              `Connecting ${sourceRefs.length} local sources…`,
+              `正在一键接入 ${sourceRefs.length} 个本机模型来源…`,
+            )
+          : t('Connecting and syncing models…', '正在一键接入并同步模型列表…');
+      redraw?.();
+      let saved: Response | undefined;
+      try {
+        const response = await api.quickConnectModel({
+          sourceRefs,
+          makeDefault,
+        });
+        if (!response?.ok) {
+          throw new Error(
+            response?.error ||
+              t('Could not connect the selected source.', '接入失败，请重试。'),
+          );
+        }
+        failed = false;
+        const count = response.connectedCount || sourceRefs.length;
+        message =
+          count > 1
+            ? t(
+                `Connected ${count} local model sources. Switch models anytime in chat.`,
+                `已一键整合 ${count} 个本机模型来源，可直接在聊天框切换全部模型。`,
+              )
+            : t(
+                'Connected and synced. Its models are now ready in chat.',
+                '已接入并自动同步密钥，模型现可在对话中直接使用。',
+              );
+        saved = response;
+      } catch (error) {
+        failed = true;
+        message = error instanceof Error ? error.message : String(error);
+      } finally {
+        busy = false;
+        if (saved) {
+          onSaved(saved);
+        } else {
+          redraw?.();
+        }
+      }
+    };
+
+    const renderDiscoverySection = (): string => {
+      if (!api?.discoverLocalModels) {
+        return '';
+      }
+      const actionable = localSources.filter(s => s.status !== 'connected');
+      const rows = localSources
+        .map(source => {
+          const badges: string[] = [
+            `<span class="mc-badge">${escape(source.sourceApp)}</span>`,
+          ];
+          if (source.liveOnline) {
+            badges.push(
+              `<span class="mc-badge mc-badge-live">${t('Live', '运行中')}</span>`,
+            );
+          }
+          if (source.status === 'key_updated') {
+            badges.push(
+              `<span class="mc-badge mc-badge-warn">${t('New key found', '检测到新 Key')}</span>`,
+            );
+          }
+          const metaBits = [
+            source.models.length > 1
+              ? t(
+                  `${source.models.length} models`,
+                  `${source.models.length} 个模型`,
+                )
+              : source.defaultModel,
+            source.keyHint && source.keyHint !== 'Local'
+              ? source.keyHint
+              : source.baseUrl,
+          ].filter(Boolean);
+          const actionHtml =
+            source.status === 'connected'
+              ? `<span class="mc-synced-pill">${t('Synced', '已接入')}</span>`
+              : `<button type="button" class="${source.status === 'key_updated' ? 'mc-btn-accent' : 'mc-btn-primary'}" data-model-quick-connect="${escape(source.sourceRef)}" ${busy ? 'disabled' : ''}>${
+                  source.status === 'key_updated'
+                    ? t('Sync key', '同步新 Key')
+                    : t('Connect', '一键接入')
+                }</button>`;
+          return `<div class="mc-discover-row">
+            <div class="mc-discover-info">
+              <div class="mc-discover-title">
+                <strong>${escape(source.displayName)}</strong>
+                ${badges.join('')}
+              </div>
+              <small>${escape(metaBits.join(' · '))}</small>
+            </div>
+            <div class="mc-discover-action">${actionHtml}</div>
+          </div>`;
+        })
+        .join('');
+
+      return `<div class="mc-card">
+        <div class="mc-card-head">
+          <div>
+            <h3>${t('Detected on this computer', '本机已发现的 Agent 与模型')}</h3>
+            <p class="mc-sub">${t(
+              'Zero-setup import from Magpie, OpenCode, Pi, Claude Code, Codex, and Ollama. Linked keys stay in sync automatically.',
+              '自动识别 Magpie、OpenCode、Pi、Claude Code、Codex 与 Ollama 配置，一键整合且密钥自动跟随更新。',
+            )}</p>
+          </div>
+          <div class="mc-head-actions">
+            ${
+              actionable.length > 1
+                ? `<button type="button" class="mc-btn-primary" data-model-connect-all ${busy ? 'disabled' : ''}>${t(`Connect all (${actionable.length})`, `一键全部接入 (${actionable.length})`)}</button>`
+                : ''
+            }
+            <button type="button" class="mc-btn-ghost" data-model-rescan ${scanningLocal || busy ? 'disabled' : ''}>${scanningLocal ? t('Scanning…', '扫描中…') : t('Rescan', '重新扫描')}</button>
+          </div>
+        </div>
+        <div class="mc-discover-list">${
+          rows ||
+          `<p class="mc-empty">${
+            scanningLocal && !scanDone
+              ? t('Scanning local agent configurations…', '正在扫描本机 Agent 与本地模型…')
+              : t(
+                  'No local agent configs found yet. Sign in to OpenCode / Magpie / Ollama or add an API key below.',
+                  '暂未扫描到已登录的本机 Agent 配置，可在下方粘贴任意服务商 API Key。',
+                )
+          }</p>`
+        }</div>
+      </div>`;
+    };
+
     const render = (): void => {
       if (!container.isConnected) {
         return;
@@ -154,25 +418,72 @@ window.ModelConnections = (() => {
         ['text', 'password'].includes(active.type)
           ? [active.selectionStart, active.selectionEnd]
           : null;
+
       container.className = 'model-connections';
       container.innerHTML = `<section aria-label="${t('Model connections', '模型连接')}">
-        <div class="model-connections-heading"><h3>${t('Connections', '已连接服务')}</h3>
-        <button type="button" data-model-add ${busy ? 'disabled' : ''}>${t('Add connection', '添加连接')}</button></div>
-        <div class="model-connections-list">${
-          profiles
-            .map(
-              profile => `<div class="model-connection-row">
-          <div><strong>${escape(profile.displayName)}</strong>${profile.id === defaultId ? `<span class="model-connection-default">${t('Default', '默认')}</span>` : ''}
-          <small>${escape(profile.model)}</small></div>
-          <button type="button" data-model-edit="${escape(profile.id)}" ${busy ? 'disabled' : ''}>${t('Change model', '更换模型')}</button>
-        </div>`,
-            )
-            .join('') ||
-          `<p class="model-connection-hint">${t('Connect a provider to start using Magic Pointer.', '连接模型服务后即可使用 Magic Pointer。')}</p>`
-        }</div>
-        ${draft ? formMarkup(draft, modelChoices(draft)) : ''}
+        ${renderDiscoverySection()}
+        <div class="mc-card">
+          <div class="mc-card-head">
+            <div>
+              <h3>${t('Connected providers', '已接入的模型服务')}</h3>
+              <p class="mc-sub">${t(
+                'Models from every connected provider appear together in the chat switcher.',
+                '所有已接入来源的模型都会汇总到聊天输入框的模型菜单中，随时一键切换。',
+              )}</p>
+            </div>
+            <button type="button" data-model-add ${busy ? 'disabled' : ''}>+ ${t('Add API key', '手动添加 Key')}</button>
+          </div>
+          <div class="model-connections-list">${
+            profiles
+              .map(profile => {
+                const isDefault = profile.id === defaultId;
+                const modelCount = Array.isArray(profile.models)
+                  ? profile.models.length
+                  : 0;
+                const syncBadge = profile.sourceLabel
+                  ? `<span class="mc-badge">${t(`Auto-sync · ${profile.sourceLabel}`, `跟随 ${profile.sourceLabel}`)}</span>`
+                  : '';
+                const subline = [
+                  profile.model,
+                  modelCount > 1
+                    ? t(`${modelCount} models`, `共 ${modelCount} 个模型`)
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+                const isArmed = armedRemoveId === profile.id;
+                return `<div class="model-connection-row">
+                  <div class="mc-discover-info">
+                    <div class="mc-discover-title">
+                      <strong>${escape(profile.displayName)}</strong>
+                      ${isDefault ? `<span class="model-connection-default">${t('Default', '默认')}</span>` : ''}
+                      ${syncBadge}
+                    </div>
+                    <small>${escape(subline)}</small>
+                  </div>
+                  <div class="mc-row-actions">
+                    ${
+                      !isDefault && api?.setDefaultModelConnection
+                        ? `<button type="button" class="mc-btn-ghost" data-model-set-default="${escape(profile.id)}" ${busy ? 'disabled' : ''}>${t('Set default', '设为默认')}</button>`
+                        : ''
+                    }
+                    <button type="button" data-model-edit="${escape(profile.id)}" ${busy ? 'disabled' : ''}>${t('Change model', '更换模型')}</button>
+                    ${
+                      api?.removeModelConnection && profiles.length > 1
+                        ? `<button type="button" class="mc-btn-ghost mc-btn-danger ${isArmed ? 'is-armed' : ''}" data-model-remove="${escape(profile.id)}" ${busy ? 'disabled' : ''}>${isArmed ? t('Confirm remove', '确认移除') : t('Remove', '移除')}</button>`
+                        : ''
+                    }
+                  </div>
+                </div>`;
+              })
+              .join('') ||
+            `<p class="model-connection-hint">${t('Connect a provider above or add an API key to start using Magic Pointer.', '在上方一键接入本机来源，或手动添加 API Key 即可使用 Magic Pointer。')}</p>`
+          }</div>
+          ${draft ? formMarkup(draft, modelChoices(draft)) : ''}
+        </div>
         <p class="model-connection-status" role="status" data-error="${failed}" ${message ? '' : 'hidden'}>${escape(message)}</p>
       </section>`;
+
       const form = container.querySelector<HTMLFormElement>('form');
       const credential = form?.elements.namedItem(
         'credential',
@@ -180,6 +491,100 @@ window.ModelConnections = (() => {
       if (credential) {
         credential.value = draft?.credential || '';
       }
+
+      container
+        .querySelector('[data-model-rescan]')
+        ?.addEventListener('click', () => {
+          void runLocalScan();
+        });
+
+      container
+        .querySelector('[data-model-connect-all]')
+        ?.addEventListener('click', () => {
+          const refs = localSources
+            .filter(s => s.status !== 'connected')
+            .map(s => s.sourceRef);
+          void runQuickConnect(refs, !defaultId);
+        });
+
+      container
+        .querySelectorAll<HTMLButtonElement>('[data-model-quick-connect]')
+        .forEach(button => {
+          button.addEventListener('click', () => {
+            const ref = button.dataset.modelQuickConnect;
+            if (ref) {
+              void runQuickConnect([ref], !defaultId);
+            }
+          });
+        });
+
+      container
+        .querySelectorAll<HTMLButtonElement>('[data-model-set-default]')
+        .forEach(button => {
+          button.addEventListener('click', async () => {
+            const id = button.dataset.modelSetDefault;
+            if (!id || busy || !api?.setDefaultModelConnection) {
+              return;
+            }
+            busy = true;
+            render();
+            try {
+              const response = await api.setDefaultModelConnection(id);
+              if (!response?.ok) {
+                throw new Error(response?.error || t('Update failed.', '切换默认失败。'));
+              }
+              failed = false;
+              message = t('Default provider updated.', '已切换默认模型服务。');
+              busy = false;
+              onSaved(response);
+            } catch (error) {
+              busy = false;
+              failed = true;
+              message = error instanceof Error ? error.message : String(error);
+              redraw?.();
+            }
+          });
+        });
+
+      container
+        .querySelectorAll<HTMLButtonElement>('[data-model-remove]')
+        .forEach(button => {
+          button.addEventListener('click', async () => {
+            const id = button.dataset.modelRemove;
+            if (!id || busy || !api?.removeModelConnection) {
+              return;
+            }
+            if (armedRemoveId !== id) {
+              clearArmedRemove();
+              armedRemoveId = id;
+              armedRemoveTimer = setTimeout(() => {
+                clearArmedRemove();
+                redraw?.();
+              }, 4000);
+              render();
+              return;
+            }
+            clearArmedRemove();
+            busy = true;
+            render();
+            try {
+              const response = await api.removeModelConnection(id);
+              if (!response?.ok) {
+                throw new Error(response?.error || t('Remove failed.', '移除失败。'));
+              }
+              failed = false;
+              message = t('Connection removed.', '已移除该模型连接。');
+              busy = false;
+              onSaved(response);
+            } catch (error) {
+              busy = false;
+              failed = true;
+              message = error instanceof Error ? error.message : String(error);
+              redraw?.();
+            }
+          });
+        });
+
       container
         .querySelector('[data-model-add]')
         ?.addEventListener('click', () => {
@@ -192,6 +597,7 @@ window.ModelConnections = (() => {
           message = '';
           render();
         });
+
       container
         .querySelectorAll<HTMLButtonElement>('[data-model-edit]')
         .forEach(button => {
@@ -209,6 +615,8 @@ window.ModelConnections = (() => {
               baseUrl: profile.baseUrl,
               model: profile.model,
               apiMode: profile.apiMode,
+              sourceRef: profile.sourceRef,
+              sourceLabel: profile.sourceLabel,
               makeDefault: profile.id === defaultId,
               useLocalOpenCode: false,
             };
@@ -221,6 +629,7 @@ window.ModelConnections = (() => {
             render();
           });
         });
+
       form?.addEventListener('input', event => {
         draft = readForm(form, draft!);
         if (
@@ -243,6 +652,7 @@ window.ModelConnections = (() => {
           status.hidden = true;
         }
       });
+
       form
         ?.querySelector('[name="preset"]')
         ?.addEventListener('change', event => {
@@ -260,6 +670,7 @@ window.ModelConnections = (() => {
           discoveryVersion++;
           render();
         });
+
       form
         ?.querySelector('[data-model-choice]')
         ?.addEventListener('change', event => {
@@ -272,9 +683,11 @@ window.ModelConnections = (() => {
               ?.focus();
           }
         });
+
       form?.querySelector('details')?.addEventListener('toggle', event => {
         advancedOpen = (event.target as HTMLDetailsElement).open;
       });
+
       form?.addEventListener(
         'invalid',
         event => {
@@ -285,6 +698,7 @@ window.ModelConnections = (() => {
         },
         true,
       );
+
       form
         ?.querySelector('[data-model-discover]')
         ?.addEventListener('click', async () => {
@@ -354,6 +768,7 @@ window.ModelConnections = (() => {
             }
           }
         });
+
       form
         ?.querySelector('[name="useLocalOpenCode"]')
         ?.addEventListener('change', () => render());
@@ -369,6 +784,7 @@ window.ModelConnections = (() => {
           message = '';
           render();
         });
+
       const submit = async (test: boolean): Promise<void> => {
         if (busy || !draft || !form?.reportValidity()) {
           return;
@@ -426,6 +842,7 @@ window.ModelConnections = (() => {
           }
         }
       };
+
       form?.addEventListener('submit', event => {
         event.preventDefault();
         void submit(false);
@@ -433,6 +850,7 @@ window.ModelConnections = (() => {
       form
         ?.querySelector('[data-model-test]')
         ?.addEventListener('click', () => void submit(true));
+
       const focusTarget = focusName
         ? form?.elements.namedItem(focusName)
         : null;
@@ -450,8 +868,10 @@ window.ModelConnections = (() => {
         }
       }
     };
+
     redraw = render;
     render();
+    void runLocalScan();
     void api
       ?.modelsCatalog?.()
       .then(response => {
@@ -485,7 +905,7 @@ window.ModelConnections = (() => {
         .join('')}</select></label>
       ${input.apiMode !== 'local' ? `<label>${t('API key', 'API 密钥')}<input name="credential" type="password" autocomplete="new-password" placeholder="${input.profileId ? t('Leave blank to keep the saved key', '留空以保留已存密钥') : t('Paste your provider API key', '粘贴服务商 API 密钥')}"></label>` : `<p class="model-connection-hint">${t('Local models do not need an API key.', '本地模型无需 API 密钥。')}</p>`}
       ${models.length && !manualModel ? `<label>${t('Model', '模型')}<select name="model" data-model-choice>${models.map(model => `<option value="${escape(model)}" ${model === input.model ? 'selected' : ''}>${escape(model)}</option>`).join('')}<option value="__custom__">${t('Other model…', '其他模型…')}</option></select></label>` : field('model', t('Model', '模型'), t('Choose or enter a model', '选择或输入模型名称'))}
-      <button type="button" class="model-connection-discover" data-model-discover ${modelsLoading ? 'disabled' : ''}>${modelsLoading ? t('Fetching models…', '正在获取模型…') : t('Fetch models', '获取模型')}</button>
+      <button type="button" class="model-connection-discover" data-model-discover ${modelsLoading ? 'disabled' : ''}>${modelsLoading ? t('Fetching models…', '正在获取模型…') : t('Fetch models', '获取模型列表')}</button>
       <details class="model-connection-advanced" ${advancedOpen ? 'open' : ''}><summary>${t('Advanced', '高级设置')}</summary><div>
       ${field('displayName', t('Connection name', '连接名称'))}
       ${field('baseUrl', t('Service address', '服务地址'), 'https://…/v1')}

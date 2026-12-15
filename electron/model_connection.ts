@@ -13,6 +13,9 @@ export interface ModelConnectionInput {
   apiMode: NonNullable<ModelConfig['apiMode']>;
   credential?: string;
   useLocalOpenCode?: boolean;
+  sourceRef?: string;
+  sourceLabel?: string;
+  models?: Array<Record<string, unknown>>;
   makeDefault?: boolean;
 }
 
@@ -24,6 +27,7 @@ export interface ModelConnectionResponse {
   modelStatus?: Record<string, unknown>;
   latencyMs?: number;
   usedBackend?: string;
+  connectedCount?: number;
 }
 
 export interface ConnectedModelProfile {
@@ -36,6 +40,8 @@ export interface ConnectedModelProfile {
   apiMode: NonNullable<ModelConfig['apiMode']>;
   credentialRef: string;
   enabled: boolean;
+  sourceRef?: string;
+  sourceLabel?: string;
   headers?: Record<string, string>;
   models?: Array<Record<string, unknown>>;
   overrides: Record<string, string>;
@@ -154,7 +160,9 @@ export function prepareModelConnection(
   if (input.useLocalOpenCode) {
     if (
       endpoint.hostname !== 'opencode.ai' ||
-      !/^\/zen\/go\/v1\/?$/.test(endpoint.pathname)
+      !/^\/(?:zen|inference)\/go(?:\/(?:openai\/v1|v1|anthropic))?\/?$/.test(
+        endpoint.pathname,
+      )
     ) {
       throw new Error(
         'The local OpenCode Go account can only connect to the OpenCode Go endpoint.',
@@ -176,6 +184,28 @@ export function prepareModelConnection(
   }
   const sameRoute =
     previous?.baseUrl === baseUrl && previous.apiMode === input.apiMode;
+  const sourceRef =
+    input.sourceRef !== undefined
+      ? String(input.sourceRef || '').trim() || undefined
+      : input.useLocalOpenCode
+        ? 'opencode:opencode-go'
+        : sameRoute
+          ? previous?.sourceRef
+          : undefined;
+  const sourceLabel =
+    input.sourceLabel !== undefined
+      ? String(input.sourceLabel || '').trim() || undefined
+      : input.useLocalOpenCode
+        ? 'OpenCode'
+        : sameRoute
+          ? previous?.sourceLabel
+          : undefined;
+  const models =
+    Array.isArray(input.models) && input.models.length
+      ? input.models
+      : sameRoute
+        ? previous.models || []
+        : [];
   const profile: ConnectedModelProfile = {
     ...(previous || {}),
     schemaVersion: 1,
@@ -187,8 +217,10 @@ export function prepareModelConnection(
     apiMode: input.apiMode,
     credentialRef,
     enabled: true,
+    ...(sourceRef ? {sourceRef} : {}),
+    ...(sourceLabel ? {sourceLabel} : {}),
     headers: sameRoute ? previous.headers || {} : {},
-    models: sameRoute ? previous.models || [] : [],
+    models,
     overrides: previous?.overrides || {audioInput: 'auto', toolCalls: 'auto'},
     resolved: {
       audioInput: 'unknown',
@@ -198,6 +230,12 @@ export function prepareModelConnection(
       checkedAt: '',
     },
   };
+  if (!sourceRef) {
+    delete profile.sourceRef;
+  }
+  if (!sourceLabel) {
+    delete profile.sourceLabel;
+  }
   const config: ModelConfig = {...profile, credential: local ? '' : credential};
   return {settings, profile, config, previous};
 }
@@ -259,4 +297,102 @@ export function saveModelConnection(
     }
   }
   return {profile, settings: stores.settings.load()};
+}
+
+export function setDefaultModelConnection(
+  profileId: string,
+  stores: ConnectionStores,
+) {
+  const settings = stores.settings.load();
+  const profiles = settings.models?.profiles || [];
+  const target = profiles.find(item => item.id === profileId);
+  if (!target) {
+    throw new Error('This model connection no longer exists.');
+  }
+  stores.settings.save({
+    ...settings,
+    models: {
+      ...settings.models,
+      defaultProfileId: target.id,
+      profiles,
+    },
+  });
+  return {profile: target, settings: stores.settings.load()};
+}
+
+export function removeModelConnection(
+  profileId: string,
+  stores: ConnectionStores,
+) {
+  const settings = stores.settings.load();
+  const profiles = settings.models?.profiles || [];
+  const target = profiles.find(item => item.id === profileId);
+  if (!target) {
+    throw new Error('This model connection no longer exists.');
+  }
+  const nextProfiles = profiles.filter(item => item.id !== profileId);
+  const nextDefaultProfileId =
+    settings.models.defaultProfileId === profileId
+      ? nextProfiles[0]?.id || null
+      : settings.models.defaultProfileId;
+  stores.settings.save({
+    ...settings,
+    models: {
+      ...settings.models,
+      defaultProfileId: nextDefaultProfileId,
+      profiles: nextProfiles,
+    },
+  });
+  if (
+    target.credentialRef &&
+    !nextProfiles.some(item => item.credentialRef === target.credentialRef)
+  ) {
+    try {
+      stores.credentials.delete(target.credentialRef);
+    } catch {
+      // Ignore credential cleanup failure after profile removal.
+    }
+  }
+  return {removedId: profileId, settings: stores.settings.load()};
+}
+
+export function syncProfileCredential(
+  profileId: string,
+  newCredential: string,
+  stores: ConnectionStores,
+  sourceMeta?: {sourceRef?: string; sourceLabel?: string},
+): {updated: boolean; settings: ConnectionSettings} {
+  const key = String(newCredential || '').trim();
+  const settings = stores.settings.load();
+  const profiles = settings.models?.profiles || [];
+  const target = profiles.find(item => item.id === profileId);
+  if (!target || !key || target.apiMode === 'local') {
+    return {updated: false, settings};
+  }
+  const ref =
+    target.credentialRef || `credential:model:${target.id}:${randomUUID()}`;
+  const current = stores.credentials.get(ref);
+  if (
+    current === key &&
+    (!sourceMeta?.sourceRef || target.sourceRef === sourceMeta.sourceRef)
+  ) {
+    return {updated: false, settings};
+  }
+  stores.credentials.set(ref, key);
+  const nextProfile: ConnectedModelProfile = {
+    ...target,
+    credentialRef: ref,
+    ...(sourceMeta?.sourceRef ? {sourceRef: sourceMeta.sourceRef} : {}),
+    ...(sourceMeta?.sourceLabel ? {sourceLabel: sourceMeta.sourceLabel} : {}),
+  };
+  stores.settings.save({
+    ...settings,
+    models: {
+      ...settings.models,
+      profiles: profiles.map(item =>
+        item.id === profileId ? nextProfile : item,
+      ),
+    },
+  });
+  return {updated: true, settings: stores.settings.load()};
 }

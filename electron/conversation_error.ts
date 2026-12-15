@@ -13,6 +13,12 @@ function formatBackendErrorDetail(raw: string): string {
   if (/^model_request_timeout$/i.test(detail)) {
     return '模型响应超时（上游流式连接长时间无响应，已自动重试仍未恢复），可直接点击重试。';
   }
+  if (/^http_401\b/i.test(detail)) {
+    if (/api_key_expired/i.test(detail)) {
+      return '模型 API 密钥已过期（HTTP 401）。请打开「设置 → 账号与模型」点击「同步新 Key」或重新一键接入本机 Agent 账户。';
+    }
+    return '模型接口鉴权失败（HTTP 401）。请检查 API 密钥是否有效，或在「设置 → 账号与模型」中一键同步本机 Agent 账户。';
+  }
   if (/^http_429\b|rate_limit/i.test(detail)) {
     return '模型接口触发限流（HTTP 429，已自动退避重试仍受限），请稍候几秒后点击重试。';
   }

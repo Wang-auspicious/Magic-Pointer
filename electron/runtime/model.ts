@@ -11,6 +11,8 @@ export interface ModelConfig {
   headers?: Record<string, string>;
   effort?: string;
   sessionId?: string;
+  sourceRef?: string;
+  refreshCredential?: () => Promise<string | null> | string | null;
   models?: Json[];
   defaultContextWindow?: number;
   defaultMaxTokens?: number;
@@ -235,12 +237,47 @@ function modelHeaders(
   const target = new URL(base);
   if (
     target.hostname === 'opencode.ai' &&
-    target.pathname.startsWith('/zen/go/')
+    (target.pathname.startsWith('/zen/go/') ||
+      target.pathname.startsWith('/inference/go/'))
   ) {
     headers.set('x-opencode-session', config.sessionId || sessionId);
     headers.set('User-Agent', 'MagicPointer');
   }
   return headers;
+}
+
+async function resolveRefreshedCredential(
+  config: ModelConfig,
+  baseUrl: string,
+): Promise<string | null> {
+  const current = String(config.credential || '').trim();
+  if (typeof config.refreshCredential === 'function') {
+    try {
+      const next = String((await config.refreshCredential()) || '').trim();
+      if (next && next !== current) {
+        return next;
+      }
+    } catch {
+      // Fall through to local store lookup if custom refresher fails.
+    }
+  }
+  try {
+    const discovery =
+      require('../local_model_discovery') as typeof import('../local_model_discovery');
+    if (config.sourceRef) {
+      const fromRef = discovery.resolveLocalSourceByRefSync(config.sourceRef);
+      if (fromRef?.credential && fromRef.credential !== current) {
+        return fromRef.credential;
+      }
+    }
+    const fresh = discovery.findFreshLocalCredentialForEndpoint(baseUrl, current);
+    if (fresh?.credential && fresh.credential !== current) {
+      return fresh.credential;
+    }
+  } catch {
+    // Local discovery module unavailable or no fresher local credential found.
+  }
+  return null;
 }
 
 export function modelProviderId(baseUrl: string): string {
@@ -272,11 +309,23 @@ export async function listModels(
     if (!entries.length) {
       try {
         const url = `${base}${mode === 'messages' && !base.endsWith('/v1') ? '/v1' : ''}/models`;
-        const response = await send(url, {
-          headers: modelHeaders(config, mode, base),
+        let activeConfig = config;
+        let response = await send(url, {
+          headers: modelHeaders(activeConfig, mode, base),
           signal: AbortSignal.timeout(5000),
           redirect: 'manual',
         });
+        if (response.status === 401 && mode !== 'local') {
+          const refreshed = await resolveRefreshedCredential(activeConfig, base);
+          if (refreshed) {
+            activeConfig = {...activeConfig, credential: refreshed};
+            response = await send(url, {
+              headers: modelHeaders(activeConfig, mode, base),
+              signal: AbortSignal.timeout(5000),
+              redirect: 'manual',
+            });
+          }
+        }
         if (!response.ok) {
           throw new Error(`gateway /models HTTP ${response.status}`);
         }
@@ -1335,6 +1384,8 @@ export async function streamModel(
     body.stream_options = {include_usage: true};
   }
   let optionalRetry = true;
+  let authRefreshed = false;
+  let activeConfig = config;
   let timeoutAttempts = 0;
   let httpAttempts = 0;
   let transportAttempts = 0;
@@ -1379,12 +1430,12 @@ export async function streamModel(
     try {
       signal.throwIfAborted();
       armIdleTimer(firstByteTimeoutMs);
-      const response = await (request.fetch || fetch)(endpoint(config), {
+      const response = await (request.fetch || fetch)(endpoint(activeConfig), {
         method: 'POST',
         headers: modelHeaders(
-          config,
+          activeConfig,
           mode,
-          config.baseUrl || 'https://api.openai.com/v1',
+          activeConfig.baseUrl || 'https://api.openai.com/v1',
         ),
         body: JSON.stringify(body),
         signal,
@@ -1395,10 +1446,22 @@ export async function streamModel(
       );
       if (!response.ok) {
         const detail = (await response.text())
-          .split(config.credential || '\0')
+          .split(activeConfig.credential || '\0')
           .join('[redacted]')
           .replace(/<[^>]*>/g, ' ')
           .slice(0, 500);
+        if (response.status === 401 && !authRefreshed && mode !== 'local') {
+          const refreshed = await resolveRefreshedCredential(
+            activeConfig,
+            activeConfig.baseUrl || 'https://api.openai.com/v1',
+          );
+          if (refreshed) {
+            authRefreshed = true;
+            activeConfig = {...activeConfig, credential: refreshed};
+            clearIdleTimer();
+            continue;
+          }
+        }
         if (
           /context.{0,35}(length|limit|window|exceed)|too many tokens|maximum.{0,20}tokens/i.test(
             detail,
@@ -1619,7 +1682,8 @@ export async function requestText(config: ModelConfig, request: TextRequest) {
     mode === 'messages' || mode === 'responses'
       ? `${base}${base.endsWith('/v1') ? '' : '/v1'}/${mode}`
       : `${base}/chat/completions`;
-  const headers = modelHeaders(config, mode, base);
+  let headers = modelHeaders(config, mode, base);
+  let textAuthRefreshed = false;
   const content = `${request.prompt.trim() || '解释当前选中的内容'}${request.context ? `\n\n${request.context}` : ''}`;
   const system =
     request.system ||
@@ -1726,6 +1790,18 @@ export async function requestText(config: ModelConfig, request: TextRequest) {
       continue;
     }
     if (!response.ok) {
+      if (response.status === 401 && !textAuthRefreshed && mode !== 'local') {
+        const refreshed = await resolveRefreshedCredential(
+          config,
+          config.baseUrl || 'https://api.openai.com/v1',
+        );
+        if (refreshed) {
+          textAuthRefreshed = true;
+          config = {...config, credential: refreshed};
+          headers = modelHeaders(config, mode, base);
+          continue;
+        }
+      }
       recordHealth(request.healthFile, config, response.status, detail);
       if (response.status >= 500 && ++retries < attempts) {
         continue;

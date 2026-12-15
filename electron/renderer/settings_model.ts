@@ -42,10 +42,6 @@
     label,
   });
 
-  /* Stable-keyed English copy for the settings UI. Call sites use
-   * formatSettingLabel(id, params); the future locale pass keys zh-CN
-   * off these ids without touching render code. Values here are the
-   * exact strings the contract tests assert. */
   const SETTINGS_UI_LABELS: Record<string, string> = Object.freeze({
     'model.notConfigured': 'Not configured',
     'model.waitingProfile': 'Waiting for model profile',
@@ -93,7 +89,8 @@
     id: string,
     params?: Record<string, string | number>,
   ) {
-    let text = SETTINGS_UI_LABELS[id] ?? id;
+    const template = SETTINGS_UI_LABELS[id] ?? id;
+    let text = typeof studioLabel === 'function' ? studioLabel(template) : template;
     if (params) {
       for (const name of Object.keys(params)) {
         text = text.split(`{${name}}`).join(String(params[name]));
@@ -801,7 +798,26 @@
   }
 
   const SettingsModel = {
-    SETTINGS_PAGES,
+    get SETTINGS_PAGES() {
+      if (typeof studioLabel !== 'function' || getStudioLanguage() === 'en') {
+        return SETTINGS_PAGES;
+      }
+      return SETTINGS_PAGES.map(page => ({
+        ...page,
+        title: studioLabel(page.title),
+        group: studioLabel(page.group),
+        description: studioLabel(page.description),
+        sections: page.sections.map(section => ({
+          title: studioLabel(section.title),
+          rows: section.rows.map(row => ({
+            ...row,
+            label: studioLabel(row.label),
+            description: row.description && studioLabel(row.description),
+            options: row.options?.map(option => ({...option, label: studioLabel(option.label)})),
+          })),
+        })),
+      }));
+    },
     SETTINGS_UI_LABELS,
     formatSettingLabel,
     modelInfoValue,

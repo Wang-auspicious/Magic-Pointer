@@ -41,6 +41,8 @@ interface ModelProfile {
   transport?: string;
   headers?: Record<string, string>;
   models?: Array<Record<string, unknown>>;
+  sourceRef?: string;
+  sourceLabel?: string;
 }
 
 interface ScopedGrant {
@@ -363,6 +365,12 @@ function validateModels(
         : {}),
       ...(Array.isArray(raw.models)
         ? {models: raw.models.map(entry => ({...entry}))}
+        : {}),
+      ...(typeof raw.sourceRef === 'string' && raw.sourceRef.trim()
+        ? {sourceRef: raw.sourceRef.trim()}
+        : {}),
+      ...(typeof raw.sourceLabel === 'string' && raw.sourceLabel.trim()
+        ? {sourceLabel: raw.sourceLabel.trim()}
         : {}),
       overrides,
       resolved,
