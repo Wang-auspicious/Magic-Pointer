@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 
+require('../electron/renderer/locale').applyStudioLanguage('en');
 const chat = require('../electron/renderer/chat_view');
 function nodes(root: any, name: string): any[] {
   if (typeof root?.getAttribute !== 'function') return [];
@@ -24,14 +25,15 @@ test('modern thinking uses the original Step label, default expansion and adjace
       running,
       `step-${running}`,
     );
-    assert.equal(text(nodes(root, 'mp-chat-title')[0]), 'Thought process');
-    assert.equal(root.getAttribute('data-open'), 'true');
+    const label = running ? 'Thinking…' : 'Thought process';
+    assert.equal(text(nodes(root, 'mp-chat-title')[0]), label);
+    assert.equal(root.getAttribute('data-open'), String(running));
     assert.equal(nodes(root, 'mp-chat-summary').length, 0);
     assert.equal(nodes(root, 'mp-chat-leading').length, 0);
     const toggle = nodes(root, 'mp-chat-think-toggle')[0];
     assert.equal(toggle.tagName.toLowerCase(), 'button');
-    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-    assert.equal(toggle.getAttribute('aria-label'), 'Thought process');
+    assert.equal(toggle.getAttribute('aria-expanded'), String(running));
+    assert.equal(toggle.getAttribute('aria-label'), label);
     const toolbar = nodes(root, 'mp-chat-think-actions')[0];
     assert.equal(toolbar.getAttribute('role'), 'toolbar');
     assert.equal(toolbar.getAttribute('aria-label'), 'Thinking actions');
@@ -54,7 +56,7 @@ test('blank Step reasoning stays absent and an explicit closed state overrides t
     chat
       .thinkNode('Different turn', false, 'other-step')
       .getAttribute('data-open'),
-    'true',
+    'false',
   );
   chat.expansion.clear();
 });

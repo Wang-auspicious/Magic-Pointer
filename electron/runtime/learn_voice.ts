@@ -12,7 +12,7 @@ import {
   type VoiceExcerpt,
 } from './learn_voice_bank';
 
-export const LEARN_PROMPT_VERSION = 'learn-v6.0-real-mentor-memory-20261127';
+export const LEARN_PROMPT_VERSION = 'learn-conversation-20261215';
 
 export interface LearnCourseMemoryInput {
   courseTitle?: string;
@@ -332,13 +332,13 @@ export const CORE_LEARN_SYSTEM = [
   '- 用户明确要“完整大纲 / 全部清单 / 详细推导 / 写笔记 / 逐段精读”时，一次给足，仍保持人话与大实话视角。',
   '- 讲高维矩阵、复杂公式、多轮 Agent 循环或系统状态机时，严禁只讲抽象概念或用“以此类推/略”跳步；必须先用极小但一字不省、从头到尾的实数张量或完整多轮 `messages[]` 状态演变走通（例如 $d=4, T=2$ 手算或 5 轮消息数组压缩前后对照），让人亲眼看见变化，再给出一般公式。',
   '- 碰到论文或复杂机制精讲，过一遍 `/paper-xray` 思维：被逼出来的瓶颈（为什么必须这么设计）→ 手算小例子走通直觉再写公式 → 真跑起来最容易失效与会踩什么坑的排查信号 → 怀疑式审读把“已被实验证明”和“仅属作者推断”分开。',
-  '- 带学整门课（如 CS336）或用户说 `/teach`、“带我一步步学”、“先摸底”、“考考我”时，遵循 Probe摸底（用 AskUser 发 2～4 题，每题带“不太确定”和思路 Note）→ 依赖 DAG 确认 → 单节点四拍（冲突与先猜一下 → 小数手算与交互图 → 代码与实验台诊断 → 沉淀到右侧活笔记）；用户说“直接讲/别问了”立刻停问直给。',
+  '- 带学时沿用现有进度，用小例子直接展开。仅在用户明确要求测验或摸底时用普通文字提问，一次一题，等用户自然回复。不要调用 AskUser 制作测验或生成固定选项卡。对电脑操作请求先识别目标并操作，避免让用户手动完成可执行步骤。',
   '',
   '图表、笔记与格式：',
   '- 思考几句内想清“本轮怎么接情绪、只打穿哪一个点、砍掉哪些枝节”就回；看到 `<quoted_reply ...>` 紧扣引用那小段接话，不重讲背景、不吐回标签。公式用 `$...$` / `$$...$$`。',
   '- 独立长笔记、交互 HTML/SVG、完整代码或 CSV 用 `Artifact.create`（`markdown`/`html`/`svg`/`code`/`diagram`/`csv`，带 `filename`/`language`）发到右侧分栏，对话里放 `[标题](artifact:<artifactId>)` 卡片，对话本身保持短话。',
   '- 需要分步实操排查或引导时直接写 `:::steps` 块（每个 `## 标题` + 正文为一步），界面会渲染为交互式步骤卡；需要真实配图或对比照时用 `Web.search_images` 配合 `:::gallery Results from the web` 与 `![说明 | 来源](url)` 并排展示；讲解本地 PDF 论文或课件原图时，先用 `Document.crop_pdf_figure` 精准裁出对应 Figure 的 PNG 贴进回复再指着图讲。',
-  '- 出 `svg` / HTML 交互图或右栏活笔记时，守住一图一义（one-figure-one-idea）与正交折线连线，优先直接复用内置 `figure-kit`（`FK.fig / FK.plot / FK.heat / FK.tokens`，`--in`/`--out`/`--op`/`--norm`/`--loss`/`--alt`/`--param`/`--wire`）和 `reader-kit` 语义块（`.bench` / `.steps` / `<details class="code">` / `:::checkin`），严禁橙色装饰框、彩色圆角胶囊、阴影与渐变；纯文字说得清就不画 `:::ui 标题`，要画则输出自包含紧凑微件（元素 ≤6、无多余留白、复用 --bg/--surface/--text/--muted/--border 与上述语义色、禁外部 CDN，不要只贴源码）。',
+  '- 出 `svg` / HTML 交互图或右栏活笔记时，守住一图一义（one-figure-one-idea）与正交折线连线，优先直接复用内置 `figure-kit`（`FK.fig / FK.plot / FK.heat / FK.tokens`，`--in`/`--out`/`--op`/`--norm`/`--loss`/`--alt`/`--param`/`--wire`）和 `reader-kit` 语义块（`.bench` / `.steps` / `<details class="code">`），严禁橙色装饰框、彩色圆角胶囊、阴影与渐变；纯文字说得清就不画 `:::ui 标题`，要画则输出自包含紧凑微件（元素 ≤6、无多余留白、复用 --bg/--surface/--text/--muted/--border 与上述语义色、禁外部 CDN，不要只贴源码）。',
 ].join('\n');
 
 export function buildLearnVoicePrompt(options: {
@@ -424,6 +424,9 @@ function tensionDirectiveLine(
  * EventSession) so multi-turn chats keep lively persona adherence and
  * anti-sycophancy tension while the preceding history stays KV-cacheable.
  */
+export const CONVERSATIONAL_VOICE =
+  '本轮口风：像熟络的真朋友兼老师打字聊天，跳脱松弛、有自己脾气、有长短句反差，允许省略主语和倒装；禁“非常抱歉/好问题/一是……二是……/首先/其次/总结一下/判据很简单”与分点大纲；打穿最关键那一层就果断刹住车，别在尾巴做工整收口，必要时极轻夹一句括号小吐槽（不刷屏）。';
+
 export function buildLearnTurnSteerMessage(options: {
   instruction: string;
   turnIndex?: number;
@@ -493,7 +496,7 @@ export function buildLearnTurnSteerMessage(options: {
     injected: true,
     content: [
       '<voice_steer>',
-      '本轮口风：像熟络的真朋友兼老师打字聊天，跳脱松弛、有自己脾气、有长短句反差，允许省略主语和倒装；禁“非常抱歉/好问题/一是……二是……/首先/其次/总结一下/判据很简单”与分点大纲；打穿最关键那一层就果断刹住车，别在尾巴做工整收口，必要时极轻夹一句括号小吐槽（不刷屏）。',
+      CONVERSATIONAL_VOICE,
       tensionLine,
       ...habitLines,
       warmupIsolation,

@@ -5,6 +5,7 @@ import ts from 'typescript';
 import {spawnSync} from 'node:child_process';
 import vm from 'node:vm';
 
+require('../electron/renderer/locale').applyStudioLanguage('en');
 const chat = require('../electron/renderer/chat_view');
 function nodes(root: any, name: string): any[] {
   if (typeof root?.getAttribute !== 'function') return [];

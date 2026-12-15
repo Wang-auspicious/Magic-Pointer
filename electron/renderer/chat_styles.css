@@ -560,18 +560,33 @@
 
 .mp-chat-markdown :not(pre) > code.mp-chat-file-pill,
 .mp-chat-file-pill {
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: var(--mp-file-link, #184F95);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: inherit;
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--mp-file-link, #184F95) 36%, transparent);
-  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--mp-file-link, #184F95) 55%, transparent);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
   cursor: pointer;
-  transition: background-color var(--mp-dur-fast), border-color var(--mp-dur-fast);
+  transition: background-color var(--mp-dur-fast), text-decoration-color var(--mp-dur-fast);
 }
 
 .mp-chat-markdown :not(pre) > code.mp-chat-file-pill:hover,
 .mp-chat-file-pill:hover {
   background: color-mix(in srgb, var(--mp-file-link, #184F95) 8%, transparent);
-  border-color: color-mix(in srgb, var(--mp-file-link, #184F95) 28%, transparent);
+  text-decoration-color: var(--mp-file-link, #184F95);
+}
+
+.mp-chat-markdown :not(pre) > code.mp-chat-file-pill:focus-visible,
+.mp-chat-file-pill:focus-visible {
+  outline: none;
+  box-shadow: var(--cds-focus-shadow);
 }
 
 .mp-chat-artifact-link {
@@ -2533,22 +2548,59 @@ span.mp-chat-diff-path {
   white-space: nowrap;
 }
 
-.mp-chat-run-meta {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding-left: 4px;
-  margin-top: 12px;
+.mp-chat-web-read, .mp-chat-tool-fields {
+  position: relative;
+  width: 100%;
+  padding: 6px 0 8px;
   color: var(--mp-text-secondary);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 13.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
 }
-
-.mp-chat-run-meta-mark {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
+.mp-chat-web-read > a {
+  display: block;
+  padding-inline-end: 32px;
+  color: inherit;
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-decoration-color: var(--mp-rule);
+  text-underline-offset: 3px;
 }
+.mp-chat-page-excerpt, .mp-chat-fields {
+  max-height: min(360px, 30vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  white-space: pre-wrap;
+  margin: 6px 0 0;
+}
+.mp-chat-fields {
+  display: grid;
+  grid-template-columns: minmax(60px, 20%) minmax(0, 1fr);
+  gap: 2px 12px;
+}
+.mp-chat-fields dt { color: var(--mp-text-muted); }
+.mp-chat-fields dd { margin: 0; }
+.mp-chat-fields .mp-chat-fields { margin: 0; max-height: none; }
+.mp-chat-tool-fields { padding-inline-end: 30px; }
+.mp-chat-tool-fields > button, .mp-chat-web-read > button {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 4px;
+}
+#stream .mpw-perm-ask[data-mode="ask"] {
+  padding: 0;
+  width: 100%;
+  z-index: auto;
+}
+#stream .mpw-perm-ask .mp-decision-card {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  max-height: none;
+  padding: 0;
+}
+#stream .mpw-perm-ask .mp-decision-card::before,
+#stream .mpw-perm-ask .mp-decision-card::after { display: none; }
 
 .mp-chat-notice,
 .mp-chat-turn-error {
@@ -3045,7 +3097,7 @@ span.mp-chat-diff-path {
   display: flex;
   min-height: 20px;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
   font-size: var(--cds-font-size-footnote, 12px);
   line-height: var(--cds-leading-footnote, 15px);
   font-variant-numeric: tabular-nums;
@@ -3081,15 +3133,11 @@ span.mp-chat-diff-path {
   font-variant-numeric: tabular-nums;
 }
 
-.mp-chat-turn-status-meta:not(:empty)::after {
+.mp-chat-turn-status-meta:not(:empty)::before {
   content: "·";
-  margin: 0 4px;
+  margin: 0 6px;
 }
 
-.mp-chat-turn-status[data-has-tasks='true'] .mp-chat-turn-status-meta:not(:empty)::after {
-  content: none;
-  margin: 0;
-}
 
 .mp-chat-turn-status-tasks {
   display: inline-flex;
@@ -3128,84 +3176,28 @@ span.mp-chat-diff-path {
   white-space: nowrap;
 }
 
-.mp-spark-animation {
-  position: relative;
-  display: inline-block;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  user-select: none;
-  color: var(--cds-clay, #d97757);
+.mp-activity-grid {
+  display: inline-grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  gap: 12%;
+  color: var(--mp-text, currentColor);
+  vertical-align: middle;
 }
-
-@media (max-resolution: 1.99dppx) {
-  .mp-spark-animation {
-    clip-path: inset(1px 0);
-  }
+.mp-activity-grid > i {
+  background: currentColor;
+  animation: mp-cell 1.36s ease-in-out infinite;
 }
-
-.mp-spark-animation > [data-cds-spark-strip] {
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  display: block;
-  animation: mp-spark-frames var(--spark-duration, 810ms) steps(var(--spark-frames, 9), jump-none) var(--spark-iterations, infinite) forwards;
-  will-change: transform;
+.mp-activity-grid[data-state="writing"] > i { animation-duration: 1s; }
+.mp-activity-grid[data-state="waiting"] > i { animation-duration: 2s; }
+@keyframes mp-cell {
+  0%, 100% { opacity: .28; transform: scale(.62); }
+  32% { opacity: 1; transform: scale(1); }
+  65% { opacity: .65; transform: scale(.88); }
 }
-
-.mp-spark-animation > [data-cds-spark-strip] > svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  fill: currentColor;
-}
-
-.mp-spark-animation > .mp-spark-static {
-  display: none;
-  width: 100%;
-  height: 100%;
-}
-
-.mp-chat-run-meta-mark svg,
-.mp-account-mark svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-@keyframes mp-spark-frames {
-  from {
-    transform: translateY(0%);
-  }
-
-  to {
-    transform: translateY(var(--spark-end, -88.8889%));
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .mp-spark-animation > [data-cds-spark-strip] {
-    display: none;
-    animation: none;
-  }
-
-  .mp-spark-animation > .mp-spark-static {
-    display: block;
-  }
-
-  .mp-chat-disclosure[data-open='true'] > .mp-chat-body-wrap { animation: none; }
-
-  #composer-context[data-state='running'] .mp-context-value { animation: none; }
+  .mp-activity-grid > i { animation: none; }
 }
-
-[data-reduce-motion="true"] .mp-spark-animation > [data-cds-spark-strip] {
-  display: none;
-  animation: none;
-}
-
-[data-reduce-motion="true"] .mp-spark-animation > .mp-spark-static {
-  display: block;
-}
+[data-reduce-motion="true"] .mp-activity-grid > i { animation: none; }
 
 .mp-composer-context-row {
   display: flex;
@@ -7378,17 +7370,19 @@ body[data-ds-dark-theme] .mpw-model-more-panel {
 .mp-artifact-inline-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  max-width: 340px;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 240px;
+  max-width: 380px;
   width: fit-content;
-  margin: 6px 0 2px;
-  padding: 7px 12px;
+  margin: 6px 0 8px;
+  padding: 9px 14px;
   border: 1px solid var(--cds-border, var(--mp-rule));
   border-radius: 10px;
-  background: var(--mp-page, transparent);
+  background: var(--mp-surface-elevated, var(--mp-page, #ffffff));
   color: var(--cds-text-primary, var(--mp-text));
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
@@ -7397,6 +7391,13 @@ body[data-ds-dark-theme] .mpw-model-more-panel {
 .mp-artifact-inline-pill:hover {
   background: var(--cds-fill-ghost-hover, var(--mp-hover));
   border-color: var(--mp-rule-strong);
+}
+
+.mp-artifact-inline-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .mp-artifact-inline-title {
@@ -7412,11 +7413,41 @@ body[data-ds-dark-theme] .mpw-model-more-panel {
   flex: none;
 }
 
+.mp-artifact-inline-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+}
+
+.mp-chat-artifact-link[data-artifact-id] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mp-file-link, #184F95) 11%, transparent);
+  color: var(--mp-file-link, #184F95);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  text-decoration: none;
+  vertical-align: baseline;
+  transition: background-color 120ms ease;
+}
+
+.mp-chat-artifact-link[data-artifact-id]:hover {
+  background: color-mix(in srgb, var(--mp-file-link, #184F95) 18%, transparent);
+  text-decoration: none;
+}
+
 .mp-chat-artifact-link[data-artifact-id]::before {
   content: '\e030';
   font-family: 'cds-icons', var(--cds-font-icons, inherit);
-  margin-right: 4px;
-  font-size: 0.92em;
+  margin-right: 1px;
+  font-size: 0.96em;
+  color: currentColor;
   text-decoration: none;
   display: inline-block;
 }

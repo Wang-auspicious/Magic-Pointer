@@ -896,8 +896,6 @@ const ChatView = (() => {
     others: [],
   };
 
-  const CJK_CHAR_RE = /[\u3400-\u9fff]/;
-
   const ZH_TOOL_TITLE_EXACT: Readonly<Record<string, string>> = {
     // Running labels
     Reading: '正在读取',
@@ -1072,39 +1070,6 @@ const ChatView = (() => {
       return map[verb] || title;
     }
     return title;
-  }
-
-  function sanitizeSummaryForLocale(
-    summary: string,
-    name: string,
-    variant: ToolVariant,
-    input: Record<string, unknown>,
-    locale: 'en' | 'zh-CN',
-  ): string {
-    if (locale !== 'en' || !CJK_CHAR_RE.test(summary)) {
-      return summary;
-    }
-    if (isCommandTool(name)) {
-      const cmd = firstLine(
-        inputString(input, 'command') ?? inputString(input, 'cmd') ?? '',
-      );
-      return cmd && !CJK_CHAR_RE.test(cmd) ? cmd : '';
-    }
-    if (variant === 'search') {
-      const candidate = humanizeSearchPattern(
-        inputString(input, 'pattern') ??
-          inputString(input, 'query') ??
-          inputString(input, 'glob') ??
-          inputString(input, 'path') ??
-          '',
-      );
-      return candidate && !CJK_CHAR_RE.test(candidate) ? candidate : '';
-    }
-    const filePath = pickString(input, ['path', 'file_path']);
-    if (filePath && !CJK_CHAR_RE.test(filePath)) {
-      return shortenPath(filePath);
-    }
-    return '';
   }
 
   function humanizeSearchPattern(raw: string): string {
@@ -2768,8 +2733,14 @@ const ChatView = (() => {
     const locale = currentUiLocale();
     const rawTitle =
       sentenceTitle ?? (phase === 'running' ? runningTitle : completedTitle);
-    const title = translateToolTitle(rawTitle, locale);
-    summary = sanitizeSummaryForLocale(summary, name, variant, input, locale);
+    const isPage = !errorUrl && /^(?:web[._-]?)?(?:fetch|read_url|fetch_url)$/i.test(name) && Boolean(input.url);
+    const title = isPage
+      ? (locale === 'zh-CN' ? (state === 'running' ? '正在读取' : state === 'error' ? '读取失败' : '已读取')
+        : state === 'running' ? 'Reading' : state === 'error' ? 'Read failed' : 'Read')
+      : translateToolTitle(rawTitle, locale);
+    if (isPage) {
+      summary = webHost(String(input.url)) || String(input.url);
+    }
     const shellResult =
       variant === 'bash' ? outputRecord(result?.text || '') : null;
     const terminal =
@@ -3289,6 +3260,18 @@ const ChatView = (() => {
     return code;
   }
 
+  function detailCopy(copyText: string): ChatNode {
+    const copy = h('button', {
+      type: 'button',
+      class: 'mp-chat-action mp-chat-code-copy',
+      'aria-label': currentUiLocale() === 'zh-CN' ? '复制' : 'Copy',
+      'data-mp-chat-act': 'copy',
+      'data-mp-chat-copy': String(copyText || ''),
+    });
+    attach(copy, icon('copy', 14));
+    return copy;
+  }
+
   function commandCardNode(
     command: ToolCommand,
     prompt: string,
@@ -3311,15 +3294,7 @@ const ChatView = (() => {
       attach(stack, kind);
     }
     const card = h('div', {class: 'mp-chat-code mp-chat-cmd-box'});
-    const copy = h('button', {
-      type: 'button',
-      class: 'mp-chat-action mp-chat-code-copy',
-      'aria-label': 'Copy',
-      'data-mp-chat-act': 'copy',
-      'data-mp-chat-copy': String(copyText || ''),
-    });
-    attach(copy, icon('copy', 14));
-    attach(card, copy);
+    attach(card, detailCopy(copyText));
     if (command.first) {
       const line = h('div', {class: 'mp-chat-code-first'});
       if (prompt) {
@@ -4336,8 +4311,12 @@ const ChatView = (() => {
               'data-mp-chat-act': 'open-artifact',
               'data-artifact-id': artifactId,
             },
-            fileResultGlyph('\ue030', 'mp-artifact-inline-glyph'),
-            h('span', {class: 'mp-artifact-inline-title'}, artifactTitle),
+            h(
+              'span',
+              {class: 'mp-artifact-inline-left'},
+              fileResultGlyph('\ue030', 'mp-artifact-inline-glyph'),
+              h('span', {class: 'mp-artifact-inline-title'}, artifactTitle),
+            ),
             fileResultGlyph('\ue02a', 'mp-artifact-inline-chev'),
           ),
         );
@@ -4545,6 +4524,84 @@ const ChatView = (() => {
     return root;
   }
 
+  function savedPageText(raw: string): string {
+    const head = raw.split(/\n\[\d+ characters total; middle omitted\./, 1)[0];
+    if (!head.trimStart().startsWith('{')) return head;
+    // A saved tool preview can end inside an escaped string. Never join
+    // across the omitted middle or treat the trailing fragment as a new field.
+    const fragment = /"(?:content|text|markdown)"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(head);
+    if (!fragment) return '';
+    try {
+      const value = JSON.parse('"' + fragment[1].replace(/\\u[\da-f]{0,3}$/i, '') + '"');
+      return head.length < raw.length ? value.trimEnd() + '…' : value;
+    } catch {
+      return '';
+    }
+  }
+
+  function pageExcerpt(text: string): string {
+    const lines = text.split(/\r?\n/).map(line => line.replace(/[ \t]+/g, ' ').trim());
+    if (/^(?:Jump to content|Skip to (?:main )?content|跳转到内容|跳至正文)$/i.test(lines[0])) {
+      const first = lines.findIndex(line => line.length >= 80 || /[。！？]/.test(line));
+      if (first > 0) lines.splice(0, first);
+    }
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function pageReceipt(model: ToolRowModel, payload: Record<string, unknown> | null): ChatNode | null {
+    const args = parseArgs(model.argsRaw || '') || {};
+    const url = webUrl(String(payload?.url || args.url || ''));
+    if (!url || (!/(?:fetch|web[._-]?read|read[._-]?url)/i.test(model.name) &&
+        !(payload && ('content' in payload || 'totalChars' in payload)))) return null;
+    const zh = currentUiLocale() === 'zh-CN';
+    const root = h('div', {class: 'mp-chat-web-read'});
+    attach(root, h('a', {href: url, title: url, rel: 'noopener noreferrer', target: '_blank'},
+      String(payload?.title || webHost(url) || url).slice(0, 100)));
+    const raw = String(model.output || '');
+    const text = payload ? textField(payload, ['markdown', 'content', 'text', 'error', 'message']) :
+      savedPageText(raw);
+    const excerpt = pageExcerpt(text);
+    const note = model.state === 'running' ? (zh ? '正在读取网页…' : 'Reading page…')
+      : model.state === 'error' ? (zh ? '网页读取失败' : 'Page unavailable')
+      : (zh ? '没有可预览的正文' : 'No preview available');
+    const preview = excerpt ? excerpt.slice(0, 1800) + (excerpt.length > 1800 ? '…' : '') : note;
+    attach(root, detailCopy(''));
+    attach(root, h('div', {class: 'mp-chat-page-excerpt', dir: 'auto'}, preview));
+    return root;
+  }
+
+  function toolFields(data: Record<string, unknown>, depth = 0): ChatNode | null {
+    const rows = h('dl', {class: 'mp-chat-fields'});
+    let count = 0;
+    for (const [key, value] of Object.entries(data)) {
+      if (value == null || value === '' || /^(?:image|base64|screenshot|state_id|screenshot_id|snapshot_id|data_url|runtime_id|metadata|raw|mimeType)$/i.test(key)) continue;
+      const nested = recordOf(value);
+      let field: ChatNode | string | null;
+      if (Array.isArray(value)) {
+        const names = value.slice(0, 8).map(item => {
+          const record = recordOf(item);
+          return record ? textField(record, ['title', 'name', 'path', 'label', 'text', 'url']) : String(item);
+        }).filter(Boolean);
+        field = names.join('\n').slice(0, 800);
+      } else if (nested) {
+        field = depth < 1 ? toolFields(nested, depth + 1) : null;
+      } else {
+        const text = String(value);
+        field = text.length > 900 ? text.slice(0, 900) + '…' : text;
+      }
+      if (!field) continue;
+      const labels: Record<string, string> = {url:'网址',description:'说明',query:'搜索',path:'路径',
+        title:'标题', content:'内容', text:'正文', items:'结果', total:'总数', error:'错误', name:'名称',
+        ok:'成功', outline:'控件', window:'窗口', usedBackend:'执行方式', after:'操作后', value:'值'};
+      attach(rows, h('dt', {}, currentUiLocale() === 'zh-CN' ? labels[key] || key : key));
+      const cell = h('dd', {});
+      attach(cell, field);
+      attach(rows, cell);
+      if (++count === 10) break;
+    }
+    return count ? rows : null;
+  }
+
   function toolRowBody(model: ToolRowModel): {
     nodes: ChatNode[];
     hasResults: boolean;
@@ -4599,6 +4656,10 @@ const ChatView = (() => {
     const webCount = webResults(model.name, payload)?.count ?? null;
     const checklist = todoChecklist(model) || questionHistory(model);
     const workflow = workflowCardNode(model);
+    const page = pageReceipt(model, payload);
+    if (page) {
+      return {nodes: [page], hasResults: false, webCount: null};
+    }
     if (workflow !== null) {
       // The DAG card replaces every other body form for a workflow run.
       body.push(workflow);
@@ -4670,21 +4731,20 @@ const ChatView = (() => {
       body.push(browserErrorNode(model));
       outputInCard = true;
     } else if (model.body !== null) {
-      body.push(
-        commandCardNode(
-          {first: '', rest: model.body, full: model.body},
-          '',
-          model.body,
-          {
-            label:
-              model.variant === 'code' && model.name === 'Browser.navigate'
-                ? undefined
-                : model.title,
-          },
-        ),
-      );
+      const fields = toolFields(parseArgs(model.argsRaw || '') || {});
+      if (fields) {
+        const section = h('div', {class: 'mp-chat-tool-fields'});
+        attach(section, detailCopy(model.filePath || model.body));
+        attach(section, fields);
+        body.push(section);
+      } else if (!model.body.trimStart().startsWith('{')) {
+        body.push(commandCardNode(
+          {first: '', rest: model.body, full: model.body}, '', model.body,
+          {label: model.name === 'Browser.navigate' ? undefined : model.title},
+        ));
+      }
     }
-    if (model.output !== null && !outputInCard) {
+    if (model.output !== null && !outputInCard && !/^(?:completed|已执行)(?:\s*[·•].*)?$/i.test(model.output.trim())) {
       const cuReceipt = renderCuReceiptStrip(model.output);
       if (cuReceipt) {
         body.push(cuReceipt);
@@ -4693,8 +4753,16 @@ const ChatView = (() => {
       if (model.state === 'error') {
         output.setAttribute('data-error', 'true');
       }
-      attach(output, model.output);
-      body.push(output);
+      const fields = payload ? toolFields(payload) : null;
+      if (fields) {
+        body.push(fields);
+      } else if (!payload) {
+        const raw = model.output.trim();
+        const clipped = /^[{[]\s*"/.test(raw) && /[\\"]/.test(raw.slice(1));
+        attach(output, clipped ? (currentUiLocale() === 'zh-CN' ? '结果不完整' : 'Partial result')
+          : raw.length > 2400 ? raw.slice(0, 2400) + '…' : raw);
+        body.push(output);
+      }
     }
 
     return {
@@ -4846,9 +4914,9 @@ const ChatView = (() => {
     reasoning: string,
     running = false,
     thinkId = '',
-    autoCollapsed = false,
+    autoCollapsed = !running,
   ): ChatNode {
-    const label = lt('chat.thought_process');
+    const label = lt(running ? 'subagent.thinking_live' : 'chat.thought_process');
     const panelId = `mp-chat-thinking:${thinkId || ++thinkingSequence}`;
     const body = h('div', {class: 'mp-chat-think-body'});
     const display = thinkingDisplayText(reasoning);
@@ -4925,6 +4993,11 @@ const ChatView = (() => {
   ): void {
     node.setAttribute('data-state', running ? 'running' : 'ok');
     const titleNode = findByClass(node, 'mp-chat-title');
+    const label = lt(running ? 'subagent.thinking_live' : 'chat.thought_process');
+    if (titleNode && 'textContent' in titleNode && titleNode.textContent !== label) {
+      titleNode.textContent = label;
+      node.querySelector('.mp-chat-think-toggle')?.setAttribute('aria-label', label);
+    }
     if (running) {
       addClass(titleNode, 'epitaxy-thinking-shimmer');
     } else {
@@ -5716,7 +5789,6 @@ const ChatView = (() => {
 
   function resolveActivityMarks(): {
     spark?: (state: SparkAnimState) => string;
-    animateSpark?: (container: Element | null, state?: SparkAnimState) => (() => void) | null;
   } | null {
     const globalMarks =
       typeof globalThis !== 'undefined'
@@ -5724,10 +5796,6 @@ const ChatView = (() => {
             globalThis as unknown as {
               ActivityMarks?: {
                 spark?: (state: SparkAnimState) => string;
-                animateSpark?: (
-                  container: Element | null,
-                  state?: SparkAnimState,
-                ) => (() => void) | null;
               };
             }
           ).ActivityMarks
@@ -5751,19 +5819,12 @@ const ChatView = (() => {
       api && typeof api.spark === 'function' ? api.spark(state) : '';
     if (markup && 'innerHTML' in mark) {
       mark.innerHTML = markup;
-      if (typeof document !== 'undefined') {
-        api?.animateSpark?.(mark, state);
-      }
     }
   }
 
-  function sparkMark(
-    running = true,
-    state?: SparkAnimState,
-  ): ChatNode {
-    const nextState: SparkAnimState = state ?? (running ? 'thinking' : 'idle');
+  function sparkMark(nextState: SparkAnimState): ChatNode {
     const root = h('span', {
-      class: running ? 'mp-chat-thinking-mark' : 'mp-chat-run-meta-mark',
+      class: 'mp-chat-thinking-mark',
       'data-spark-state': nextState,
       'aria-hidden': 'true',
     });
@@ -5783,12 +5844,33 @@ const ChatView = (() => {
     thinking?: boolean;
   }
 
+  function localStatus(label: string): string {
+    if (currentUiLocale() !== 'zh-CN') {
+      return label;
+    }
+    if (/^(?:(?:Still|Almost done) )?thinking(?: (?:some )?more)?(?:…|\.\.\.)?$/i.test(label)) {
+      return '正在思考…';
+    }
+    switch (label) {
+      case 'Writing':
+      case 'Writing…':
+        return '正在回答';
+      case 'Waiting…':
+        return '正在等待…';
+      case 'Running tools…':
+        return '正在使用工具…';
+      default:
+        return label;
+    }
+  }
+
   function turnStatusNode(
     label: string,
     opts: TurnStatusOptions = {},
   ): ChatNode {
     const isThinking =
       opts.thinking ?? (label === 'Thinking' || label.startsWith('Thinking'));
+    label = localStatus(label);
     const root = h('div', {
       class: 'mp-chat-turn-status',
       role: 'status',
@@ -5796,7 +5878,7 @@ const ChatView = (() => {
       ...(isThinking ? {'data-thinking': 'true'} : {}),
       ...(opts.tasksText ? {'data-has-tasks': 'true'} : {}),
     });
-    attach(root, sparkMark(true, opts.sparkState ?? 'thinking'));
+    attach(root, sparkMark(opts.sparkState ?? 'thinking'));
     const copy = h('span', {class: 'mp-chat-turn-status-copy'});
     const metaNode = h('span', {
       class: 'mp-chat-turn-status-meta',
@@ -5805,7 +5887,6 @@ const ChatView = (() => {
     if (opts.meta) {
       attach(metaNode, opts.meta);
     }
-    attach(copy, metaNode);
     const tasksNode = h('button', {
       type: 'button',
       class: 'mp-chat-turn-status-tasks',
@@ -5815,10 +5896,11 @@ const ChatView = (() => {
     if (opts.tasksText) {
       attach(tasksNode, opts.tasksText);
     }
-    attach(copy, tasksNode);
     const labelNode = h('span', {class: 'mp-chat-turn-status-label'});
     attach(labelNode, label);
     attach(copy, labelNode);
+    attach(copy, metaNode);
+    attach(copy, tasksNode);
     attach(root, copy);
     return root;
   }
@@ -5831,12 +5913,13 @@ const ChatView = (() => {
       return;
     }
     if (opts.label !== undefined) {
+      const label = localStatus(opts.label);
       const labelEl = statusRoot.querySelector('.mp-chat-turn-status-label');
-      if (labelEl && labelEl.textContent !== opts.label) {
-        labelEl.textContent = opts.label;
+      if (labelEl && labelEl.textContent !== label) {
+        labelEl.textContent = label;
       }
       labelEl?.removeAttribute('data-quiet');
-      statusRoot.setAttribute('aria-label', opts.label);
+      statusRoot.setAttribute('aria-label', label);
     }
     if (opts.meta !== undefined) {
       const metaEl = statusRoot.querySelector(
@@ -6363,7 +6446,7 @@ const ChatView = (() => {
       root.setAttribute('data-state', model.state);
     }
     const resolvedDiffStat =
-      model?.diffStat ??
+      model ? model.diffStat :
       (!chips.some(chip => chip.result === undefined)
         ? groupDiffStat(chips)
         : null);
@@ -6808,7 +6891,7 @@ const ChatView = (() => {
         ? `${Math.floor(seconds / 60)}m ${seconds % 60}s`
         : `${seconds}s`;
     return tokens !== null && tokens > 0
-      ? `${time} · ${tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens} tokens`
+      ? `${time} · ${tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens} ${currentUiLocale() === 'zh-CN' ? '词元' : 'tokens'}`
       : time;
   }
 
@@ -6846,14 +6929,22 @@ const ChatView = (() => {
       .trim();
   }
 
-  function runMetaNode(meta: string): ChatNode {
-    const root = h('div', {class: 'mp-chat-run-meta', role: 'status'});
-    const mark = sparkMark(false);
-    const copy = h('span', {class: 'mp-chat-run-meta-copy'});
-    attach(copy, meta);
-    attach(root, mark);
-    attach(root, copy);
-    return root;
+  function appendActivity(chips: TurnChip[], work: FlowItem[], item: Extract<FlowItem, {type:'chip'}>) {
+    const last = work.at(-1);
+    const chip = item.chip;
+    if (last?.type === 'chip' && last.chip.name === chip.name &&
+        last.chip.argsRaw === chip.argsRaw && last.chip.result && chip.result &&
+        !last.chip.result.isError && !chip.result.isError &&
+        !last.chip.result.interrupted && !chip.result.interrupted &&
+        (last.chip.result.text === chip.result.text || /fetch|search|lookup/i.test(chip.name)) &&
+        !FILE_WRITE_TOOLS.has(chip.name) && !isCommandTool(chip.name)) {
+      const latest = {...chip, callId: last.chip.callId};
+      chips[chips.length - 1] = latest;
+      last.chip = latest;
+      return;
+    }
+    chips.push(chip);
+    work.push(item);
   }
 
   function trajectoryFlowItems(turn: AssistantTurnInput): FlowItem[] | null {
@@ -7177,38 +7268,97 @@ const ChatView = (() => {
             : noticeNode(item.text),
         );
       } else {
-        chipRun.push(item.chip);
-        workRun.push(item);
+        appendActivity(chipRun, workRun, item);
       }
     }
     flushChips();
 
-    const records = Array.isArray(turn.trajectory) ? turn.trajectory : [];
-    const times = records
-      .map(record => Number(record.startedAt) || 0)
-      .filter(value => value > 0);
-    const doneTimes = records
-      .map(record => Number(record.completedAt) || 0)
-      .filter(value => value > 0);
-    const totalTokens = Number(turn.modelUsage?.totalTokens) || 0;
-    if (deliveryText) {
-      attach(bodyHost, deliveryNode(deliveryText));
+    const artifacts = Array.isArray(turn.artifacts) ? turn.artifacts : [];
+    const validTurnArtifacts = artifacts.filter(
+      artifact => artifact && typeof artifact === 'object' && Boolean(artifact.artifactId),
+    );
+    const hasArtifact = validTurnArtifacts.length > 0;
+    const files = deliveredFiles(
+      turn.trajectory,
+      String(turn.request?.executionWorkspaceRoot || ''),
+    );
+    const turnConvId = String(turn.conversationId || '');
+    const explicitChipArtifactIds = new Set<string>();
+    for (const rec of turn.trajectory || []) {
+      if (
+        rec &&
+        rec.kind === 'tool' &&
+        !rec.isError &&
+        ['Artifact.create', 'Artifact.update', 'Project.publish_artifact'].includes(
+          String(rec.name || ''),
+        )
+      ) {
+        const parsed = rec.result ? outputRecord(String(rec.result)) : null;
+        if (parsed && typeof parsed.artifactId === 'string' && parsed.artifactId.trim()) {
+          explicitChipArtifactIds.add(parsed.artifactId.trim());
+        }
+      }
     }
 
-    // A turn waiting on the user has not finished; its footer comes with the reply.
-    const timingMs = Number(turn.timingMs) || 0;
-    if (
-      !turn.pendingInput &&
-      (timingMs > 0 || (times.length && doneTimes.length))
-    ) {
-      const elapsed =
-        timingMs > 0
-          ? timingMs
-          : Math.max(0, Math.max(...doneTimes) - Math.min(...times));
-      attach(
-        bodyHost,
-        runMetaNode(formatRunMeta(elapsed, totalTokens || null)),
-      );
+    if (validTurnArtifacts.length) {
+      const badgeRow = h('div', {class: 'mp-artifact-inline-badge-row'});
+      let hasBadgeRowItems = false;
+      for (const art of validTurnArtifacts) {
+        const artId = String(art.artifactId || '').trim();
+        const artTitle = String(art.title || art.name || art.filename || artId).trim();
+        if (!artId || !artTitle) {
+          continue;
+        }
+        if (!explicitChipArtifactIds.has(artId)) {
+          attach(
+            bodyHost,
+            compactArtifactCardNode({
+              title: artTitle,
+              artifactId: artId,
+              conversationId: turnConvId,
+            }),
+          );
+        }
+        const alreadyLinkedInProse =
+          deliveryText.includes(`artifact:${artId}`);
+        if (!alreadyLinkedInProse) {
+          attach(
+            badgeRow,
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'mp-chat-artifact-link',
+                'data-mp-chat-act': 'open-artifact',
+                'data-artifact-id': artId,
+                ...(turnConvId ? {'data-artifact-conversation': turnConvId} : {}),
+                title: artTitle,
+              },
+              artTitle,
+            ),
+          );
+          hasBadgeRowItems = true;
+        }
+      }
+      if (hasBadgeRowItems) {
+        attach(bodyHost, badgeRow);
+      }
+    } else if (!turn.running && deliveryText) {
+      const inferred = inferLegacyDeliverableFile(turn, files, deliveryText);
+      if (inferred) {
+        attach(
+          bodyHost,
+          compactArtifactCardNode({
+            title: inferred.title,
+            filePath: inferred.path,
+            absolutePath: inferred.absolutePath,
+          }),
+        );
+      }
+    }
+
+    if (deliveryText) {
+      attach(bodyHost, deliveryNode(deliveryText));
     }
 
     if (isUserInterrupted) {
@@ -7266,12 +7416,6 @@ const ChatView = (() => {
         ),
       );
     }
-    const artifacts = Array.isArray(turn.artifacts) ? turn.artifacts : [];
-    const hasArtifact = artifacts.some(artifact => Boolean(artifact?.artifactId));
-    const files = deliveredFiles(
-      turn.trajectory,
-      String(turn.request?.executionWorkspaceRoot || ''),
-    );
     const editRuns =
       files.length === 1
         ? fileRuns.filter(run =>
@@ -7283,7 +7427,7 @@ const ChatView = (() => {
     const results = fileResultsNode(
       soleVisibleEdit && !hasArtifact ? [] : files,
       artifacts,
-      String(turn.conversationId || ''),
+      turnConvId,
       turnScope,
       options.undoFileChanges && !turn.running && !turn.pendingInput &&
       turn.conversationId && Number.isInteger(turn.turnIndex)
@@ -7295,6 +7439,123 @@ const ChatView = (() => {
     }
     items.push(root);
     return items;
+  }
+
+  const DELIVERABLE_DOC_EXT_RE = /\.(?:html?|svg|mdx?|markdown|csv)$/i;
+  const DELIVERABLE_EXCLUDED_BASENAMES = new Set([
+    'agents.md',
+    'claude.md',
+    'status.md',
+    'changelog.md',
+    'license.md',
+    'contributing.md',
+    'memory.md',
+    'skill.md',
+    'prd.md',
+    'todo.md',
+    'readme.md',
+  ]);
+
+  function inferLegacyDeliverableFile(
+    turn: AssistantTurnInput,
+    files: DeliveredFile[],
+    deliveryText: string,
+  ): {path: string; absolutePath?: string; title: string} | null {
+    const isDeliverable = (rawPath: string): boolean => {
+      const normalized = String(rawPath || '').trim().replace(/\\/g, '/');
+      if (!normalized || !DELIVERABLE_DOC_EXT_RE.test(normalized)) {
+        return false;
+      }
+      const base = (normalized.split('/').pop() || '').toLowerCase();
+      if (!base || base.startsWith('.') || DELIVERABLE_EXCLUDED_BASENAMES.has(base)) {
+        return false;
+      }
+      if (/(?:^|\/)(?:\.tmp|node_modules|tests|build|release|docs\/design|docs\/archive)(?:\/|$)/i.test(normalized)) {
+        return false;
+      }
+      return true;
+    };
+
+    for (const file of files) {
+      if (!file.deleted && isDeliverable(file.path)) {
+        return {
+          path: file.path,
+          ...(file.absolutePath ? {absolutePath: file.absolutePath} : {}),
+          title: file.name || file.path.split(/[\\/]/).pop() || file.path,
+        };
+      }
+    }
+
+    const headText = String(deliveryText || '').slice(0, 800).toLowerCase();
+    if (!headText) {
+      return null;
+    }
+    const records = Array.isArray(turn.trajectory) ? turn.trajectory : [];
+    const rootDir = String(turn.request?.executionWorkspaceRoot || '');
+    for (let i = records.length - 1; i >= 0; i--) {
+      const rec = records[i];
+      if (!rec || rec.kind !== 'tool' || rec.isError) {
+        continue;
+      }
+      const toolName = String(rec.name || '');
+      if (!['Read', 'read', 'read_file', 'Write', 'write_file', 'write'].includes(toolName)) {
+        continue;
+      }
+      const rawPath = deriveFilePath(classifyTool(toolName), String(rec.text || ''));
+      if (!rawPath || !isDeliverable(rawPath)) {
+        continue;
+      }
+      const base = rawPath.replace(/\\/g, '/').split('/').pop() || rawPath;
+      if (!headText.includes(base.toLowerCase())) {
+        continue;
+      }
+      const resolved = executionFilePath(rawPath, rootDir);
+      return {
+        path: rawPath,
+        ...(/^(?:[a-z]:[\\/]|[\\/])/i.test(resolved) ? {absolutePath: resolved} : {}),
+        title: base,
+      };
+    }
+    return null;
+  }
+
+  function compactArtifactCardNode(options: {
+    title: string;
+    artifactId?: string;
+    conversationId?: string;
+    filePath?: string;
+    absolutePath?: string;
+  }): ChatNode {
+    const attrs: Record<string, string> = options.artifactId
+      ? {
+          type: 'button',
+          class: 'mp-artifact-inline-pill',
+          'data-mp-chat-act': 'open-artifact',
+          'data-artifact-id': options.artifactId,
+          ...(options.conversationId
+            ? {'data-artifact-conversation': options.conversationId}
+            : {}),
+        }
+      : {
+          type: 'button',
+          class: 'mp-artifact-inline-pill',
+          'data-mp-chat-act': 'open-file',
+          'data-file-path': options.filePath || options.title,
+          ...(options.absolutePath
+            ? {'data-file-absolute-path': options.absolutePath}
+            : {}),
+        };
+    return h(
+      'button',
+      attrs,
+      h(
+        'span',
+        {class: 'mp-artifact-inline-left'},
+        fileResultGlyph('\ue030', 'mp-artifact-inline-glyph'),
+        h('span', {class: 'mp-artifact-inline-title'}, options.title),
+      ),
+      fileResultGlyph('\ue02a', 'mp-artifact-inline-chev'),
+    );
   }
 
   function fileUndoQuestion(turn: AssistantTurnInput): string | undefined {
@@ -7400,10 +7661,6 @@ const ChatView = (() => {
     nowMs?: number;
   }
 
-  function formatCompactTokenCount(tokens: number): string {
-    return `${tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens} tokens`;
-  }
-
   function createLiveTurn(
     host: HTMLElement,
     scope = `live-${++liveTurnSequence}`,
@@ -7419,7 +7676,6 @@ const ChatView = (() => {
     const lastMarkdownText = new WeakMap<HTMLElement, string>();
     const autoCollapsedThinkKeys = new Set<string>();
     const textSmoother = smootherApi?.createTextSmoother() ?? null;
-    const tokenSmoother = smootherApi?.createTokenSmoother() ?? null;
     const stageDebouncer =
       smootherApi?.createStageDebouncer({debounceMs: 150, minHoldMs: 650}) ??
       null;
@@ -7555,7 +7811,7 @@ const ChatView = (() => {
         const existing = current.childNodes[index];
         if (!existing) {
           if (animateWords && isEl(block)) {
-            block.classList.add('mp-narration-brush');
+            addClass(block, 'mp-narration-brush');
           }
           current.appendChild(block);
         } else if (
@@ -7630,14 +7886,6 @@ const ChatView = (() => {
       return node;
     };
 
-    const resolveSnapshotTokens = (snap: LiveTurnSnapshot): number | null => {
-      const raw = snap.tokens ?? snap.outputTokens ?? snap.usageTokens;
-      if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
-        return raw;
-      }
-      return null;
-    };
-
     const refreshStatusElement = (
       statusEl: HTMLElement | null,
       snap: LiveTurnSnapshot,
@@ -7676,18 +7924,7 @@ const ChatView = (() => {
       ) {
         elapsedMs = Math.max(0, snap.elapsedMs);
       }
-      const incomingTokens = resolveSnapshotTokens(snap);
-      if (incomingTokens !== null && tokenSmoother) {
-        tokenSmoother.setTarget(incomingTokens, nowMs);
-      }
-      const visibleTokens =
-        tokenSmoother?.getVisible(elapsedMs, true, nowMs) ?? null;
-      const elapsedText = formatElapsedTime(elapsedMs);
-      const tokenText =
-        visibleTokens !== null && visibleTokens > 0
-          ? formatCompactTokenCount(visibleTokens)
-          : '';
-      const metaText = [elapsedText, tokenText].filter(Boolean).join(' · ');
+      const metaText = formatElapsedTime(elapsedMs);
 
       let rawLabel = context.fallbackLabel || '';
       let sparkState: SparkAnimState = 'thinking';
@@ -7729,7 +7966,9 @@ const ChatView = (() => {
           : stageDebouncer.update(rawLabel, nowMs);
       const tasksText =
         context.activeChildren && context.activeChildren > 0
-          ? `${context.activeChildren} running task${context.activeChildren === 1 ? '' : 's'}`
+          ? currentUiLocale() === 'zh-CN'
+            ? `${context.activeChildren} 个任务进行中`
+            : `${context.activeChildren} running task${context.activeChildren === 1 ? '' : 's'}`
           : '';
 
       updateTurnStatus(statusEl, {
@@ -8245,8 +8484,7 @@ const ChatView = (() => {
                   heartbeat.textContent = text;
                 }
               } else {
-                chips.push(chip);
-                work.push({type: 'chip', chip, turn});
+                appendActivity(chips, work, {type: 'chip', chip, turn});
               }
             } else if (record.kind === 'message' || record.kind === 'think') {
               if (!record.text && !record.reasoning) {
@@ -8311,10 +8549,12 @@ const ChatView = (() => {
           });
           flush();
           if (hasTrailingAnswer) {
-            render('message:live-answer', rawAnswer, () =>
-              liveMarkdownNode(rawAnswer),
-            );
+            const visibleAnswer = renderAnswerStream(rawAnswer, nowMs);
+            render('message:live-answer', visibleAnswer, () => liveMarkdownNode(visibleAnswer));
+            answer = traceNodes.get('message:live-answer')!.node;
           } else {
+            answer = null;
+            activeAnswerTarget = '';
             traceNodes.delete('message:live-answer');
           }
           if (!traceStatus) {
@@ -8580,14 +8820,12 @@ const ChatView = (() => {
           const full = renderAnswerStream(activeAnswerTarget, nowMs, true);
           updateLiveMarkdown(answer, full, false);
         }
-        tokenSmoother?.flush();
       },
       finish(turn: AssistantTurnInput) {
         settled = true;
         if (textSmoother && activeAnswerTarget) {
           textSmoother.flush();
         }
-        tokenSmoother?.flush();
         host.className = host.className
           .split(' ')
           .filter(name => name !== 'mp-chat-live-turn')
@@ -8960,7 +9198,8 @@ const ChatView = (() => {
               (thinkingBody && THINKING_TEXT.get(thinkingBody)?.source) ??
                 thinkingBody?.textContent ?? '',
             ).trim()
-          : act.getAttribute('data-mp-chat-copy') || '';
+          : act.getAttribute('data-mp-chat-copy') ||
+            act.closest('.mp-chat-web-read')?.querySelector('.mp-chat-page-excerpt')?.textContent || '';
         const button = act;
         const diffCopy = button.getAttribute('class')?.split(' ').includes('mp-chat-diff-copy');
         const previous = COPY_RESET_TIMERS.get(button);
@@ -9126,7 +9365,7 @@ const ChatView = (() => {
         return;
       }
       const row = (event.target as HTMLElement | null)?.closest?.(
-        '.mp-chat-row[data-mp-chat-act], img[data-mp-chat-act="view-image"]',
+        '.mp-chat-row[data-mp-chat-act], img[data-mp-chat-act="view-image"], code[data-mp-chat-act="open-file"]',
       ) as HTMLElement | null;
       if (!row) {
         return;

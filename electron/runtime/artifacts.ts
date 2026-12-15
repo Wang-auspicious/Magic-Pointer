@@ -1,6 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {appendFile, mkdir, readFile, stat, rename} from 'node:fs/promises';
-import {basename, dirname, extname, join, resolve} from 'node:path';
+import {basename, dirname, extname, join, relative, resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {
   array,
@@ -18,6 +18,7 @@ import {
   type FragmentLocator,
   type Json,
 } from './context';
+export type {ContextSessionLike} from './context';
 import {ToolRegistry} from './tools';
 import {EventSession} from './session';
 
@@ -332,6 +333,163 @@ export async function createArtifact(
   return projectArtifacts(session.events).find(
     item => item.artifactId === artifactId,
   )!;
+}
+
+const AUTO_ARTIFACT_EXT_KIND: Readonly<Record<string, {kind: string; minBytes: number}>> = {
+  '.html': {kind: 'html', minBytes: 150},
+  '.htm': {kind: 'html', minBytes: 150},
+  '.svg': {kind: 'svg', minBytes: 120},
+  '.md': {kind: 'markdown', minBytes: 300},
+  '.mdx': {kind: 'markdown', minBytes: 300},
+  '.markdown': {kind: 'markdown', minBytes: 300},
+  '.csv': {kind: 'csv', minBytes: 200},
+};
+
+const AUTO_ARTIFACT_EXCLUDED_NAMES = new Set([
+  'agents.md',
+  'claude.md',
+  'status.md',
+  'changelog.md',
+  'license.md',
+  'contributing.md',
+  'memory.md',
+  'skill.md',
+  'prd.md',
+  'todo.md',
+  'readme.md',
+]);
+
+function isExcludedAutoArtifactPath(filePath: string, cwd: string): boolean {
+  const base = basename(filePath).toLowerCase();
+  if (!base || base.startsWith('.') || AUTO_ARTIFACT_EXCLUDED_NAMES.has(base)) {
+    return true;
+  }
+  const rel = cwd ? relative(resolve(cwd), resolve(filePath)).replace(/\\/g, '/') : filePath.replace(/\\/g, '/');
+  const lowerRel = rel.toLowerCase();
+  return /(?:^|\/)(?:\.git|\.tmp|\.worktrees|node_modules|tests|build|release|dist|docs\/design|docs\/archive)(?:\/|$)/.test(
+    lowerRel,
+  );
+}
+
+function deriveAutoArtifactTitle(content: string, ext: string, filename: string): string {
+  if (ext === '.html' || ext === '.htm') {
+    const titleMatch = /<title[^>]*>([^<\n]{1,120})<\/title>/i.exec(content);
+    if (titleMatch?.[1]?.trim()) {
+      return titleMatch[1].trim();
+    }
+    const h1Match = /<h1[^>]*>([^<\n]{1,120})<\/h1>/i.exec(content);
+    if (h1Match?.[1]?.trim()) {
+      return h1Match[1].replace(/<[^>]+>/g, '').trim();
+    }
+  } else if (ext === '.md' || ext === '.mdx' || ext === '.markdown') {
+    const headingMatch = /^\s*#\s+([^\n]{1,120})/m.exec(content);
+    if (headingMatch?.[1]?.trim()) {
+      return headingMatch[1].replace(/[*`#]/g, '').trim();
+    }
+  }
+  const stem = basename(filename, ext).replace(/[_-]+/g, ' ').trim();
+  return stem || basename(filename);
+}
+
+function extractDeliverableMentionsFromText(text: string): string[] {
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const re = /`([^`\n]{1,220}\.(?:html?|svg|mdx?|markdown|csv))`/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    const candidate = match[1].trim();
+    if (!candidate || seen.has(candidate.toLowerCase())) {
+      continue;
+    }
+    seen.add(candidate.toLowerCase());
+    found.push(candidate);
+  }
+  return found;
+}
+
+export async function autoPromoteDeliverableArtifact(
+  session: ContextSessionLike,
+  options: {
+    cwd?: string;
+    startedMs?: number;
+    answer?: string;
+    touchedPaths?: string[];
+  },
+): Promise<DraftArtifact | null> {
+  if (latestTurnArtifactSummaries(session.events).length > 0) {
+    return null;
+  }
+  const cwd = String(options.cwd || '').trim();
+  const startedMs = Number(options.startedMs || 0);
+  const answer = String(options.answer || '');
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const pushCandidate = (rawPath: string) => {
+    const cleaned = String(rawPath || '').trim().replace(/^["']|["']$/g, '');
+    if (!cleaned) {
+      return;
+    }
+    const resolved =
+      /^[a-z]:[\\/]|^\\\\|^\//i.test(cleaned)
+        ? resolve(cleaned)
+        : cwd
+          ? resolve(cwd, cleaned)
+          : '';
+    if (!resolved) {
+      return;
+    }
+    const key = resolved.toLowerCase();
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    candidates.push(resolved);
+  };
+
+  for (const mentioned of extractDeliverableMentionsFromText(answer)) {
+    pushCandidate(mentioned);
+  }
+  for (const touched of options.touchedPaths || []) {
+    pushCandidate(touched);
+  }
+
+  for (const filePath of candidates) {
+    const ext = extname(filePath).toLowerCase();
+    const spec = AUTO_ARTIFACT_EXT_KIND[ext];
+    if (!spec || isExcludedAutoArtifactPath(filePath, cwd)) {
+      continue;
+    }
+    let info;
+    try {
+      info = await stat(filePath);
+    } catch {
+      continue;
+    }
+    if (!info.isFile() || info.size < spec.minBytes || info.size > 512 * 1024) {
+      continue;
+    }
+    if (startedMs > 0 && info.mtimeMs < startedMs - 5000) {
+      continue;
+    }
+    let content = '';
+    try {
+      content = await readFile(filePath, 'utf8');
+    } catch {
+      continue;
+    }
+    if (!content.trim()) {
+      continue;
+    }
+    const relName =
+      cwd && insidePath(cwd, filePath)
+        ? relative(resolve(cwd), filePath).replace(/\\/g, '/')
+        : basename(filePath);
+    const title = deriveAutoArtifactTitle(content, ext, relName);
+    return createArtifact(session, content, title, spec.kind, null, {
+      filename: relName,
+    });
+  }
+  return null;
 }
 export async function patchArtifact(
   session: ContextSessionLike,

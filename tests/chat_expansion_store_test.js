@@ -62,8 +62,8 @@ const thinkTurn = turn({
   trajectory: [{ kind: 'message', turn: 0, reasoning: '先读文件。\n再看结构。', text: '' }],
 });
 const thinkDefault = html(chat.assistantTurnNode(thinkTurn));
-assert(/class="mp-chat-disclosure mp-chat-think"[^>]*data-open="true"/.test(thinkDefault),
-  'modern thinking Step starts open, as GZ explicitly requests');
+assert(/class="mp-chat-disclosure mp-chat-think"[^>]*data-open="false"/.test(thinkDefault),
+  'a settled thought stays closed until the user expands it');
 chat.expansion.setRow('think:c1#0:r0', false);
 const thinkCollapsed = html(chat.assistantTurnNode(thinkTurn));
 assert(/class="mp-chat-disclosure mp-chat-think"[^>]*data-open="false"/.test(thinkCollapsed),

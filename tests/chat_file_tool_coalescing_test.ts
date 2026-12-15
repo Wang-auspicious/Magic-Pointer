@@ -13,6 +13,7 @@ import {RuntimeActivitySink} from '../electron/runtime/agent_activity';
 import {createConversationStore} from '../electron/conversation_store';
 import {readFileDiffPresentation} from '../electron/file_diff_presentation';
 
+require('../electron/renderer/locale').applyStudioLanguage('en');
 const chat = require('../electron/renderer/chat_view');
 function nodes(root: any, name: string): any[] {
   if (typeof root?.getAttribute !== 'function') return [];

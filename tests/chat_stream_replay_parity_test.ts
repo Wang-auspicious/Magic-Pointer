@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 const {RuntimeActivitySink} = require('../electron/runtime/agent_activity') as typeof import('../electron/runtime/agent_activity');
+require('../electron/renderer/locale').applyStudioLanguage('en');
 const ChatView = require('../electron/renderer/chat_view');
 
 const ROOT = path.resolve(__dirname, '..');

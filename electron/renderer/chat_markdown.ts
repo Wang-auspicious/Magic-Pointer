@@ -259,23 +259,58 @@ const ChatMarkdown = (() => {
   type InlineMatch = {index: number; length: number; nodes: MdChild[]};
 
   const FILE_EXT_RE =
-    /\.(?:ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|c|cc|cpp|h|hpp|cs|rb|php|sh|ps1|bat|cmd|css|scss|less|html|htm|xml|json|yaml|yml|toml|ini|md|mdx|txt|sql|vue|svelte|graphql|proto|lock|env|cfg|conf|log)$/i;
+    /\.(?:ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|c|cc|cpp|h|hpp|cs|rb|php|sh|ps1|bat|cmd|css|scss|less|html|htm|xml|json|jsonl|yaml|yml|toml|ini|md|mdx|markdown|txt|sql|vue|svelte|graphql|proto|lock|env|cfg|conf|log|csv|tsv|svg|png|jpe?g|webp|gif|bmp|pdf|docx?|xlsx?|pptx?|ipynb|tex|bib|r|rmd)$/i;
+
+  const DOMAIN_OR_URL_RE = /^(?:https?:\/\/|mailto:|www\.|ftp:\/\/)/i;
+  const SHELL_CMD_PREFIX_RE =
+    /^(?:cd|ls|dir|rm|del|mv|cp|cat|type|echo|npm|npx|node|python|py|git|curl|wget|powershell|pwsh|cmd|bash|sh)\s+/i;
+
+  function stripLineSuffix(raw: string): string {
+    return raw.trim().replace(/:\d+(?:-\d+)?(?::\d+)?$/, '');
+  }
 
   function looksLikeFilePathCode(raw: string): boolean {
     const trimmed = raw.trim();
     if (
       !trimmed ||
-      trimmed.length > 220 ||
-      /[\s=<>|"'`]/.test(trimmed) ||
-      /^https?:\/\//i.test(trimmed)
+      trimmed.length > 260 ||
+      /[\r\n=<>|"'`;]/.test(trimmed) ||
+      DOMAIN_OR_URL_RE.test(trimmed) ||
+      SHELL_CMD_PREFIX_RE.test(trimmed)
     ) {
       return false;
     }
-    const stripped = trimmed.replace(/:\d+(?:-\d+)?(?::\d+)?$/, '');
+    const stripped = stripLineSuffix(trimmed);
     if (!FILE_EXT_RE.test(stripped)) {
       return false;
     }
-    return /[\\/]/.test(stripped) || /:\d+/.test(trimmed);
+    const hasSep = /[\\/]/.test(stripped);
+    if (hasSep) {
+      // Allow spaces inside real filesystem paths (e.g. "D:\Desktop\Magic Pointer\foo.md"),
+      // while rejecting shell command flags like "foo --bar path/to/file.ts".
+      if (/\s--?[a-zA-Z]/.test(stripped) || /\s[&|]/.test(stripped)) {
+        return false;
+      }
+      return true;
+    }
+    // Bare filename like "MP-resource-library-UI.md", "cvpr2027-verified-top5.html", "post.json"
+    if (/\s/.test(stripped) || stripped.startsWith('.') || stripped.includes('..')) {
+      return false;
+    }
+    const lastDot = stripped.lastIndexOf('.');
+    const stem = lastDot > 0 ? stripped.slice(0, lastDot) : '';
+    if (!stem || !/^[a-zA-Z0-9_\u4e00-\u9fff][\w.\-\u4e00-\u9fff]*$/.test(stem)) {
+      return false;
+    }
+    return true;
+  }
+
+  function isAbsoluteFilePath(filePath: string): boolean {
+    return (
+      /^[a-z]:[\\/]/i.test(filePath) ||
+      filePath.startsWith('\\\\') ||
+      filePath.startsWith('/')
+    );
   }
 
   function firstInline(text: string): InlineMatch | null {
@@ -290,16 +325,23 @@ const ChatMarkdown = (() => {
     if (match) {
       const codeText = match[1];
       const isFile = looksLikeFilePathCode(codeText);
+      const trimmed = codeText.trim();
+      const cleanPath = isFile ? stripLineSuffix(trimmed) : '';
       add(match, [
         h(
           'code',
           isFile
             ? {
-                class: 'mp-chat-file-pill',
-                'data-mp-file-ref': codeText.trim(),
+                class: 'mp-chat-file-pill mp-chat-file-link',
+                'data-mp-file-ref': trimmed,
+                'data-mp-chat-act': 'open-file',
+                'data-file-path': cleanPath,
+                ...(isAbsoluteFilePath(cleanPath)
+                  ? {'data-file-absolute-path': cleanPath}
+                  : {}),
                 role: 'button',
                 tabindex: '0',
-                title: codeText.trim(),
+                title: trimmed,
               }
             : {},
           codeText,
@@ -427,6 +469,24 @@ const ChatMarkdown = (() => {
               'data-file-path': filePath,
               'data-file-absolute-path': filePath,
               title: filePath,
+            },
+            ...inlineNodes(match[1]),
+          ),
+        ]);
+      } else if (looksLikeFilePathCode(target)) {
+        const filePath = stripLineSuffix(target);
+        add(match, [
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'mp-chat-artifact-link mp-chat-file-link',
+              'data-mp-chat-act': 'open-file',
+              'data-file-path': filePath,
+              ...(isAbsoluteFilePath(filePath)
+                ? {'data-file-absolute-path': filePath}
+                : {}),
+              title: target,
             },
             ...inlineNodes(match[1]),
           ),
@@ -1019,17 +1079,18 @@ const ChatMarkdown = (() => {
           index += 1;
         }
         const rawSpec = checkinLines.join('\n').trim();
-        blocks.push(
-          h(
-            'section',
-            {
-              class: 'mp-checkin-host',
-              'data-checkin-complete': complete ? 'true' : 'false',
-              'data-checkin-raw': rawSpec,
-            },
-            complete ? '正在加载思考节点…' : '正在组织理解校验卡…',
-          ),
-        );
+        if (complete && rawSpec) {
+          let question = '';
+          try {
+            const spec = JSON.parse(rawSpec);
+            question = String(spec?.prompt || spec?.question || '');
+          } catch {
+            question = rawSpec.split('\n')[0].replace(/^(?:prompt|question)\s*[:：]\s*/i, '');
+          }
+          if (question && !/^[{[]/.test(question)) {
+            blocks.push(h('p', {}, question));
+          }
+        }
         continue;
       }
 

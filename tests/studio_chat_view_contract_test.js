@@ -3,6 +3,7 @@
 
 const assert = require('node:assert');
 const fs = require('node:fs');
+require('../electron/renderer/locale').applyStudioLanguage('en');
 const ChatView = require('../electron/renderer/chat_view');
 
 const css = fs.readFileSync('electron/renderer/chat_styles.css', 'utf8');
@@ -114,7 +115,7 @@ assert(/mp-chat-title[^>]*>Thought process<\/span>/.test(think),
   'modern reasoning uses the original Step label');
 assert(think.includes('先读这个文件'), 'expanded body retains the original reasoning');
 assert(think.includes('class="mp-chat-think-body"'), 'expanded body must exist');
-assert(think.includes('data-open="true"'), 'Thinking Step starts open');
+assert(think.includes('data-open="false"'), 'settled reasoning starts closed');
 const longThink = html(ChatView.thinkNode('推理步骤。'.repeat(120), false));
 assert(!longThink.includes('data-long="true"'), 'expanded thinking has no arbitrary length threshold');
 assert(longThink.includes('class="mp-chat-think-viewport"'));
@@ -123,7 +124,7 @@ assert(!longThink.includes('data-mp-chat-act="think-more"'));
 assert(longThink.includes('data-mp-chat-act="copy-thinking"'));
 const runningThink = html(ChatView.thinkNode('多行\n思考', true));
 assert(runningThink.includes('data-state="running"'), 'a streaming Think row must carry the running state');
-assert(runningThink.includes('Thought process'), 'streaming keeps the Step label');
+assert(runningThink.includes('Thinking…'), 'active reasoning has a live label');
 assert(!runningThink.includes('data-long="true"'), 'streaming reasoning must remain uncapped');
 
 const turn = ChatView.assistantTurnNode({
@@ -227,8 +228,8 @@ assert(referenceFlow.includes('Read') && referenceFlow.includes('VisLexicon-完�
   'read chips preserve both exact reference filenames');
 assert(!/<details[^>]*class="mp-chat-tool-group"[^>]*\sopen(?:=|\s|>)/.test(referenceFlow),
   'completed groups collapse as in the final user reference, including two-item groups');
-assert(referenceFlow.indexOf('读完了。') < referenceFlow.indexOf('1m 7s · 417 tokens'),
-  'the final answer appears before the run meta, as in the reference transcript');
+assert(referenceFlow.includes('读完了。') && !referenceFlow.includes('mp-chat-run-meta'),
+  'the completed answer ends with message actions');
 assert(referenceFlow.includes('mp-chat-disclosure'),
   'tool chips expose a trailing disclosure row rather than a leading generic chevron (the old caret class is gone)');
 
@@ -317,7 +318,7 @@ assert(/ran|read|searched/.test(mixedGroup),
   'later clauses stay lowercase so the line reads as one sentence');
 
 const runningLine = html(ChatView.turnStatusNode('第 2 轮推理中'));
-assert(runningLine.includes('class="mp-chat-thinking-mark"'), 'the running line leads with the star mark');
+assert(runningLine.includes('class="mp-chat-thinking-mark"'), 'the running line leads with the activity grid');
 assert(runningLine.includes('data-turn-meta'), 'the running line must expose a clock slot');
 assert(runningLine.includes('class="mp-chat-turn-status-label">第 2 轮推理中<'),
   'the phase name is the tail of the running line, not a separate row');
@@ -383,8 +384,8 @@ assert(!css.includes('.mp-chat-turn-status-label[data-quiet="true"]'),
   'turn status label must not carry the 1px data-quiet clipping rule');
 assert(!ChatView.turnStatusNode('Thinking').outerHTML.includes('data-quiet="true"'),
   'running turn status label must remain visible without data-quiet="true"');
-assert.match(css, /\.mp-chat-turn-status\s*\{[^}]*gap:\s*16px/s,
-  'streaming status footer matches Claude Desktop PSt gap: 16px');
+assert.match(css, /\.mp-chat-turn-status\s*\{[^}]*gap:\s*8px/s,
+  'the activity grid sits next to the progress label');
 assert.match(css, /\.mp-chat-turn-status\s*\{[^}]*min-height:\s*20px/s,
   'streaming status footer matches Claude Desktop PSt h-5 (20px)');
 assert.match(css, /\.mp-chat-turn-status[\s\S]*tabular-nums/s,
@@ -411,30 +412,10 @@ assert.match(css, /\.mp-chat-narration\s*\{[^}]*line-height:\s*1\.65\b/s,
 assert.match(css, /\.mp-chat-think[^{]*> \.mp-chat-body-wrap\s*\{[^}]*transition:\s*none/s,
   'Thought process toggle panel must open/collapse instantaneously');
 
-assert(ActivityMarks.MARKS.spark.includes('viewBox="0 0 100 100"'),
-  'static Spark must keep 100x100 viewBox');
-assert(ActivityMarks.MARKS.spark.includes('#d97757') || ActivityMarks.MARKS.spark.includes('--cds-clay'),
-  'static Spark must use clay #d97757 token');
-const expectedSparkStates = {
-  thinking: [9, 90],
-  writing: [8, 90],
-  waiting: [16, 600],
-  shimmer: [15, 100],
-  entrance: [6, 70],
-  exit: [6, 70],
-  orbiting: [18, 100],
-  tickle: [7, 40],
-};
-assert.ok(ActivityMarks.SPARK_STATES, 'ActivityMarks.SPARK_STATES must expose the 8 sprite states');
-for (const [state, [frames, speed]] of Object.entries(expectedSparkStates)) {
-  const spec = ActivityMarks.SPARK_STATES[state];
-  assert.ok(spec, `missing SPARK_STATES.${state}`);
-  assert.strictEqual(spec.frameCount, frames, `${state} frameCount`);
-  assert.strictEqual(spec.speed, speed, `${state} speed`);
-}
-const animatedSparkHtml = ActivityMarks.spark('thinking');
-assert(animatedSparkHtml.includes('data-cds="Spark"') && animatedSparkHtml.includes('data-cds-spark-strip'),
-  'animated Spark must emit data-cds="Spark" sprite strip markup');
+const animatedGrid = ActivityMarks.spark('thinking');
+assert.strictEqual((animatedGrid.match(/<i /g) || []).length, 9);
+assert(!turnHtml.includes('mp-activity-grid'), 'a completed answer has no running indicator');
+assert.match(css, /\.mp-activity-grid > i\s*\{[^}]*animation:/s);
 
 assert.match(css, /\.mpw-primary\s*\{[^}]*width:\s*(?:30|32)px[^}]*height:\s*(?:30|32)px/s,
   'composer primary button uses 30px/32px sizing per Claude Desktop 4.23118');
@@ -473,6 +454,9 @@ assert.strictEqual(typeof ChatView.applySaliency, 'function');
     }
     get className() { return this.attrs.class || ''; }
     set className(val) { this.setAttribute('class', val); }
+    get classList() {
+      return {add: (...names) => { this.className = [this.className, ...names].join(' ').trim(); }};
+    }
     setAttribute(k, v) { this.attrs[k] = String(v); }
     getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }
     removeAttribute(k) { delete this.attrs[k]; }
@@ -556,6 +540,8 @@ assert.strictEqual(typeof ChatView.applySaliency, 'function');
     createTextNode: (text) => new MockNode('', text),
     createDocumentFragment: () => ({ nodeType: 11, childNodes: [], appendChild(n) { this.childNodes.push(n); return n; } }),
   };
+  const previousMarkdown = global.ChatMarkdown;
+  delete global.ChatMarkdown;
   delete require.cache[resolvedChatMarkdown];
   delete require.cache[resolvedChatView];
   const LiveChatView = require('../electron/renderer/chat_view');
@@ -613,13 +599,11 @@ assert.strictEqual(typeof ChatView.applySaliency, 'function');
 
     live.tickStatus(17500); // elapsed 16.5s -> Still thinking… + smoothed tokens > 5000ms gate
     assert.strictEqual(status.querySelector('.mp-chat-turn-status-label').textContent, 'Still thinking…');
-    assert(status.querySelector('[data-turn-meta]').textContent.includes('1.5k tokens'),
-      'token count reveals after 5000ms oSt gate');
+    assert.strictEqual(status.querySelector('[data-turn-meta]').textContent, '16s');
 
     live.tickStatus(62000); // elapsed 61s -> Almost done thinking… + 1m 01s
     assert.strictEqual(status.querySelector('.mp-chat-turn-status-label').textContent, 'Almost done thinking…');
-    assert(status.querySelector('[data-turn-meta]').textContent.startsWith('1m 01s · '),
-      'elapsed >= 60s formats as m ss');
+    assert.strictEqual(status.querySelector('[data-turn-meta]').textContent, '1m 01s');
 
     live.update({
       startedAt: 1000,
@@ -654,6 +638,7 @@ assert.strictEqual(typeof ChatView.applySaliency, 'function');
     global.document = prevDoc;
     global.HTMLElement = prevHtmlEl;
     global.TextSaliency = prevSaliency;
+    global.ChatMarkdown = previousMarkdown;
     if (prevMarkdownCache) {
       require.cache[resolvedChatMarkdown] = prevMarkdownCache;
     } else {
