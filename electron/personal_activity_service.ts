@@ -247,13 +247,13 @@ export class PersonalActivityService {
     return report;
   }
 
-  async snapshot(date = localActivityDate(this.now())) {
+  async snapshot(date = localActivityDate(this.now()), query = '') {
     await this.pending;
     const [status, facts, days, report] = await Promise.all([
       this.store.getStatus(),
       this.store.getFacts(),
       this.store.listDays(),
-      this.readReport(date),
+      this.readReport(date, query),
     ]);
     const day = report.day;
     const sources = day
@@ -284,8 +284,8 @@ export class PersonalActivityService {
     };
   }
 
-  private async readReport(date: string): Promise<PersonalActivityReport> {
-    const report = await this.store.getReport(date);
+  private async readReport(date: string, query = ''): Promise<PersonalActivityReport> {
+    const report = await this.store.getReport(date, query);
     const threads = this.options.openThreads?.(date) ?? [];
     if (report.brief) {
       report.brief.openThreads = threads;

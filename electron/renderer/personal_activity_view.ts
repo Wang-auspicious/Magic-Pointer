@@ -1,7 +1,7 @@
 (() => {
   type Json = Record<string, any>;
   interface Api {
-    read(date?: string): Promise<Json>;
+    read(date?: string, query?: string): Promise<Json>;
     configure(patch: Json): Promise<Json>;
     generate(date: string): Promise<Json>;
     pickRoot(): Promise<Json>;
@@ -59,11 +59,11 @@
   }
 
   function pageHeader(actions = ''): string {
-    return `<header class="personal-header"><div><p class="personal-eyebrow">ACTIVITY JOURNAL</p><h1>工作回顾</h1><p class="personal-subtitle">从本机记录中找回做过的事、留下的文件和接下来要处理的线索。</p></div><div class="personal-header-actions">${actions}</div></header>`;
+    return `<header class="personal-header"><div><h1>工作回顾</h1><p class="personal-subtitle">从本机记录中找回做过的事、留下的文件和接下来要处理的线索。</p></div><div class="personal-header-actions">${actions}</div></header>`;
   }
 
   function dateToolbar(date: string, query: string): string {
-    return `<div class="personal-toolbar"><label>日期 <input type="date" data-personal-date value="${escape(date)}" max="${dateKey()}" /></label><input type="search" data-personal-search value="${escape(query)}" placeholder="搜索应用、画面或文件" aria-label="搜索当天记录" /><button type="button" data-personal-action="refresh">刷新</button></div>`;
+    return `<div class="personal-toolbar"><label>日期 <input type="date" data-personal-date value="${escape(date)}" max="${dateKey()}" /></label><input type="search" data-personal-search value="${escape(query)}" placeholder="搜索应用、画面或文件，回车查全天" aria-label="搜索当天记录" /><button type="button" data-personal-action="refresh">刷新</button></div>`;
   }
 
   function markup(snapshot: Json, date: string, query: string): string {
@@ -77,6 +77,8 @@
       String(value || '')
         .toLowerCase()
         .includes(needle);
+    const totalChanges = Object.values(day?.fileCounts || {})
+      .reduce<number>((sum, value) => sum + Number(value), 0);
     const files = (day?.files || [])
       .map((row: Json, index: number) => ({...row, index}))
       .filter((row: Json) => matches(`${row.path} ${row.previousPath || ''}`));
@@ -170,13 +172,13 @@
       ${snapshot.nativeError || snapshot.screenError ? `<p class="personal-error" role="status">${escape(snapshot.nativeError || snapshot.screenError)}</p>` : ''}
       <div class="personal-date-line"><span>${escape(dateLabel)}</span>${day?.firstObservedAt ? `<span>记录始于 ${time(day.firstObservedAt)}</span>` : ''}${day?.detailsCleared ? '<span>早期明细已按保留设置清理</span>' : ''}</div>
       <div class="personal-columns"><main>
-        <section class="personal-section personal-brief"><div class="personal-section-title"><div><p class="personal-section-kicker">TODAY'S NOTES</p><h2>值得记住的线索</h2></div><button type="button" data-personal-action="report">${brief ? '更新回顾' : '生成回顾'}</button></div>
+        <section class="personal-section personal-brief"><div class="personal-section-title"><div><h2>值得记住的线索</h2></div><button type="button" data-personal-action="report">${brief ? '更新回顾' : '生成回顾'}</button></div>
           ${observations.length ? `<div class="personal-observations">${observations.map((row: Json) => `<div class="personal-observation"><p>${escape(row.text)}</p><div class="personal-source-links">${sourceButtons(row.evidence)}</div></div>`).join('')}</div>` : `<p class="personal-empty">${day ? '这一天还没有可核对的小结。可查看下方的原始记录，或生成一次回顾。' : '这一天没有记录。开启后会从当前时刻开始积累。'}</p>`}
           ${snapshot.report?.markdown ? `<details class="personal-report-details" data-personal-details="report"><summary>查看完整日报</summary><pre class="personal-report">${escape(snapshot.report.markdown)}</pre></details>` : ''}</section>
-        <section class="personal-section personal-timeline"><div class="personal-section-title"><div><p class="personal-section-kicker">RECORDED ACTIVITY</p><h2>${segments.length ? '工作片段' : '记录线索'}</h2></div><span>${segments.length ? `${number(segments.length)} 段` : `${number(screens.length)} 个画面样本`}</span></div>
+        <section class="personal-section personal-timeline"><div class="personal-section-title"><div><h2>${segments.length ? '工作片段' : '记录线索'}</h2></div><span>${segments.length ? `${number(segments.length)} 段` : `${number(screens.length)} 个画面样本`}</span></div>
           <p class="personal-section-description">${segments.length ? '按实际应用活跃区间排列；仅有屏幕采样的旧记录会单独标明。' : '按采样时刻排列。屏幕样本无法说明两次记录之间的活动。'}</p>
           <div class="personal-entry-list">${segmentRows || sampledRows || `<p class="personal-empty">${needle ? '没有匹配的工作记录。' : '目前没有可展示的活动片段。'}</p>`}</div>${segments.length > 80 || (!segments.length && screens.length > 80) ? '<p class="personal-hint">显示最近 80 条，可搜索当天全部记录。</p>' : ''}</section>
-        <details class="personal-section personal-record-details" data-personal-details="records"><summary>原始记录与统计 <span>${number(files.length)} 次文件变化 · ${number(screens.length)} 个画面样本</span></summary><div class="personal-record-content"><div class="personal-section-title"><h3>文件变化</h3></div>
+        <details class="personal-section personal-record-details" data-personal-details="records"><summary>原始记录与统计 <span>${number(needle ? files.length : totalChanges || files.length)} 次文件变化${needle && files.length === 512 ? '（最近匹配）' : ''} · ${number(screens.length)} 个画面样本</span></summary><div class="personal-record-content"><div class="personal-section-title"><h3>文件变化</h3></div>
           <div class="personal-file-list">${
             files
               .slice(-100)
@@ -186,7 +188,7 @@
                   `<button type="button" class="personal-file-row" data-personal-file="${row.index}"><time>${time(row.at)}</time><span class="personal-file-kind">${kinds[row.kind] || '变化'}</span><span title="${escape(row.path)}">${escape(row.path)}${row.previousPath ? `<small>从 ${escape(row.previousPath)}</small>` : ''}</span></button>`,
               )
               .join('') || '<p class="personal-empty">没有匹配的文件变化。</p>'
-          }</div>${files.length > 100 ? '<p class="personal-hint">显示最近 100 条，可搜索当天全部记录。</p>' : ''}<div class="personal-section-title"><h3>屏幕样本</h3></div><div class="personal-screen-list">${
+          }</div>${totalChanges > 512 ? '<p class="personal-hint">默认从最近 512 条中显示 100 条。输入关键词并按回车，可搜索全天文件记录。</p>' : files.length > 100 ? '<p class="personal-hint">显示最近 100 条，可搜索当天全部记录。</p>' : ''}<div class="personal-section-title"><h3>屏幕样本</h3></div><div class="personal-screen-list">${
             screens
               .slice(-60)
               .reverse()
@@ -216,7 +218,7 @@
               .join('') || '<p class="personal-empty">还没有按键记录。</p>'
           }</dl></div></details>
       </main><aside>
-        <section class="personal-section personal-next"><p class="personal-section-kicker">PICK UP</p><h2>接着处理</h2>${
+        <section class="personal-section personal-next"><h2>接着处理</h2>${
           openThreads.length
             ? `<div class="personal-thread-list">${openThreads
                 .slice(0, 6)
@@ -227,8 +229,8 @@
                 .join('')}</div>`
             : '<p class="personal-empty">这一天没有可继续的任务线索。</p>'
         }</section>
-        <section class="personal-section personal-work"><p class="personal-section-kicker">FILES</p><h2>碰过的文件</h2>${workRows || '<p class="personal-empty">没有匹配的文件记录。</p>'}${workItems.length > 12 ? '<p class="personal-hint">显示最近 12 个文件，可在原始记录中查看全部。</p>' : ''}</section>
-        <section class="personal-section personal-coverage"><p class="personal-section-kicker">COVERAGE</p><h2>记录范围</h2><p>${day?.firstObservedAt && day?.lastObservedAt ? `${time(day.firstObservedAt)} – ${time(day.lastObservedAt)} 有本机记录。` : '当天没有可确认的记录时段。'}${escape(brief?.coverageNote || '')}</p><p class="personal-external-source">Screenpipe 补充：${screenpipeLabel}</p>${(
+        <section class="personal-section personal-work"><h2>碰过的文件</h2>${workRows || '<p class="personal-empty">没有匹配的文件记录。</p>'}${workItems.length > 12 ? '<p class="personal-hint">显示最近 12 个文件，可在原始记录中查看全部。</p>' : ''}</section>
+        <section class="personal-section personal-coverage"><h2>记录范围</h2><p>${day?.firstObservedAt && day?.lastObservedAt ? `${time(day.firstObservedAt)} – ${time(day.lastObservedAt)} 有本机记录。` : '当天没有可确认的记录时段。'}${escape(brief?.coverageNote || '')}</p><p class="personal-external-source">Screenpipe 补充：${screenpipeLabel}</p>${(
           status.gaps || []
         )
           .slice(-3)
@@ -263,6 +265,7 @@
     let date = dateKey();
     let query = '';
     let visible = false;
+    let fileQuery = '';
     let request = 0;
     let readFeedback = '';
     let pending: {date: string; request: number; work: Promise<void>} | undefined;
@@ -320,7 +323,12 @@
       }
     };
     const refresh = (): Promise<void> => {
-      if (!host || !api || !visible) {
+      if (!host || !visible) {
+        return Promise.resolve();
+      }
+      if (!api) {
+        readFeedback = '暂时无法连接本机记录服务，请稍后刷新。';
+        render();
         return Promise.resolve();
       }
       if (pending?.date === date && pending.request === request) {
@@ -334,7 +342,7 @@
       }
       const work = (async () => {
         try {
-          const result = await api.read(readDate);
+          const result = await api.read(readDate, fileQuery);
           if (generation !== request || !visible) {
             return;
           }
@@ -346,7 +354,7 @@
           render();
         } catch (error) {
           if (generation === request && visible) {
-            readFeedback = String(error);
+            readFeedback = error instanceof Error ? error.message : String(error);
             if (!snapshot) {
               render();
             } else {
@@ -362,6 +370,22 @@
       pending = {date: readDate, request: generation, work};
       return work;
     };
+    host?.addEventListener('keydown', event => {
+      const target = event.target as HTMLInputElement;
+      if (event.key !== 'Enter' || event.isComposing || !target.matches('[data-personal-search]')) {
+        return;
+      }
+      event.preventDefault();
+      query = target.value;
+      fileQuery = query.trim();
+      request++;
+      feedback('正在检索当天文件记录…');
+      void refresh().then(() => {
+        if (fileQuery && visible) {
+          host.querySelector('details[data-personal-details="records"]')?.setAttribute('open', '');
+        }
+      });
+    });
     host?.addEventListener('input', event => {
       const target = event.target as HTMLInputElement;
       if (!target.matches('[data-personal-search]')) {
@@ -370,6 +394,11 @@
       query = target.value;
       if ((event as InputEvent).isComposing) {
         return;
+      }
+      if (fileQuery && query.trim() !== fileQuery) {
+        fileQuery = '';
+        request++;
+        void refresh();
       }
       const cursor = target.selectionStart;
       render();
@@ -456,9 +485,10 @@
             date,
             kind:
               button.dataset.personalScreen !== undefined ? 'screen' : 'file',
-            index: Number(
-              button.dataset.personalScreen ?? button.dataset.personalFile,
-            ),
+            index: button.dataset.personalScreen !== undefined
+              ? Number(button.dataset.personalScreen)
+              : snapshot?.day?.fileIndices?.[Number(button.dataset.personalFile)] ??
+                Number(button.dataset.personalFile),
           });
         } else if (button.dataset.personalRemoveRoot !== undefined) {
           result = await api.configure({
@@ -530,7 +560,7 @@
         void refresh();
         if (!timer) {
           timer = setInterval(() => {
-            if (!host?.contains(document.activeElement)) {
+            if (!fileQuery && !host?.contains(document.activeElement)) {
               void refresh();
             }
           }, 10000);

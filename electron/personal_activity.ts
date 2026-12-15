@@ -2,6 +2,7 @@ import type {FSWatcher} from 'node:fs';
 import {
   appendFile,
   mkdir,
+  open,
   readFile,
   readdir,
   rename,
@@ -90,6 +91,7 @@ export interface PersonalActivityDay {
   applications: ApplicationActivity[];
   coverage: ActivityCoverage;
   files: FileActivityChange[];
+  fileIndices?: number[];
   screens: ScreenActivitySample[];
   intervals?: ActivityWindowInterval[];
   segments?: ActivitySegment[];
@@ -1200,14 +1202,78 @@ export class PersonalActivityStore {
       throw error;
     }
   }
+  // Each append is a UTF-8 JSON line. Keep split characters in bytes until a
+  // complete line is available, and count back from the day's persisted totals.
+  private async fileWindow(
+    day: PersonalActivityDay, limit: number, query: string, targetIndex?: number,
+  ): Promise<{files: FileActivityChange[]; indices: number[]}> {
+    const files: FileActivityChange[] = [];
+    const indices: number[] = [];
+    let index = Object.values(day.fileCounts).reduce((sum, n) => sum + n, 0);
+    const needle = query.trim().toLowerCase();
+    if (day.detailsCleared || !index || (targetIndex !== undefined &&
+        (!Number.isSafeInteger(targetIndex) || targetIndex < 0 || targetIndex >= index))) {
+      return {files, indices};
+    }
+    const path = join(this.directory, 'days', validDate(day.date) + '.files.jsonl');
+    const file = await open(path, 'r').catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!file) return {files, indices};
+    try {
+      let end = (await file.stat()).size;
+      let partial = Buffer.alloc(0);
+      while (end > 0 && files.length < limit) {
+        const size = Math.min(end, 256 * 1024);
+        end -= size;
+        const chunk = Buffer.alloc(size);
+        const {bytesRead} = await file.read(chunk, 0, size, end);
+        const bytes = Buffer.concat([chunk.subarray(0, bytesRead), partial]);
+        const boundary = end === 0 ? 0 : bytes.indexOf(10) + 1;
+        if (end && !boundary) {
+          partial = bytes;
+          continue;
+        }
+        partial = bytes.subarray(0, boundary);
+        const lines = bytes.toString('utf8', boundary).split('\n');
+        for (let i = lines.length - 1; i >= 0 && files.length < limit; i--) {
+          const line = lines[i];
+          if (!line) continue;
+          index--;
+          if (targetIndex !== undefined && index !== targetIndex) continue;
+          const row = JSON.parse(line) as FileActivityChange;
+          if (needle && !`${row.path} ${row.previousPath || ''}`.toLowerCase().includes(needle)) continue;
+          files.push(row);
+          indices.push(index);
+        }
+      }
+      return {files: files.reverse(), indices: indices.reverse()};
+    } finally {
+      await file.close();
+    }
+  }
+
+  async fileChangeAt(date: string, index: number): Promise<FileActivityChange | undefined> {
+    await this.settled();
+    const day = await this.readDay(date);
+    return day ? (await this.fileWindow(day, 1, '', index)).files[0] : undefined;
+  }
   async getDay(
     date = localActivityDate(this.now()),
+    fileLimit?: number,
+    query = '',
   ): Promise<PersonalActivityDay | null> {
     await this.settled();
     const day = await this.readDay(date);
     if (day) {
       [day.files, day.screens, day.intervals] = await Promise.all([
-        this.detailRows<FileActivityChange>(date, 'files'),
+        fileLimit === undefined
+          ? this.detailRows<FileActivityChange>(date, 'files')
+          : this.fileWindow(day, fileLimit, query).then(({files, indices}) => {
+              day.fileIndices = indices;
+              return files;
+            }),
         this.detailRows<ScreenActivitySample>(date, 'screens'),
         this.detailRows<ActivityWindowInterval>(date, 'intervals'),
       ]);
@@ -1241,8 +1307,9 @@ export class PersonalActivityStore {
   }
   async getReport(
     date = localActivityDate(this.now()),
+    query = '',
   ): Promise<PersonalActivityReport> {
-    const day = await this.getDay(date);
+    const day = await this.getDay(date, 512, query);
     const generatedAt = new Date(this.now()).toISOString();
     const review = day ? organizeActivityEvidence(day, [], generatedAt) : null;
     if (day && review) {
@@ -1267,7 +1334,7 @@ export class PersonalActivityStore {
         lines.push(`- ${observation.text}`);
         const refs = observation.evidence.map(
           ref =>
-            `${ref.kind === 'screen' ? '画面' : '文件'} ${ref.index + 1} · ${displayMoment(ref.at)}`,
+            `${ref.kind === 'screen' ? '画面' : '文件'} ${(ref.kind === 'file' ? day?.fileIndices?.[ref.index] ?? ref.index : ref.index) + 1} · ${displayMoment(ref.at)}`,
         );
         if (refs.length) {
           lines.push(`  来源：${refs.join('；')}`);
@@ -1320,9 +1387,10 @@ export class PersonalActivityStore {
           `- ${labels[file.kind]}：${file.previousPath ? `${file.previousPath} → ` : ''}${file.path}`,
         );
       }
-      if (day.files.length > 10) {
+      const total = Object.values(day.fileCounts).reduce((sum, n) => sum + n, 0);
+      if (!day.detailsCleared && total > 10) {
         lines.push(
-          `以上为最近 10 条；其余 ${day.files.length - 10} 条可在「文件足迹」中搜索。`,
+          `以上为最近 10 条；其余 ${total - 10} 条可在「工作回顾」中搜索。`,
         );
       }
       lines.push(
