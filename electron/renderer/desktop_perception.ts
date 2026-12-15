@@ -24,9 +24,11 @@ declare global {
   interface DesktopPerceptionOptions {
     readStatus(): Promise<DesktopPerceptionStatus>;
     activate(): Promise<{ok: boolean; error?: string; state?: string}>;
-    setPaused?(paused: boolean): Promise<{ok: boolean; error?: string}>;
+    setWiggleEnabled?(enabled: boolean): Promise<{ok: boolean; error?: string}>;
     toggleClickyCoach?(): boolean;
     isClickyCoachActive?(): boolean;
+    toggleDesktopTask?(): void;
+    desktopTaskReady?(): boolean;
     toggleDemoRecord?(): boolean;
     isDemoRecording?(): boolean;
     openSettings(page: 'general' | 'privacy'): void;
@@ -157,7 +159,19 @@ interface DesktopPerceptionSummary {
     const actionKbd = node('span', 'mp-perception-menu-kbd');
     actionBtn.append(actionIcon, actionLabel, actionKbd);
 
-    // Row 2: Clicky guided coach mode (Ctrl+Alt+G)
+    const operate = node('button', 'mp-perception-menu-item');
+    operate.type = 'button';
+    operate.dataset.perceptionOperate = '';
+    operate.hidden = !options.toggleDesktopTask;
+    const pointer = node('span', 'cds-icon', '\uE059');
+    pointer.dataset.size = 'small';
+    pointer.setAttribute('aria-hidden', 'true');
+    const operateLabel = node('span', 'mp-perception-menu-label');
+    operate.append(pointer, operateLabel);
+    operate.addEventListener('click', () => {
+      options.toggleDesktopTask?.();
+      render();
+    });
     const clickyBtn = node('button', 'mp-perception-menu-item');
     clickyBtn.type = 'button';
     clickyBtn.dataset.perceptionClicky = '';
@@ -188,7 +202,8 @@ interface DesktopPerceptionSummary {
     const pauseBtn = node('button', 'mp-perception-menu-item');
     pauseBtn.type = 'button';
     pauseBtn.dataset.perceptionPause = '';
-    pauseBtn.hidden = !options.setPaused;
+    pauseBtn.hidden = !options.setWiggleEnabled;
+    pauseBtn.setAttribute('role', 'menuitemcheckbox');
     const pauseIcon = node('span', 'cds-icon', '\uE0E7');
     pauseIcon.dataset.size = 'small';
     pauseIcon.setAttribute('aria-hidden', 'true');
@@ -221,6 +236,7 @@ interface DesktopPerceptionSummary {
     root.append(
       actionBtn,
       clickyBtn,
+      operate,
       recordBtn,
       pauseBtn,
       materialsSep,
@@ -244,8 +260,8 @@ interface DesktopPerceptionSummary {
         return;
       }
       materialsSection.textContent = text(
-        `Captured materials (${sources.length})`,
-        `已捕获画面 (${sources.length})`,
+        `Task materials (${sources.length})`,
+        `任务资料（${sources.length}）`,
       );
       for (const source of sources.slice(0, 4)) {
         const row = node('button', 'mp-perception-menu-item');
@@ -292,7 +308,12 @@ interface DesktopPerceptionSummary {
         status.onboardingRequired;
 
       const clickyOn = Boolean(options.isClickyCoachActive?.());
-      clickyLabel.textContent = text('Clicky guided pointer', 'Clicky 飞指带练');
+      clickyLabel.textContent = text('Guide me on screen', '带我操作');
+      const armed = Boolean(options.desktopTaskReady?.());
+      operateLabel.textContent = armed
+        ? text('Cancel desktop task', '取消代操作')
+        : text('Operate my computer', '替我操作电脑');
+      operate.setAttribute('aria-pressed', String(armed));
       clickyBtn.dataset.active = clickyOn ? 'true' : 'false';
       clickyDot.hidden = !clickyOn;
 
@@ -303,12 +324,13 @@ interface DesktopPerceptionSummary {
       recordBtn.dataset.active = recordingOn ? 'true' : 'false';
       recordDot.hidden = !recordingOn;
 
-      const wiggleEnabled = Boolean(status && !status.paused);
+      const wiggleEnabled = Boolean(status?.detectWiggle);
       pauseLabel.textContent = changingPause
         ? text('Saving…', '保存中…')
         : text('Mouse wiggle wake', '晃动鼠标唤起');
       pauseSwitch.classList.toggle('is-on', wiggleEnabled);
-      pauseBtn.disabled = changingPause || !status || status.onboardingRequired;
+      pauseBtn.setAttribute('aria-checked', String(wiggleEnabled));
+      pauseBtn.disabled = changingPause || !status || status.paused || status.onboardingRequired;
 
       settingsLabel.textContent = text('Wake settings', '唤醒设置');
 
@@ -385,14 +407,14 @@ interface DesktopPerceptionSummary {
       options.openSettings('general'),
     );
     pauseBtn.addEventListener('click', async () => {
-      if (!options.setPaused || changingPause || !status || pauseBtn.disabled) {
+      if (!options.setWiggleEnabled || changingPause || !status || pauseBtn.disabled) {
         return;
       }
       changingPause = true;
       error = '';
       render();
       try {
-        const result = await options.setPaused(!status.paused);
+        const result = await options.setWiggleEnabled(!status.detectWiggle);
         if (!result.ok) {
           throw new Error(
             result.error ||

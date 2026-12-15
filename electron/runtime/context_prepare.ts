@@ -7,6 +7,7 @@ import {
   record,
   sourceRef,
   taskSources,
+  taskMaterials,
   taskReferences,
   referenceRevision,
   registerSource,
@@ -47,33 +48,19 @@ import {listWindows} from './desktop';
 export async function bindDesktopWindow(
   session: ContextSessionLike,
   window: Json,
-): Promise<SourceRef> {
+): Promise<void> {
   const hwnd = Number(window.hwnd);
   const pid = Number(window.pid ?? window.process_id);
   if (!hwnd || !pid) {
     throw new Error('desktop_target_identity_missing');
   }
   const id = `window-${hwnd}-${pid}`;
-  const source: SourceRef = {
-    sourceId: id,
-    taskId: session.id,
-    kind: 'capture',
-    title: String(window.title || window.process_name || 'Window'),
-    identity: {hwnd, pid, process_name: window.process_name, window},
-    revision: {},
-    capabilities: ['read', 'patch'],
-    origin: 'task-discovered',
-    parentSourceId: null,
-  };
-  if (!taskSources(session.events).some(item => item.sourceId === id)) {
-    await registerSource(session, source);
-  }
   await updateContext(session, {
     scopeGrants: [
       {
         grantId: id,
         taskId: session.id,
-        sourceIds: [id],
+        sourceIds: [],
         folderRoots: [],
         windowIds: [`w-${hwnd}`],
         recipients: [],
@@ -82,14 +69,13 @@ export async function bindDesktopWindow(
       },
     ],
   });
-  return source;
 }
 
 export async function bindNamedWindows(
   session: ContextSessionLike,
   instruction: string,
   windows: Json[],
-): Promise<SourceRef[]> {
+): Promise<void> {
   const mentioned = (text: string) =>
     text.length >= 3 &&
     new RegExp(
@@ -97,7 +83,6 @@ export async function bindNamedWindows(
       'i',
     ).test(instruction);
   const groups = new Map<string, Json[]>();
-  const bound: SourceRef[] = [];
   for (const window of windows) {
     const process = String(window.process_name ?? window.processName ?? '')
       .split(/[\\/]/)
@@ -123,10 +108,9 @@ export async function bindNamedWindows(
           ? candidates
           : [];
     for (const window of selected) {
-      bound.push(await bindDesktopWindow(session, window));
+      await bindDesktopWindow(session, window);
     }
   }
-  return bound;
 }
 
 interface BoundedTerminalEvidence {
@@ -1247,7 +1231,7 @@ export async function prepareTaskContext(
       );
     },
   });
-  const sources = taskSources(session.events);
+  const sources = taskMaterials(session.events);
   const references = taskReferences(session.events);
   const taskContext = {
     taskId: session.id,

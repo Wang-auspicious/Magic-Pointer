@@ -175,6 +175,13 @@ export function taskSources(events: readonly ContextEvent[]): SourceRef[] {
   }
   return [...sources.values()];
 }
+export function taskMaterials(events: readonly ContextEvent[]): SourceRef[] {
+  // Older sessions also recorded a window title as if it were a captured file.
+  return taskSources(events).filter(source =>
+    !(source.kind === 'capture' && source.origin === 'task-discovered' &&
+      source.sourceId.startsWith('window-') && source.identity.hwnd && !source.identity.absolutePath));
+}
+
 function applyReference(
   map: Map<string, ReferenceBinding>,
   update: ReferenceUpdate,

@@ -683,9 +683,14 @@ declare global {
           }</button>
         </div>
       `;
-      empty
-        .querySelector('#cu-desktop-start-btn')
-        ?.addEventListener('click', () => {
+      const start = empty.querySelector<HTMLButtonElement>('#cu-desktop-start-btn')!;
+      const feedback = document.createElement('p');
+      feedback.setAttribute('role', 'status');
+      start.after(feedback);
+      start.addEventListener('click', async () => {
+          start.disabled = true;
+          start.textContent = zh ? '正在启动…' : 'Starting…';
+          feedback.textContent = '';
           const initialSize =
             viewportMode === 'wide'
               ? {width: 1280, height: 720}
@@ -693,7 +698,22 @@ declare global {
                   hostEl?.clientWidth || 420,
                   Math.max(360, (hostEl?.clientHeight || 640) - 130),
                 );
-          void bridge()?.open?.(initialSize);
+          try {
+            const api = bridge();
+            if (!api?.open) {
+              throw new Error(zh ? '桌面服务未连接，请重启应用。' : 'Desktop service unavailable. Restart the app.');
+            }
+            const opened = await api.open(initialSize);
+            if (!opened || opened.ok === false) {
+              throw new Error(opened?.error || opened?.reason || (zh ? '启动失败' : 'Desktop unavailable'));
+            }
+            if (opened.status) applyState(opened.status);
+            if (opened.frame) applyFrame(opened.frame);
+          } catch (error) {
+            feedback.textContent = error instanceof Error ? error.message : String(error);
+            start.textContent = zh ? '重新启动' : 'Retry';
+            start.disabled = false;
+          }
         });
       wrap.appendChild(empty);
       hostEl.appendChild(wrap);

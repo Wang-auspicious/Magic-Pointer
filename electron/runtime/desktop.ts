@@ -50,6 +50,8 @@ export interface DesktopSnapshot {
   elements: ElementList;
   root_ref: string;
   mode: string;
+  observedAt?: number;
+  observationErrors?: string[];
   surface?: Buffer;
   markedImage?: Buffer;
   imageScale?: number;
@@ -1304,7 +1306,7 @@ function actionEffect(
       if (
         snap?.window &&
         snap.window.desktop !== 'agent' &&
-        MESSAGING_PROCESS_RE.test(String(snap.window.process_name || ''))
+        (!snap.window.process_name || MESSAGING_PROCESS_RE.test(String(snap.window.process_name)))
       ) {
         observed = 'external_send';
       }
@@ -1691,36 +1693,6 @@ export class DesktopActionSession {
       ) ||
       candidates.find(row => row.focused) ||
       candidates[0];
-    if (!window && id && !appQuery && !titleQuery) {
-      const priorSnap = [...this.snapshots.values()]
-        .reverse()
-        .find(s => s.window.hwnd === Number(id));
-      if (priorSnap) {
-        const procLower = String(
-          priorSnap.window.process_name || '',
-        ).toLowerCase();
-        const titleLower = String(priorSnap.window.title || '').toLowerCase();
-        const sameProc = windows.filter(
-          w =>
-            (args.pid === undefined || w.pid === Number(args.pid)) &&
-            String(w.process_name || '').toLowerCase() === procLower &&
-            isWindowProcessAlive(w.pid),
-        );
-        const rehydrated =
-          (titleLower
-            ? sameProc.find(w =>
-                String(w.title || '')
-                  .toLowerCase()
-                  .includes(titleLower.slice(0, 24)),
-              )
-            : undefined) ||
-          sameProc.find(w => w.focused) ||
-          sameProc[0];
-        if (rehydrated) {
-          return rehydrated;
-        }
-      }
-    }
     if (!window) {
       const availableSummary = windows
         .slice(0, 12)
@@ -1754,9 +1726,33 @@ export class DesktopActionSession {
     if (mode === 'all') {
       throw new Error("mode 'all' is illegal");
     }
-    const elements = ['image', 'visual'].includes(mode)
-      ? []
-      : await this.observation.elements(window.hwnd, signal);
+    const errors: string[] = [];
+    const explicit = ['full', 'image', 'visual'].includes(mode);
+    const imageOnly = mode === 'image' || mode === 'visual';
+    const readPixels = async () => {
+      try {
+        return (await capture(window.bbox, signal, window.hwnd)).bytes;
+      } catch (error) {
+        signal?.throwIfAborted();
+        errors.push('pixels: ' + String(error));
+        return undefined;
+      }
+    };
+    const readTree = async (): Promise<ElementList> => {
+      if (imageOnly) {
+        return [];
+      }
+      try {
+        return await this.observation.elements(window.hwnd, signal);
+      } catch (error) {
+        signal?.throwIfAborted();
+        errors.push('UIA: ' + String(error));
+        return Object.assign([], {truncated: 'error' as const});
+      }
+    };
+    const [elements, pixels] = await Promise.all([
+      readTree(), explicit ? readPixels() : undefined,
+    ]);
     const snapshot_id = randomUUID();
     const snapshot: DesktopSnapshot = {
       snapshot_id,
@@ -1771,17 +1767,12 @@ export class DesktopActionSession {
     const sparse =
       args.pixels !== false &&
       elements.filter(element => actionable(element, window)).length < 3;
-    const explicit = ['full', 'image', 'visual'].includes(mode);
-    if (explicit || sparse) {
-      try {
-        snapshot.surface = (
-          await capture(window.bbox, signal, window.hwnd)
-        ).bytes;
-      } catch (error) {
-        signal?.throwIfAborted();
-        if (explicit) {
-          throw error;
-        }
+    snapshot.surface = explicit ? pixels : sparse ? await readPixels() : undefined;
+    snapshot.observedAt = Date.now();
+    if (errors.length) {
+      snapshot.observationErrors = errors;
+      if (!snapshot.surface && elements.length === 0) {
+        throw new ActionFailure('tool_error', errors.join(' / '));
       }
     }
     if (snapshot.surface) {
@@ -1798,6 +1789,7 @@ export class DesktopActionSession {
         });
       } catch {
         signal?.throwIfAborted();
+        snapshot.observationErrors = [...errors, 'image annotation unavailable'];
       }
     }
     this.snapshots.set(snapshot_id, snapshot);
@@ -2176,7 +2168,8 @@ export class DesktopActionSession {
         ...truncated,
         ...image,
         outline,
-        usedBackend: markedImage ? 'native_uia+pixels' : 'native_uia',
+        usedBackend: markedImage ? (snapshot.mode === 'image' || snapshot.mode === 'visual' ||
+          snapshot.elements.truncated === 'error' ? 'native_pixels' : 'native_uia+pixels') : 'native_uia',
       };
     }
     if (name === 'launch_app') {
@@ -2257,6 +2250,9 @@ export class DesktopActionSession {
         {hwnd: window.hwnd},
         signal,
       );
+      if (result.waitingForDesktop || result.ok === false) {
+        return result;
+      }
       return {
         ...result,
         window: current,
@@ -2410,11 +2406,7 @@ export class DesktopActionSession {
         coordinate_space: hasScreenshotId
           ? 'screenshot'
           : String(args.coordinate_space),
-        verification: {
-          matched: true,
-          method: 'win32_send_input',
-          scope: 'ui_action_readback',
-        },
+        inputDispatched: true,
       };
     }
     if (
@@ -2506,11 +2498,7 @@ export class DesktopActionSession {
         submitted:
           name === 'type_text' || name === 'paste' ? Boolean(args.submit) : false,
         usedBackend: result.usedBackend || 'win32_send_input',
-        verification: {
-          matched: true,
-          method: 'win32_send_input',
-          scope: 'ui_action_readback',
-        },
+        inputDispatched: !result.waitingForDesktop && result.ok !== false,
       };
     }
     const snapshot = await this.requireSnapshot(
@@ -3094,9 +3082,10 @@ export class DesktopActionSession {
           elapsedMs: Date.now() - checkStart,
         };
       } catch {
+        signal?.throwIfAborted();
         visualDelta = {
-          screenChanged: true,
-          method: 'window_closed_or_resized',
+          screenChanged: null,
+          method: 'observation_unavailable',
           elapsedMs: Date.now() - checkStart,
         };
       }
@@ -3190,6 +3179,8 @@ export function registerDesktopTools(
   options?: {
     eagerDesktopTools?: boolean;
     autoBindWindows?: boolean;
+    observeActions?: boolean;
+    allowPixels?: boolean;
     onCursorEvent?: (event: DesktopCursorEvent) => void;
   },
 ): void {
@@ -3202,6 +3193,35 @@ export function registerDesktopTools(
   const readScope: WindowReadScope | undefined = authorizeAccess
     ? hwnd => authorizeAccess({action: 'read', windowIds: [`w-${hwnd}`]})
     : undefined;
+  const allowPixels = options?.allowPixels !== false;
+  const observeAfter = async (hwnd: number | undefined, signal: AbortSignal, pixels: boolean) => {
+    try {
+      await delay(120, signal);
+      const state = await session.call('get_app_state', {
+        ...(hwnd ? {hwnd} : {}),
+        mode: pixels ? 'full' : 'ax',
+        pixels,
+      }, signal, readScope, autoBindTarget);
+      return {
+        after: {
+          window: state.window,
+          outline: state.outline?.slice(0, 40),
+          observedAt: state.observedAt,
+          state_id: state.state_id,
+          usedBackend: state.usedBackend,
+          errors: state.observationErrors,
+        },
+        state_id: state.state_id,
+        ...(state.image && pixels ? {
+          image: state.image, imageLabel: state.imageLabel, imageSpace: state.imageSpace,
+          mimeType: state.mimeType, screenshot_id: state.screenshot_id,
+        } : {}),
+      };
+    } catch (error) {
+      signal.throwIfAborted();
+      return {after: {error: String(error), needsObservation: true}};
+    }
+  };
   registry.register({
     name: 'choose_ui_target',
     description:
@@ -3607,7 +3627,8 @@ export function registerDesktopTools(
       execute: async (args, context) => {
         const result = await session.call(
           name,
-          args,
+          !allowPixels && (name === 'get_app_state' || name === 'observe_ui')
+            ? {...args, mode: 'ax', pixels: false} : args,
           context.signal,
           readScope,
           autoBindTarget,
@@ -3619,6 +3640,15 @@ export function registerDesktopTools(
           (autoBindTarget || result.verification?.matched === true)
         ) {
           await acquireTarget?.(result.window);
+        }
+        if (options?.observeActions && (targetAction ||
+            ['scroll', 'drag', 'activate_window', 'launch_app'].includes(name)) &&
+            !result.waitingForDesktop && !result.notExecuted) {
+          const hwnd = result.window?.hwnd || args.hwnd ||
+            session.snapshots.get(String(args.snapshot_id || args.state_id || ''))?.window.hwnd;
+          const after = await observeAfter(hwnd, context.signal, allowPixels);
+          const {screenshot_id: previousImage, ...action} = result;
+          return {...action, ...(previousImage ? {inputScreenshotId: previousImage} : {}), ...after};
         }
         return result;
       },
@@ -3677,7 +3707,7 @@ export function registerDesktopTools(
               : [0, 0, 1920, 1080]);
       session.lastScreenBounds = screenBounds;
       const shot =
-        args.include_image === false
+        !allowPixels || args.include_image === false
           ? null
           : await captureScaledScreenFrame(screenBounds, context.signal);
       const screenshotId = shot
@@ -3817,6 +3847,9 @@ export function registerDesktopTools(
         windowTitle: win?.title || win?.process_name,
         phase: 'thinking',
       });
+      if (!allowPixels) {
+        throw new ActionFailure('tool_error', '截图上传已关闭，请使用 get_app_state 读取控件。');
+      }
       const sharp = (await import('sharp')).default;
       const frame = await captureSurface(
         win && cropInWindow ? win.bbox : targetBbox,
@@ -3959,6 +3992,7 @@ export function registerDesktopTools(
       let currentSnapshotId = String(args.snapshot_id || args.state_id || '');
       let lastHwnd = Number(args.hwnd || 0) || undefined;
       const results: DesktopRecord[] = [];
+      let failed: DesktopRecord | undefined;
       for (let i = 0; i < rawSteps.length; i++) {
         context.signal.throwIfAborted();
         const step = {...rawSteps[i]};
@@ -4016,15 +4050,20 @@ export function registerDesktopTools(
             ? {snapshot_id: currentSnapshotId}
             : {}),
         };
-        const res = await session.call(
-          toolName,
-          callArgs,
-          context.signal,
-          readScope,
-          autoBindTarget,
-        );
+        let res: DesktopRecord;
+        try {
+          res = await session.call(toolName, callArgs, context.signal, readScope, autoBindTarget);
+        } catch (error) {
+          context.signal.throwIfAborted();
+          if (error instanceof ActionFailure || /computer_use_interrupted|computer_use_escape_stop/.test(String(error))) {
+            throw error;
+          }
+          res = {ok: false, error: String(error)};
+        }
         results.push({index: i, action: rawAction, ...res});
-        if (res.waitingForDesktop) {
+        if (res.waitingForDesktop || res.notExecuted || res.ok === false ||
+            res.verification?.matched === false) {
+          failed = res;
           break;
         }
         if (typeof res.state_id === 'string') {
@@ -4034,64 +4073,34 @@ export function registerDesktopTools(
           lastHwnd = Number(res.window.hwnd);
         }
       }
-      const stoppedEarly = results.some(r => Boolean(r.waitingForDesktop));
-      const finalState =
-        !stoppedEarly && args.include_screenshot !== false && (lastHwnd || currentSnapshotId)
-          ? await session
-              .call(
-                'get_app_state',
-                {
-                  ...(lastHwnd ? {hwnd: lastHwnd} : {}),
-                  mode: 'full',
-                  pixels: true,
-                },
-                context.signal,
-                readScope,
-                autoBindTarget,
-              )
-              .catch(() => null)
-          : null;
-      const finalScreenShot =
-        !stoppedEarly &&
-        args.include_screenshot !== false &&
-        !finalState?.image
-          ? await captureScaledScreenFrame(
-              session.lastScreenBounds,
-              context.signal,
-            )
-          : null;
-      const finalScreenShotId = finalScreenShot
-        ? session.registerScreenshot({
-            bounds: session.lastScreenBounds,
-            width: finalScreenShot.width,
-            height: finalScreenShot.height,
-            kind: 'screen',
-          })
-        : undefined;
+      const waiting = Boolean(failed?.waitingForDesktop);
+      const pixels = allowPixels && args.include_screenshot !== false;
+      const completedCount = results.length - (failed ? 1 : 0);
+      const after = !waiting && (pixels || options?.observeActions)
+        ? await observeAfter(lastHwnd, context.signal, pixels) : undefined;
+      const fallback = !waiting && pixels && !(after && 'image' in after && after.image)
+        ? await captureScaledScreenFrame(session.lastScreenBounds, context.signal)
+        : null;
+      context.signal.throwIfAborted();
       return {
-        ok: results.length > 0 && !stoppedEarly,
-        completedCount: results.length,
+        ok: completedCount > 0 && !failed && completedCount === rawSteps.length,
+        completedCount,
         results,
-        ...(finalState?.image
-          ? {
-              state_id: finalState.state_id,
-              ...(finalState.screenshot_id
-                ? {screenshot_id: finalState.screenshot_id}
-                : {}),
-              image: finalState.image,
-              mimeType: finalState.mimeType,
-              imageLabel: finalState.imageLabel,
-              imageSpace: finalState.imageSpace,
-            }
-          : finalScreenShot
-            ? {
-                screenshot_id: finalScreenShotId,
-                image: finalScreenShot.image,
-                mimeType: finalScreenShot.mimeType,
-                screenBounds: session.lastScreenBounds,
-                imageLabel: `Screen After Batch (${session.lastScreenBounds[2] - session.lastScreenBounds[0]}x${session.lastScreenBounds[3] - session.lastScreenBounds[1]})`,
-              }
-            : {}),
+        ...(failed ? {
+          failedIndex: completedCount,
+          error: failed.error || (waiting ? 'waiting_for_desktop' : 'step_not_verified'),
+          waitingForDesktop: waiting,
+          notExecuted: completedCount === 0 && Boolean(failed.notExecuted),
+        } : {}),
+        ...after,
+        ...(fallback ? {
+          screenshot_id: session.registerScreenshot({
+            bounds: session.lastScreenBounds, width: fallback.width, height: fallback.height, kind: 'screen',
+          }),
+          image: fallback.image, mimeType: fallback.mimeType,
+          screenBounds: session.lastScreenBounds,
+          imageLabel: 'Screen after batch',
+        } : {}),
         usedBackend: 'native_desktop_batch',
       };
     },

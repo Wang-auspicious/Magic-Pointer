@@ -1,5 +1,5 @@
 import {record as asObject} from './context';
-import {taskSources, taskReferences} from './context';
+import {taskMaterials, taskReferences} from './context';
 import {taskOutcomes} from './agent_outcomes';
 import type {EventSession} from './session';
 import type {RuntimeModule} from './runtime_modules';
@@ -7,7 +7,7 @@ import type {ModsPanel} from './module_contract';
 
 export function taskContextModule(session: EventSession): RuntimeModule {
   const panel = (): Omit<ModsPanel, 'moduleId'> => {
-    const sources = taskSources(session.events);
+    const sources = taskMaterials(session.events);
     const references = taskReferences(session.events).filter(row => row.active);
     const plan = [...session.events]
       .reverse()
