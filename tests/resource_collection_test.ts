@@ -16,6 +16,93 @@ const clipboard = {
   write: () => {},
 };
 
+test('manual recovery includes historic failures and partial posts, skips ignored, saved and trash, refreshes only missing clips', async () => {
+  const baseDir = mkdtempSync(join(tmpdir(), 'mp-retry-'));
+  const stash = createStashRuntime({baseDir, clipboard});
+  const fetched: string[] = [];
+  let fresh = false;
+  const service = new ResourceCollectionService({
+    stash: () => stash, projects: () => [], attach() {},
+    analyze: async () => { throw new Error('no model'); },
+    capturePost: async url => ({
+      id: url.split('/').pop()!, platform: 'douyin', url,
+      title: 'Title', text: 'Body', author: {name: 'A'}, capturedAt: 1,
+      links: [], coverage: 'full', usedBackend: 'mp.embedded_browser.douyin', timingMs: 1,
+      media: [
+        {kind: 'image', url: 'https://cdn.example/cover'},
+        {kind: 'video', url: fresh ? 'https://cdn.example/new' : 'https://cdn.example/old'},
+      ],
+    }),
+    fetchMedia: async url => {
+      fetched.push(url);
+      return url.endsWith('old') ? new Response('', {status: 403}) :
+        new Response('media', {headers: {'content-type': url.endsWith('cover') ? 'image/jpeg' : 'video/mp4'}});
+    },
+  });
+  const add = (id: number, capture = false) => service.add({
+    url: 'https://www.douyin.com/video/' + id, sourceAccount: 'douyin-1', capture,
+  });
+  const a = await add(111111, true);
+  const b = await add(222222);
+  const ignored = await add(333333);
+  const trash = await add(444444);
+  const saved = await add(555555);
+  stash.updateResource(b.id, {captureStatus: 'error', captureError: 'post_unavailable'});
+  stash.updateResource(ignored.id, {state: 'ignored', captureStatus: 'error'});
+  stash.updateResource(trash.id, {captureStatus: 'partial'});
+  service.trash(trash.id);
+  stash.updateResource(saved.id, {captureStatus: 'saved', postPath: 'missing-post.json'});
+  assert.equal(a.collection!.captureStatus, 'partial');
+  fresh = true;
+  fetched.length = 0;
+  assert.deepEqual(service.unfinishedDownloads().map(x => x.id).sort(), [a.id,b.id].sort());
+  stash.updateResource(b.id, {captureStatus: 'queued'});
+  await service.retryDownloads(a.id);
+  await service.drainCaptures();
+  assert.deepEqual(fetched, ['https://cdn.example/new']);
+  assert.equal(stash.get(a.id).collection.captureStatus, 'saved');
+  assert.equal(stash.get(b.id).collection.captureStatus, 'queued');
+  stash.updateResource(b.id, {captureStatus: 'error', captureError: 'post_unavailable'});
+  await service.retryDownloads();
+  await service.drainCaptures();
+  assert.equal(stash.get(b.id).collection.captureStatus, 'saved');
+  assert.deepEqual(service.unfinishedDownloads(), []);
+  service.retryCollectionCaptures('douyin-1');
+  assert.equal(stash.get(saved.id).collection.captureStatus, 'saved');
+});
+
+test('audio alone is not a complete Douyin video, try the playable mirror', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mp-video-mirror-'));
+  const {ResourcePostStore} = await import('../electron/resource_post_store');
+  const store = new ResourcePostStore(folder, async url => new Response('media', {
+    headers: {'content-type': url.endsWith('sound') ? 'audio/mpeg' : 'video/mp4'},
+  }));
+  const {post} = await store.save('sample', {
+    platform: 'douyin', id: '111111', url: 'https://www.douyin.com/video/111111',
+    title: 'Title', text: '', author: {name: 'A'}, capturedAt: 1,
+    links: [], coverage: 'full', usedBackend: 'fixture', timingMs: 1,
+    media: [{kind: 'video', url: 'https://cdn.example/sound', fallbackUrls: ['https://cdn.example/clip']}],
+  });
+  assert.match(post.media[0].localPath!, /\.mp4$/);
+});
+
+test('the last video candidate must be playable and complete', async () => {
+  const baseDir = mkdtempSync(join(tmpdir(), 'mp-retry-codec-'));
+  const {ResourcePostStore} = await import('../electron/resource_post_store');
+  for (const [body, size, error] of [['ftyp....bvc2', '12', /codec/], ['short', '30', /length/i]] as const) {
+    const store = new ResourcePostStore(baseDir, async () =>
+      new Response(body, {headers: {'content-type':'video/mp4', 'content-length':size}}));
+    const {post} = await store.save('sample', {
+      platform: 'douyin', id: '111111', url: 'https://www.douyin.com/video/111111',
+      title: 'Title', text: '', author: {name: 'A'}, capturedAt: 1,
+      links: [], coverage: 'full', usedBackend: 'fixture', timingMs: 1,
+      media: [{kind: 'video', url: 'https://cdn.example/last'}],
+    });
+    assert.equal(post.media[0].localPath, undefined);
+    assert.match(post.media[0].error!, error);
+  }
+});
+
 test('pasted share text captures an offline readable post and retains a failed source for retry', async () => {
   const baseDir = mkdtempSync(join(tmpdir(), 'mp-collected-post-'));
   const stash = createStashRuntime({baseDir, clipboard});
@@ -181,6 +268,52 @@ test('a batch saves every link before capture starts and resumes queued original
   assert.ok(
     reopened.list().every(item => item.collection!.captureStatus === 'saved'),
   );
+});
+
+test('a verification gate parks other queued notes for that account and refresh resumes them', async () => {
+  const baseDir = mkdtempSync(join(tmpdir(), 'mp-collection-gated-'));
+  const stash = createStashRuntime({baseDir, clipboard});
+  let gated = true;
+  const service = new ResourceCollectionService({
+    stash: () => stash,
+    projects: () => [],
+    attach() {},
+    analyze: async () => ({}),
+    capturePost: async (url, account) => {
+      if (account === 'xiaohongshu-2' && gated) {
+        throw new Error('verification_required');
+      }
+      return {
+        platform: 'xiaohongshu',
+        id: new URL(url).pathname.split('/').pop()!,
+        url,
+        title: 'Note',
+        text: 'Original',
+        author: {name: ''},
+        capturedAt: 1,
+        media: [],
+        links: [],
+        coverage: 'Full note',
+        usedBackend: 'fixture.page',
+        timingMs: 1,
+      };
+    },
+  });
+  const second = await service.addBatch({
+    text: 'https://www.xiaohongshu.com/explore/a1 https://www.xiaohongshu.com/explore/a2',
+    sourceAccount: 'xiaohongshu-2',
+  });
+  const [first] = await service.addBatch({
+    text: 'https://www.xiaohongshu.com/explore/a1',
+    sourceAccount: 'xiaohongshu-1',
+  });
+  await service.drainCaptures();
+  assert.equal(stash.get(first.id).collection.captureStatus, 'saved');
+  assert.deepEqual(second.map(entry => stash.get(entry.id).collection.captureStatus).sort(), ['error', 'queued']);
+  gated = false;
+  service.retryCollectionCaptures('xiaohongshu-2');
+  await service.drainCaptures();
+  assert.ok(second.every(entry => stash.get(entry.id).collection.captureStatus === 'saved'));
 });
 
 test('opening a resource updates revisit history without invalidating an in-flight analysis', async () => {
@@ -1027,4 +1160,164 @@ test('viewing a resource with a stale revision while queued does not conflict or
   assert.equal(viewed.collection!.lastViewedAt, 1700000000000);
   assert.equal(viewed.collection!.state, 'queued');
   assert.equal(viewed.collection!.revision, viewed.collection!.analysisRevision);
+});
+
+test('Douyin photo-note posts save cleanly without requiring a video stream', async () => {
+  const baseDir = mkdtempSync(join(tmpdir(), 'mp-douyin-note-'));
+  const stash = createStashRuntime({baseDir, clipboard});
+  const service = new ResourceCollectionService({
+    stash: () => stash,
+    projects: () => [],
+    attach: () => {},
+    analyze: async () => ({}),
+    fetchMedia: async () =>
+      new Response(Buffer.from([137, 80, 78, 71]), {
+        headers: {'content-type': 'image/png'},
+      }),
+    capturePost: async url => ({
+      platform: 'douyin',
+      id: '778899',
+      url,
+      title: '图文攻略',
+      text: '图文正文',
+      author: {name: '博主'},
+      capturedAt: 1,
+      media: [{kind: 'image', url: 'https://cdn.example/1.png'}],
+      links: [],
+      coverage: 'Original caption and images.',
+      usedBackend: 'mp.embedded_browser.douyin',
+      timingMs: 5,
+    }),
+  });
+  const entry = await service.add({
+    url: 'https://www.douyin.com/note/778899',
+    sourceAccount: 'douyin-1',
+  });
+  assert.equal(entry.collection!.captureStatus, 'saved');
+  service.retryCollectionCaptures('douyin-1');
+  assert.equal(stash.get(entry.id).collection.captureStatus, 'saved');
+});
+
+test('batch cooldown pauses between bursts of web captures without stalling cached items', async () => {
+  const baseDir = mkdtempSync(join(tmpdir(), 'mp-batch-cooldown-'));
+  const stash = createStashRuntime({baseDir, clipboard});
+  const times: number[] = [];
+  const service = new ResourceCollectionService({
+    stash: () => stash,
+    projects: () => [],
+    attach: () => {},
+    analyze: async () => ({}),
+    capturePaceMs: 10,
+    captureBatchSize: 2,
+    captureBatchCooldownMs: 120,
+    capturePost: async url => {
+      times.push(Date.now());
+      return {
+        platform: 'xiaohongshu',
+        id: url.split('/').pop() || '1',
+        url,
+        title: 'Note',
+        text: 'Body',
+        author: {name: 'U'},
+        capturedAt: 1,
+        media: [],
+        links: [],
+        coverage: 'Full',
+        usedBackend: 'mp.embedded_browser.xiaohongshu',
+        timingMs: 1,
+      };
+    },
+  });
+  await service.addBatch({
+    text: [
+      'https://www.xiaohongshu.com/explore/a1',
+      'https://www.xiaohongshu.com/explore/a2',
+      'https://www.xiaohongshu.com/explore/a3',
+    ].join('\n'),
+    sourceAccount: 'xiaohongshu-1',
+  });
+  await service.drainCaptures();
+  assert.equal(times.length, 3);
+  assert.ok(
+    times[2] - times[1] >= 100,
+    `expected batch cooldown >= 100ms before 3rd item, got ${times[2] - times[1]}ms`,
+  );
+});
+
+test('syncProgress tracks incremental counts, streaming bytes, per-item status, and refreshes expired XHS images', async () => {
+  const baseDir = mkdtempSync(join(tmpdir(), 'mp-sync-progress-'));
+  const stash = createStashRuntime({baseDir, clipboard});
+  let captureCalls = 0;
+  let imgAttempts = 0;
+  const imgBytes = Buffer.alloc(2048, 3);
+  const service = new ResourceCollectionService({
+    stash: () => stash,
+    projects: () => [],
+    attach: () => {},
+    analyze: async () => ({}),
+    fetchMedia: async url => {
+      imgAttempts++;
+      if (url.includes('expired')) {
+        return new Response('Forbidden', {status: 403});
+      }
+      return new Response(imgBytes, {
+        headers: {
+          'content-type': 'image/jpeg',
+          'content-length': String(imgBytes.length),
+        },
+      });
+    },
+    capturePost: async url => {
+      captureCalls++;
+      return {
+        platform: 'xiaohongshu',
+        id: 'xhs999',
+        url,
+        title: 'Fresh XHS Note',
+        text: 'Body',
+        author: {name: 'Author'},
+        capturedAt: 1,
+        media: [
+          {
+            kind: 'image',
+            url:
+              captureCalls === 1
+                ? 'https://cdn.example/expired.jpg'
+                : 'https://cdn.example/fresh.jpg',
+          },
+        ],
+        links: [],
+        coverage: 'Full',
+        usedBackend: 'mp.embedded_browser.xiaohongshu',
+        timingMs: 5,
+      };
+    },
+  });
+  service.beginSyncRun(['xiaohongshu-1']);
+  const [item] = await service.addBatch({
+    text: 'https://www.xiaohongshu.com/explore/xhs999',
+    sourceAccount: 'xiaohongshu-1',
+  });
+  service.recordSyncIncremental('xiaohongshu-1', item.id, 'Fresh XHS Note');
+  service.finishSyncScan('xiaohongshu-1');
+  await service.drainCaptures();
+  assert.equal(stash.get(item.id).collection.captureStatus, 'partial');
+
+  // Retry refreshes expired Xiaohongshu signed image URL and succeeds
+  service.retryCollectionCaptures('xiaohongshu-1');
+  await service.drainCaptures();
+  assert.equal(stash.get(item.id).collection.captureStatus, 'saved');
+  assert.equal(captureCalls, 2);
+  assert.equal(imgAttempts, 2);
+
+  const prog = service.syncProgress();
+  assert.equal(prog.active, false);
+  assert.equal(prog.phase, 'done');
+  assert.equal(prog.incrementalTotal, 1);
+  assert.equal(prog.incrementalByAccount['xiaohongshu-1'], 1);
+  assert.equal(prog.savedItems, 1);
+  assert.equal(prog.bytesDownloaded, imgBytes.length);
+  assert.equal(prog.items.length, 1);
+  assert.equal(prog.items[0].status, 'saved');
+  assert.equal(prog.items[0].bytes, imgBytes.length);
 });

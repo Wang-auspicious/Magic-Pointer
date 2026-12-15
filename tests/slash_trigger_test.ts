@@ -3,6 +3,8 @@ const { detectSlashToken } = require('../electron/slash_trigger');
 
 assert.strictEqual(detectSlashToken('/'), '', 'bare slash triggers with empty token');
 assert.strictEqual(detectSlashToken('查一下 /perm'), 'perm');
+assert.strictEqual(detectSlashToken('/找'), '找');
+assert.strictEqual(detectSlashToken('/find'), 'find');
 assert.strictEqual(detectSlashToken('\n/model'), 'model');
 assert.strictEqual(detectSlashToken('/Model-X'), 'model-x', 'case-insensitive, dash kept');
 assert.strictEqual(detectSlashToken('/run_test'), 'run_test', 'underscores kept in slash token');

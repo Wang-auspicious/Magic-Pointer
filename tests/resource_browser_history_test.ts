@@ -22,7 +22,7 @@ const page = (links: HistoryPage['links'], atEnd = false): HistoryPage => ({
   position: links.length,
 });
 
-test('hourly checks stop at known bookmarks after a complete initial history and retain new notes', async () => {
+test('incremental checks stop at known bookmarks after a complete initial history and retain new notes', async () => {
   let checking = false;
   const retained: string[] = [];
   let pages = 0;
@@ -47,7 +47,7 @@ test('hourly checks stop at known bookmarks after a complete initial history and
   await history.run('xiaohongshu-1', 'saved', true);
   assert.deepEqual(retained, ['old123', 'new123']);
   assert.equal(history.snapshot()[0].status, 'complete');
-  assert.ok(pages <= 3, 'an hourly check does not rescan the entire old list');
+  assert.ok(pages <= 3, 'an incremental check does not rescan the entire old list');
 });
 
 test('initialization records the actual list order for bookmarks retained before automatic sync existed', async () => {
@@ -172,4 +172,96 @@ test('resume requested while a page read is finishing starts again from the save
   await Promise.all([first, resumed]);
   assert.equal(history.snapshot()[0].status, 'complete');
   assert.equal(imported, 1);
+});
+
+test('Douyin history caps at the newest limit permanently and skips older items', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mp-history-douyin-cap-'));
+  const imported: string[] = [];
+  let reads = 0;
+  let incremental = false;
+  const history = new ResourceBrowserHistory({
+    folder,
+    maxItems: account => (account === 'douyin-1' ? 3 : undefined),
+    readPage: async (_account, _list, reset) => {
+      reads++;
+      if (!incremental) {
+        return reset
+          ? page([link('d1'), link('d2')])
+          : page([link('d3'), link('d4'), link('d5')]);
+      }
+      return reset
+        ? page([link('d0'), link('d1'), link('d2')])
+        : page([link('d3'), link('d4'), link('d5')]);
+    },
+    importLink: async (_account, value) => {
+      imported.push(value.id);
+      return value.id;
+    },
+  });
+  await history.run('douyin-1', 'saved');
+  assert.deepEqual(imported, ['d1', 'd2', 'd3']);
+  assert.equal(history.snapshot()[0].status, 'complete');
+  assert.ok(history.snapshot()[0].initializedAt);
+  assert.match(history.snapshot()[0].coverage, /3/);
+
+  incremental = true;
+  reads = 0;
+  await history.run('douyin-1', 'saved', true);
+  assert.deepEqual(imported, ['d1', 'd2', 'd3', 'd0']);
+  assert.equal(history.snapshot()[0].status, 'complete');
+  assert.ok(reads <= 2, 'incremental check must not scan beyond the newest cap');
+});
+
+test('rescanning refreshes access URLs for already seen items without duplicating them', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mp-history-refresh-link-'));
+  const refreshed: Array<{id: string; url: string}> = [];
+  let round = 0;
+  const history = new ResourceBrowserHistory({
+    folder,
+    readPage: async () => {
+      round++;
+      return page([link('note1', round === 1 ? 'expired' : 'fresh')], true);
+    },
+    importLink: async (_account, value) => value.id,
+    refreshLink: (id, value) => {
+      refreshed.push({id, url: value.url});
+    },
+  });
+  await history.run('xiaohongshu-1', 'saved');
+  await history.run('xiaohongshu-1', 'saved');
+  assert.equal(refreshed.length, 1);
+  assert.match(refreshed[0].url, /xsec_token=fresh/);
+});
+
+test('incremental sync stops at two known pages even when prior infinite-scroll history paused without atEnd', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mp-history-paused-incremental-'));
+  const imported: string[] = [];
+  let phase: 'initial' | 'check' = 'initial';
+  let reads = 0;
+  const history = new ResourceBrowserHistory({
+    folder,
+    readPage: async (_account, _list, reset) => {
+      reads++;
+      if (phase === 'initial') {
+        return page([link('old1'), link('old2')], false);
+      }
+      return reset
+        ? page([link('new1'), link('old1'), link('old2')], false)
+        : page([link('old1'), link('old2')], false);
+    },
+    importLink: async (_account, value) => {
+      imported.push(value.id);
+      return value.id;
+    },
+  });
+  await history.run('x-1', 'liked', false);
+  assert.equal(history.snapshot()[0].status, 'paused');
+  assert.equal(history.snapshot()[0].initializedAt, undefined);
+
+  phase = 'check';
+  reads = 0;
+  await history.run('x-1', 'liked', true);
+  assert.deepEqual(imported, ['old1', 'old2', 'new1']);
+  assert.equal(history.snapshot()[0].status, 'complete');
+  assert.ok(reads <= 3, 'incremental sync should stop after two known pages instead of rescanning');
 });

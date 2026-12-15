@@ -126,9 +126,11 @@ function normalizeMultiAgentConfig(
 export function createProjectStore({
   baseDir,
   now = Date.now,
+  onChange,
 }: {
   baseDir: string;
   now?: () => number;
+  onChange?: () => void;
 }) {
   const file = path.join(baseDir, 'projects.json');
   const worktrees = path.resolve(path.dirname(baseDir), 'worktrees');
@@ -139,6 +141,7 @@ export function createProjectStore({
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(next), 'utf8');
     fs.renameSync(`${file}.tmp`, file);
     items = next;
+    onChange?.();
   }
 
   function load(): ProjectRecord[] {

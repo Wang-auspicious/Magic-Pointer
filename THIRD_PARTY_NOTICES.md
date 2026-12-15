@@ -1,5 +1,14 @@
 # Third-party notices
 
+## Resource library platform icons
+
+The resource library bundles 32-pixel copies of the website icons served by
+[Xiaohongshu](https://www.xiaohongshu.com/favicon.ico),
+[X](https://abs.twimg.com/favicons/twitter.3.ico) and
+[Douyin](https://p-pc-weboff.byteimg.com/tos-cn-i-9r5gewecjs/favicon.png).
+The Weixin icon comes from Tencent's Windows desktop client. These marks identify
+the corresponding sources in the library and belong to their respective owners.
+
 ## OpenUI interactive responses
 
 Magic Pointer embeds the MIT-licensed `@openuidev/browser-bundle` 0.2.1 from

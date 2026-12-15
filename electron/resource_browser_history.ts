@@ -1,11 +1,6 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {atomicWriteFileSync} from './atomic_write';
 
 export type HistoryList = 'saved' | 'liked';
 export interface HistoryLink {
@@ -44,6 +39,10 @@ export interface HistoryJob {
   coverage: string;
   error: string;
 }
+export const DEFAULT_HISTORY_MAX_ITEMS: Readonly<Record<string, number>> = {
+  'douyin-1': 300,
+};
+
 interface HistoryOptions {
   folder: string;
   readPage(
@@ -57,6 +56,9 @@ interface HistoryOptions {
     order: {batch: number; index: number},
   ): Promise<string>;
   retainOrder?(id: string, order: {batch: number; index: number}): void;
+  refreshLink?(id: string, link: HistoryLink): void;
+  maxItems?(account: string, list: HistoryList): number | undefined;
+  batchPage?<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 export class ResourceBrowserHistory {
@@ -69,12 +71,18 @@ export class ResourceBrowserHistory {
     this.jobs = existsSync(this.file)
       ? (JSON.parse(readFileSync(this.file, 'utf8')) as HistoryJob[])
       : [];
+    let recoveredRunning = false;
     for (const job of this.jobs) {
       if (job.status === 'running') {
         job.status = 'paused';
         job.coverage =
           'Interrupted; retained links are saved. Resume re-reads the list and skips already retained notes.';
+        job.updatedAt = Date.now();
+        recoveredRunning = true;
       }
+    }
+    if (recoveredRunning) {
+      atomicWriteFileSync(this.file, JSON.stringify(this.jobs));
     }
   }
 
@@ -96,18 +104,19 @@ export class ResourceBrowserHistory {
 
   run(account: string, list: HistoryList, incremental = false): Promise<void> {
     if (
-      !/^xiaohongshu-[12]$/.test(account) ||
+      !/^(?:xiaohongshu-[12]|x-1|douyin-1)$/.test(account) ||
+      (account === 'douyin-1' && list !== 'saved') ||
       !['saved', 'liked'].includes(list)
     ) {
       return Promise.reject(
-        new Error('A supported Xiaohongshu account and list are required.'),
+        new Error('A supported collection account and list are required.'),
       );
     }
     // Both lists use the same native scanner for this account.
     const active = this.running.get(account);
     if (active) {
       return this.jobs.some(
-        job => job.account === account && job.status === 'running',
+        job => job.account === account && job.list === list && job.status === 'running',
       )
         ? active
         : active.then(() => this.run(account, list, incremental));
@@ -131,7 +140,10 @@ export class ResourceBrowserHistory {
       this.jobs.push(job);
     }
     job.status = 'running';
-    job.mode = incremental && job.initializedAt ? 'check' : 'initial';
+    job.mode =
+      incremental && (job.initializedAt || Object.keys(job.seen).length > 0)
+        ? 'check'
+        : 'initial';
     job.added = 0;
     if (job.mode === 'check' || !job.startedAt) {
       job.startedAt = Date.now();
@@ -152,6 +164,14 @@ export class ResourceBrowserHistory {
     let knownPages = 0;
     const previousIds = new Set(Object.keys(job.seen));
     let previousPosition = -1;
+    const rawLimit =
+      this.options.maxItems !== undefined
+        ? this.options.maxItems(job.account, job.list)
+        : DEFAULT_HISTORY_MAX_ITEMS[job.account];
+    const limit =
+      typeof rawLimit === 'number' && Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.floor(rawLimit)
+        : 0;
     try {
       while (job.status === 'running') {
         const page = await this.options.readPage(
@@ -175,41 +195,70 @@ export class ResourceBrowserHistory {
           return;
         }
         let added = 0;
-        for (const link of page.links) {
-          await new Promise<void>(resolve => setImmediate(resolve));
-          if (job.status !== 'running') {
-            return;
+        let hitLimit = false;
+        const incoming = page.links.filter(link => !positions.has(link.id));
+        const processPageLinks = async () => {
+          for (const link of page.links) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+            if (job.status !== 'running') {
+              return;
+            }
+            if (!positions.has(link.id)) {
+              if (limit && positions.size >= limit) {
+                hitLimit = true;
+                break;
+              }
+              positions.set(link.id, positions.size);
+            }
+            const order = {batch: job.startedAt!, index: positions.get(link.id)!};
+            if (job.seen[link.id]) {
+              this.options.retainOrder?.(job.seen[link.id], order);
+              this.options.refreshLink?.(job.seen[link.id], link);
+              continue;
+            }
+            if (limit && job.mode === 'initial' && job.retained >= limit) {
+              hitLimit = true;
+              break;
+            }
+            const resourceId = await this.options.importLink(
+              job.account,
+              link,
+              order,
+            );
+            job.seen[link.id] = resourceId;
+            job.retained = Object.keys(job.seen).length;
+            added++;
+            job.added = (job.added || 0) + 1;
+            if (limit && job.mode === 'initial' && job.retained >= limit) {
+              hitLimit = true;
+              break;
+            }
           }
-          if (!positions.has(link.id)) {
-            positions.set(link.id, positions.size);
-          }
-          const order = {batch: job.startedAt!, index: positions.get(link.id)!};
-          if (job.seen[link.id]) {
-            this.options.retainOrder?.(job.seen[link.id], order);
-            continue;
-          }
-          const resourceId = await this.options.importLink(
-            job.account,
-            link,
-            order,
-          );
-          job.seen[link.id] = resourceId;
-          job.retained = Object.keys(job.seen).length;
-          added++;
-          job.added = (job.added || 0) + 1;
-          this.persist(job);
+        };
+        if (this.options.batchPage) {
+          await this.options.batchPage(processPageLinks);
+        } else {
+          await processPageLinks();
+        }
+        if (job.status !== 'running') {
+          return;
         }
         job.pages++;
         job.position = page.position;
         job.coverage = page.coverage;
         stale = added || page.position !== previousPosition ? 0 : stale + 1;
         previousPosition = page.position;
-        knownPages =
-          page.links.length &&
-          page.links.every(link => previousIds.has(link.id))
+        const observed = incoming.length ? incoming : page.links;
+        if (observed.length) {
+          knownPages = observed.every(link => previousIds.has(link.id))
             ? knownPages + 1
             : 0;
-        if (job.mode === 'check' && knownPages >= 2) {
+        }
+        if (hitLimit || (limit && positions.size >= limit)) {
+          job.status = 'complete';
+          job.initializedAt ||= Date.now();
+          job.coverage += ` Reached the newest ${limit} items limit; older history is intentionally skipped.`;
+        } else if (job.mode === 'check' && knownPages >= 2) {
           job.status = 'complete';
           job.coverage +=
             ' New bookmarks retained; reached two previously retained pages.';
@@ -246,9 +295,7 @@ export class ResourceBrowserHistory {
   }
 
   private persist(job: HistoryJob): void {
-    mkdirSync(this.options.folder, {recursive: true});
     job.updatedAt = Date.now();
-    writeFileSync(this.file + '.tmp', JSON.stringify(this.jobs), 'utf8');
-    renameSync(this.file + '.tmp', this.file);
+    atomicWriteFileSync(this.file, JSON.stringify(this.jobs));
   }
 }

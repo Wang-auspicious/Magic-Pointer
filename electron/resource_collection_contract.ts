@@ -1,3 +1,5 @@
+export const RESOURCE_TRASH_RETENTION_MS = 24 * 60 * 60 * 1000;
+
 export type ResourceIntent =
   'save' | 'reference' | 'recreate' | 'read' | 'todo';
 export type ResourceState =
@@ -32,6 +34,20 @@ export interface HandoffReceipt {
   acceptedAt: number;
 }
 
+export interface ResourceProjectSuggestion {
+  projectId: string;
+  projectName: string;
+  topic: string;
+  evidence: string;
+  proposal: string;
+  match?: 'named' | 'focus' | 'topic';
+}
+
+export interface ResourceOrganizationSummary {
+  topics: Array<{name: string; count: number}>;
+  unclassifiedCount: number;
+}
+
 export interface ResourceCollection {
   bookmarkBatch: number;
   bookmarkPosition: number;
@@ -51,7 +67,11 @@ export interface ResourceCollection {
   captureError: string;
   authorName: string;
   platform: string;
+  publishedAt?: number;
+  trashedAt?: number;
   tags: string[];
+  autoTags?: string[];
+  projectSuggestions?: ResourceProjectSuggestion[];
   lastViewedAt: number;
   suggestedIntent: ResourceIntent | '';
   url: string;
@@ -122,9 +142,13 @@ export function resourceCollection(
     captureError: String(value.captureError || ''),
     authorName: String(value.authorName || ''),
     platform: String(value.platform || ''),
+    publishedAt: Math.max(0, Number(value.publishedAt) || 0),
+    trashedAt: Math.max(0, Number(value.trashedAt) || 0),
     tags: Array.isArray(value.tags)
       ? value.tags.filter(tag => typeof tag === 'string')
       : [],
+    ...(value.autoTags?.length ? {autoTags: value.autoTags} : {}),
+    ...(value.projectSuggestions?.length ? {projectSuggestions: value.projectSuggestions} : {}),
     lastViewedAt: Number(value.lastViewedAt) || 0,
     suggestedIntent: intents.includes(value.suggestedIntent as ResourceIntent)
       ? value.suggestedIntent!
@@ -172,6 +196,7 @@ export interface CollectedResource {
   desc?: string;
   text?: string;
   summary?: string;
+  searchSummary?: string;
   app?: string;
   collection?: ResourceCollection;
 }

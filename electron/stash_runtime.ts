@@ -1,6 +1,7 @@
 'use strict';
 
 import {resourceCollection, type ResourceCollection} from './resource_collection_contract';
+import {atomicWriteFileSync} from './atomic_write';
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -114,6 +115,17 @@ function createStashRuntime(options: StashRuntimeOptions) {
     }
   }
 
+  const byId = new Map<string, RuntimeEntry>();
+  let indexVersion = 0;
+
+  function rebuildIndex(): void {
+    byId.clear();
+    for (const entry of entries) {
+      byId.set(String(entry.id), entry);
+    }
+    indexVersion += 1;
+  }
+
   function load(): void {
     try {
       const parsed: unknown = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
@@ -125,6 +137,7 @@ function createStashRuntime(options: StashRuntimeOptions) {
     lastFingerprint = entries.length
       ? entries[entries.length - 1].fingerprint
       : null;
+    rebuildIndex();
   }
 
   function ensureLoaded(): void {
@@ -139,10 +152,7 @@ function createStashRuntime(options: StashRuntimeOptions) {
       return;
     }
     persistDirty = false;
-    fs.mkdirSync(baseDir, {recursive: true});
-    const tmp = `${indexPath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(entries, null, 0), 'utf8');
-    fs.renameSync(tmp, indexPath);
+    atomicWriteFileSync(indexPath, JSON.stringify(entries, null, 0));
   }
 
   function clipboardImageDigest(): string | null {
@@ -217,6 +227,8 @@ function createStashRuntime(options: StashRuntimeOptions) {
     writeBytes(abs);
 
     entries.push(result.entry);
+    byId.set(result.entry.id, result.entry);
+    indexVersion += 1;
     persist();
 
     log(
@@ -427,7 +439,7 @@ function createStashRuntime(options: StashRuntimeOptions) {
   function get(id: unknown): RuntimeEntry | null {
     ensureLoaded();
     const key = String(id || '').trim();
-    const entry = entries.find(item => item.id === key);
+    const entry = byId.get(key);
     return entry ? {...entry} : null;
   }
 
@@ -472,7 +484,7 @@ function createStashRuntime(options: StashRuntimeOptions) {
 
   function updateCategory(id: unknown, category: unknown): RuntimeEntry | null {
     ensureLoaded();
-    const entry = entries.find(item => item.id === String(id || '').trim());
+    const entry = byId.get(String(id || '').trim());
     const value = String(category || '')
       .trim()
       .slice(0, 80);
@@ -481,6 +493,7 @@ function createStashRuntime(options: StashRuntimeOptions) {
     }
     entry.userCategory = value;
     entry.kind = value;
+    indexVersion += 1;
     persist();
     onEntry({...entry});
     return {...entry};
@@ -488,7 +501,7 @@ function createStashRuntime(options: StashRuntimeOptions) {
 
   function updateResource(id: string, patch: Partial<ResourceCollection>, expectedRevision?: number): RuntimeEntry {
     ensureLoaded();
-    const entry = entries.find(item => item.id === id);
+    const entry = byId.get(id);
     if (!entry) {
       throw new Error('resource_not_found');
     }
@@ -498,6 +511,8 @@ function createStashRuntime(options: StashRuntimeOptions) {
     }
     const previous = entry.collection;
     const keys = Object.keys(patch);
+    const organizationOnly = keys.length > 0 &&
+      keys.every(key => key === 'autoTags' || key === 'projectSuggestions');
     const readingStateOnly =
       keys.length > 0 &&
       keys.every(
@@ -511,31 +526,38 @@ function createStashRuntime(options: StashRuntimeOptions) {
     entry.collection = resourceCollection({
       ...current,
       ...patch,
-      revision: current.revision + (readingStateOnly ? 0 : 1),
+      revision: current.revision + (readingStateOnly || organizationOnly ? 0 : 1),
     });
+    indexVersion += 1;
     try {
       persist();
     } catch (error) {
       entry.collection = previous;
+      indexVersion += 1;
       throw error;
     }
-    onEntry({...entry});
+    if (!organizationOnly) {
+      onEntry({...entry});
+    }
     return structuredClone(entry);
   }
 
   function remove(id: unknown): {ok: boolean; entry?: RuntimeEntry} {
     ensureLoaded();
-    const index = entries.findIndex(
-      item => item.id === String(id || '').trim(),
-    );
+    const key = String(id || '').trim();
+    const index = entries.findIndex(item => item.id === key);
     if (index < 0) {
       return {ok: false};
     }
     const [entry] = entries.splice(index, 1);
+    byId.delete(key);
+    indexVersion += 1;
     try {
       persist();
     } catch (error) {
       entries.splice(index, 0, entry);
+      byId.set(String(entry.id), entry);
+      indexVersion += 1;
       throw error;
     }
     const root = path.resolve(baseDir);
@@ -549,10 +571,12 @@ function createStashRuntime(options: StashRuntimeOptions) {
         // A missing derived artifact does not resurrect its index row.
       }
     }
-    if (entry.collection?.postPath) {
+    try {
       const {removeResourcePost} =
         require('./resource_post_store') as typeof import('./resource_post_store');
       removeResourcePost(baseDir, String(entry.id));
+    } catch (_) {
+      // Missing or already-removed post directory is safe to ignore.
     }
     return {ok: true, entry: {...entry}};
   }
@@ -635,6 +659,16 @@ function createStashRuntime(options: StashRuntimeOptions) {
           absPath: path.join(baseDir, e.relPath),
         })),
       }));
+    },
+    rawEntries() {
+      ensureLoaded();
+      return entries.map((e: RuntimeEntry) => ({
+        ...e,
+        absPath: path.join(baseDir, e.relPath),
+      }));
+    },
+    version() {
+      return indexVersion;
     },
     ingest,
     ingestText,

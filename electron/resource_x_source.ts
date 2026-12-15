@@ -290,7 +290,7 @@ export class XResourceSource {
             ? 'auth_required'
             : 'error';
       this.state.error = message;
-      this.state.nextRunAt = Date.now() + 60 * 60000;
+      this.state.nextRunAt = Date.now() + 24 * 60 * 60000;
       if (this.state.status === 'auth_required') {
         this.state.enabled = false;
       }

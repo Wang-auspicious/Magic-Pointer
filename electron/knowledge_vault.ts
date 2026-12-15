@@ -597,6 +597,50 @@ export function readVaultNote(
   }
 }
 
+export type VaultOverviewSnapshot = ReturnType<typeof scanKnowledgeVault>;
+
+export interface VaultOverviewCache {
+  get(vaultDir: string): VaultOverviewSnapshot;
+  invalidate(vaultDir?: string): void;
+}
+
+export function createVaultOverviewCache(ttlMs = 15_000): VaultOverviewCache {
+  const cache = new Map<
+    string,
+    {at: number; rootMtimeMs: number; overview: VaultOverviewSnapshot}
+  >();
+
+  function dirMtime(dir: string): number {
+    try {
+      return fs.statSync(dir).mtimeMs;
+    } catch {
+      return -1;
+    }
+  }
+
+  return {
+    get(vaultDir: string): VaultOverviewSnapshot {
+      const normalizedRoot = path.resolve(String(vaultDir || ''));
+      const now = Date.now();
+      const mtime = dirMtime(normalizedRoot);
+      const cached = cache.get(normalizedRoot);
+      if (cached && now - cached.at < ttlMs && cached.rootMtimeMs === mtime) {
+        return cached.overview;
+      }
+      const overview = scanKnowledgeVault(normalizedRoot);
+      cache.set(normalizedRoot, {at: now, rootMtimeMs: mtime, overview});
+      return overview;
+    },
+    invalidate(vaultDir?: string): void {
+      if (!vaultDir) {
+        cache.clear();
+        return;
+      }
+      cache.delete(path.resolve(String(vaultDir || '')));
+    },
+  };
+}
+
 export function appendVaultTodo(
   vaultDir: string,
   input: {

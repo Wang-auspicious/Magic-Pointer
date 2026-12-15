@@ -99,10 +99,29 @@ export class CollectionHistoryNetwork {
     if (this.contents.debugger.isAttached()) {
       return;
     }
+    if (!this.contents.getURL()) {
+      await this.contents.loadURL('about:blank');
+    }
     this.contents.debugger.attach('1.3');
     this.attached = true;
     this.contents.debugger.on('message', this.onMessage);
-    await this.contents.debugger.sendCommand('Network.enable');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.contents.debugger.sendCommand('Network.enable'),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Network.enable timed out.')),
+            8000,
+          );
+        }),
+      ]);
+    } catch (error) {
+      this.stop();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   snapshot(): {links: HistoryLink[]; atEnd: boolean} | null {

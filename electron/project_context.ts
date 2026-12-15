@@ -55,6 +55,7 @@ export function resolveProjectMaterial(
 }
 
 export interface ProjectContext {
+  resourceProposals?: Array<{resourceId: string; title: string; evidence: string; proposal: string}>;
   environments?: ProjectRunEnvironment[];
   defaultEnvironmentId?: string;
   resourceInbox?: Array<{id: string; title: string; summary: string; path: string}>;

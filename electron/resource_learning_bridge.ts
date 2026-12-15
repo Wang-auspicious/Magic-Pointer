@@ -422,12 +422,110 @@ const INTENT_LABELS: Record<LearningIntent, string> = {
   reference: '参考资料',
 };
 
+interface CompiledGoalContext {
+  noteKeywords: Array<{title: string; keywords: string[]}>;
+  todoKeywords: Array<{text: string; keywords: string[]}>;
+}
+
+const compiledContextCache = new WeakMap<
+  LearningGoalContext,
+  CompiledGoalContext
+>();
+
+function compiledContextFor(ctx: LearningGoalContext): CompiledGoalContext {
+  const cached = compiledContextCache.get(ctx);
+  if (cached) {
+    return cached;
+  }
+  const compiled: CompiledGoalContext = {
+    noteKeywords: ctx.vaultNotes.map(note => ({
+      title: note.title,
+      keywords: extractKeywords(`${note.title} ${(note.tags || []).join(' ')}`),
+    })),
+    todoKeywords: ctx.pendingTodos.map(todo => ({
+      text: todo.text,
+      keywords: extractKeywords(todo.text),
+    })),
+  };
+  compiledContextCache.set(ctx, compiled);
+  return compiled;
+}
+
+function fastSummaryLeadAndTags(
+  body: string,
+  rawTags: string[],
+): {lead: string; cleanTags: string[]} {
+  const text = String(body || '').trim();
+  if (!text) {
+    const cleanTags: string[] = [];
+    const seen = new Set<string>();
+    for (const tag of rawTags) {
+      const k = tag.toLowerCase();
+      if (!GENERIC_SPAM_TAGS.has(k) && !seen.has(k)) {
+        seen.add(k);
+        cleanTags.push(tag);
+        if (cleanTags.length >= 4) {
+          break;
+        }
+      }
+    }
+    return {lead: '', cleanTags};
+  }
+  const tagCandidates: string[] = [...rawTags];
+  if (text.includes('#')) {
+    for (const match of text.matchAll(/(?:^|\s)#([^\s#]{1,32}#?)/g)) {
+      const tag = match[1].replace(/\[话题\]/g, '').replace(/#+$/g, '').trim();
+      if (tag && tag.length >= 2) {
+        tagCandidates.push(tag);
+        if (tagCandidates.length >= 12) {
+          break;
+        }
+      }
+    }
+  }
+  const cleanTags: string[] = [];
+  const seen = new Set<string>();
+  for (const tag of tagCandidates) {
+    const key = tag.toLowerCase();
+    if (!GENERIC_SPAM_TAGS.has(key) && !seen.has(key)) {
+      seen.add(key);
+      cleanTags.push(tag);
+      if (cleanTags.length >= 4) {
+        break;
+      }
+    }
+  }
+  let lead = '';
+  for (const rawLine of text.split(/\r?\n/)) {
+    const cleaned = rawLine
+      .replace(/(?:\s*#[^\s#]{1,32}#?){2,}\s*$/g, '')
+      .replace(/^(?:\s*#[^\s#]{1,32}#?\s*)+$/g, '')
+      .trim();
+    if (cleaned) {
+      lead = cleaned.length > 180 ? `${cleaned.slice(0, 179)}…` : cleaned;
+      break;
+    }
+  }
+  return {lead, cleanTags};
+}
+
 export function enrichResourceForLearning(
   resource: LearningBridgeInput,
   ctx: LearningGoalContext,
+  options: {includeParagraphs?: boolean} = {},
 ): ResourceLearningMeta {
   const {title, body, rawTags} = readResourceText(resource);
-  const reading = formatPostForReading(body);
+  const includeParagraphs = options.includeParagraphs !== false;
+  const reading = includeParagraphs
+    ? formatPostForReading(body)
+    : (() => {
+        const quick = fastSummaryLeadAndTags(body, rawTags);
+        return {
+          paragraphs: quick.lead ? [quick.lead] : [],
+          cleanTags: quick.cleanTags,
+          lead: quick.lead,
+        };
+      })();
   const intent = inferLearningIntent(resource, ctx);
 
   const mergedTags: string[] = [];
@@ -466,18 +564,24 @@ export function enrichResourceForLearning(
     }
   }
 
-  const relatedNoteTitles = ctx.vaultNotes
-    .filter(note => {
-      const noteKws = extractKeywords(`${note.title} ${(note.tags || []).join(' ')}`);
-      return noteKws.some(kw => titleLower.includes(kw) || bodyLower.includes(kw));
-    })
-    .map(note => note.title)
-    .slice(0, 3);
+  const compiled = compiledContextFor(ctx);
+  const relatedNoteTitles: string[] = [];
+  for (const note of compiled.noteKeywords) {
+    if (
+      note.keywords.some(
+        kw => titleLower.includes(kw) || bodyLower.includes(kw),
+      )
+    ) {
+      relatedNoteTitles.push(note.title);
+      if (relatedNoteTitles.length >= 3) {
+        break;
+      }
+    }
+  }
 
-  const relatedTodo = ctx.pendingTodos.find(todo => {
-    const kws = extractKeywords(todo.text);
-    return kws.some(kw => titleLower.includes(kw) || bodyLower.includes(kw));
-  });
+  const relatedTodo = compiled.todoKeywords.find(todo =>
+    todo.keywords.some(kw => titleLower.includes(kw) || bodyLower.includes(kw)),
+  );
 
   let goalMatch: ResourceLearningMeta['goalMatch'];
   if (bestGoal) {
@@ -505,12 +609,13 @@ export function enrichResourceForLearning(
     intent,
     intentLabel: INTENT_LABELS[intent],
     ...(goalMatch ? {goalMatch} : {}),
-    paragraphs:
-      reading.paragraphs.length > 0
+    paragraphs: includeParagraphs
+      ? reading.paragraphs.length > 0
         ? reading.paragraphs
         : title
           ? [title]
-          : [],
+          : []
+      : [],
     cleanTags: mergedTags,
     lead: reading.lead || title,
     relatedNoteTitles,
@@ -522,15 +627,21 @@ export function rankResourcesForLearning<T extends LearningBridgeInput>(
   items: T[],
   ctx: LearningGoalContext,
 ): T[] {
+  const scored = new Map<T, {score: number; capturedAtMs: number}>();
+  for (const item of items) {
+    const meta = enrichResourceForLearning(item, ctx, {
+      includeParagraphs: false,
+    });
+    const capturedAtMs = readResourceText(item).capturedAtMs;
+    scored.set(item, {score: meta.score, capturedAtMs});
+  }
   return [...items].sort((a, b) => {
-    const metaA = enrichResourceForLearning(a, ctx);
-    const metaB = enrichResourceForLearning(b, ctx);
-    if (metaB.score !== metaA.score) {
-      return metaB.score - metaA.score;
+    const sa = scored.get(a)!;
+    const sb = scored.get(b)!;
+    if (sb.score !== sa.score) {
+      return sb.score - sa.score;
     }
-    const timeA = readResourceText(a).capturedAtMs;
-    const timeB = readResourceText(b).capturedAtMs;
-    return timeB - timeA;
+    return sb.capturedAtMs - sa.capturedAtMs;
   });
 }
 

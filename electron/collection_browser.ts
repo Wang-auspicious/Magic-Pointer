@@ -6,21 +6,26 @@ import {
 } from './resource_post';
 import type {HistoryPage} from './resource_browser_history';
 
+export const MP_BROWSER_PARTITION = 'persist:magic-pointer-browser';
+
 export const COLLECTION_ACCOUNTS = [
   {
     id: 'xiaohongshu-1',
     platform: 'xiaohongshu',
     label: '小红书 1',
+    englishLabel: 'Xiaohongshu 1',
     url: 'https://www.xiaohongshu.com/',
   },
   {
     id: 'xiaohongshu-2',
     platform: 'xiaohongshu',
     label: '小红书 2',
+    englishLabel: 'Xiaohongshu 2',
     url: 'https://www.xiaohongshu.com/',
   },
-  {id: 'x-1', platform: 'x', label: 'X', url: 'https://x.com/'},
-  {id: 'web', platform: 'web', label: 'Web', url: 'https://www.minttr.com/'},
+  {id: 'x-1', platform: 'x', label: 'X', englishLabel: 'X', url: 'https://x.com/home'},
+  {id: 'douyin-1', platform: 'douyin', label: '抖音', englishLabel: 'Douyin', url: 'https://www.douyin.com/'},
+  {id: 'web', platform: 'web', label: '网页', englishLabel: 'Web', url: 'about:blank'},
 ] as const;
 
 export function collectionBrowserPartition(account: string): string {
@@ -28,6 +33,18 @@ export function collectionBrowserPartition(account: string): string {
     throw new Error('Unknown collection browser account.');
   }
   return 'persist:magic-pointer-collection-' + account;
+}
+
+export async function resolveCollectionBrowserPartition(
+  account: string,
+  hasXLogin: (partition: string) => Promise<boolean>,
+): Promise<string> {
+  const dedicated = collectionBrowserPartition(account);
+  if (account === 'x-1' && !(await hasXLogin(dedicated)) &&
+      await hasXLogin(MP_BROWSER_PARTITION)) {
+    return MP_BROWSER_PARTITION;
+  }
+  return dedicated;
 }
 
 export interface CollectionPage {
@@ -136,7 +153,11 @@ export function readCollectionPage(): CollectionPage {
       };
     }
     result.text =
-      root.querySelector('[data-testid="tweetText"]')?.textContent || '';
+      root.querySelector('[data-testid="tweetText"]')?.textContent ||
+      root.querySelector(
+        '[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"]',
+      )?.textContent ||
+      '';
     result.author =
       root.querySelector('[data-testid="User-Name"]')?.textContent || '';
     result.publishedAt =
@@ -147,8 +168,15 @@ export function readCollectionPage(): CollectionPage {
       document.querySelector('main') ||
       document.body;
     result.text = (root as HTMLElement | null)?.innerText || '';
+    if (
+      /(^|\.)douyin\.com$/.test(location.hostname) &&
+      /视频数据加载中/.test(result.text) &&
+      !document.querySelector('video[src^="http"]')
+    ) {
+      return {...result, error: 'post_loading'};
+    }
   }
-  if (!root || !result.text.trim()) {
+  if (!root || (!xId && !result.text.trim())) {
     return {...result, error: 'post_loading'};
   }
   result.truncated = result.text.length > 200000;
@@ -188,9 +216,16 @@ export function postFromCollectionPage(
   if (page.error) {
     throw new Error(page.error);
   }
+  if (postPlatform(sourceUrl) === 'douyin' && /你要观看的视频不存在|该视频已删除/.test(page.text)) {
+    throw new Error('post_unavailable');
+  }
   const xId =
     postPlatform(page.url) === 'x'
       ? /\/status\/(\d+)/.exec(new URL(page.url).pathname)?.[1]
+      : undefined;
+  const douyinId =
+    postPlatform(page.url) === 'douyin'
+      ? /\/(?:video|note)\/(\d+)/.exec(new URL(page.url).pathname)?.[1]
       : undefined;
   const post: ResourcePost = page.xhsData
     ? {
@@ -201,8 +236,8 @@ export function postFromCollectionPage(
         usedBackend: 'mp.embedded_browser.xiaohongshu',
       }
     : {
-        platform: xId ? 'x' : 'web',
-        id: xId || page.url,
+        platform: xId ? 'x' : douyinId ? 'douyin' : 'web',
+        id: xId || douyinId || page.url,
         url: page.url,
         title: page.title,
         text: page.text,
