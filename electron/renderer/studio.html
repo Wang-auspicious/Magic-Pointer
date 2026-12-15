@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: file: http: https:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: file: http: https:; media-src 'self' file: blob: data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Magic Pointer</title>
   <script src="theme_boot.js?v=26"></script>
@@ -33,8 +33,6 @@
   <link rel="stylesheet" href="learn_tree.css" />
   <link rel="stylesheet" href="learn_studio.css?v=1" />
   <link rel="stylesheet" href="text_saliency.css?v=1" />
-  <link rel="stylesheet" href="design_studio.css?v=1" />
-  <link rel="stylesheet" href="project_overview.css?v=1" />
 </head>
 <body class="studio">
   <div class="mpw-frame mp-shell" id="shell" data-view="chat" data-sidebar="expanded">
@@ -130,19 +128,14 @@
           <button type="button" class="mp-update-card" id="update-card" hidden>
             <span class="mp-update-mark" aria-hidden="true"></span><span><strong id="update-card-title">Restart to update</strong><small id="update-card-detail"></small></span><span class="cds-icon" data-size="small" aria-hidden="true">&#xE010;</span>
           </button>
-          <button type="button" class="mp-account-footer" id="account-footer" aria-label="Local account and provider" aria-haspopup="menu" aria-expanded="false">
-            <span class="mp-account-mark" aria-hidden="true">Z</span><span><strong>zjz65</strong><small>Gateway</small></span><span class="cds-icon" data-size="micro" aria-hidden="true">&#xE027;</span>
+          <button type="button" class="mp-account-footer" id="account-footer" aria-haspopup="menu" aria-expanded="false">
+            <strong>Preferences</strong>
           </button>
           <div class="mp-account-menu" id="account-menu" hidden role="menu" aria-label="Magic Pointer menu">
-            <p class="mp-account-menu-header">zjz65 · Gateway</p>
             <button type="button" role="menuitem" data-account-command="settings"><span class="cds-icon" data-size="small" data-glyph="&#xE0D6;" aria-hidden="true"></span><span>Settings</span><kbd>Ctrl+,</kbd></button>
             <button type="button" role="menuitem" data-account-command="usage"><span class="cds-icon" data-size="small" data-glyph="&#xE130;" aria-hidden="true"></span><span>Usage</span></button>
             <button type="button" role="menuitem" data-account-command="language" aria-haspopup="menu" aria-expanded="false"><span class="cds-icon" data-size="small" data-glyph="&#xE082;" aria-hidden="true"></span><span>Language</span></button>
             <button type="button" role="menuitem" data-account-command="models"><span class="cds-icon" data-size="small" data-glyph="&#xE10D;" aria-hidden="true"></span><span>Inference configuration</span></button>
-            <button type="button" role="menuitem" data-account-command="help"><span class="cds-icon" data-size="small" data-glyph="&#xE088;" aria-hidden="true"></span><span>Get help</span></button>
-            <hr />
-            <button type="button" role="menuitem" data-account-command="changelog"><span class="cds-icon" data-size="small" data-glyph="&#xE0D2;" aria-hidden="true"></span><span>View changelog</span></button>
-            <button type="button" role="menuitem" data-account-command="learn-more" aria-haspopup="menu" aria-expanded="false"><span class="cds-icon" data-size="small" data-glyph="&#xE08F;" aria-hidden="true"></span><span>Learn more</span><span class="cds-icon" data-size="xs" data-glyph="&#xE02A;" aria-hidden="true"></span></button>
             <div class="mp-compact-menu mp-account-submenu" id="account-submenu" hidden role="menu"></div>
           </div>
           <button type="button" class="mp-theme-toggle" id="theme-toggle" aria-label="Switch to dark theme" title="Toggle theme">
@@ -181,7 +174,7 @@
                   <img id="peek-image" class="peek-img" alt="Selected region preview" />
                 </span>
               </div>
-              <button type="button" class="mp-thread-action" id="header-learn-course-pill" data-workspace-mode="learn" aria-label="当前课程与 Dream" title="切换课程或查看总览"><span class="mp-course-dot" aria-hidden="true"></span><span id="header-learn-course-label">CS336 · 学习工作台</span></button>
+              <button type="button" class="mp-thread-action" id="header-learn-course-pill" data-workspace-mode="learn" aria-label="当前课程与 Dream" title="切换课程或查看总览"><span class="mp-course-dot" aria-hidden="true"></span><span id="header-learn-course-label">Learning workbench</span></button>
               <button type="button" class="mp-thread-action mp-workspace-toggle" id="header-study-toggle" data-workspace-mode="learn" data-inspector-target="learn" aria-label="学习工作台" title="学习工作台 (精读笔记 / 课程总览 / 神经图谱)" aria-pressed="false"><span class="cds-icon" data-size="small" aria-hidden="true">&#xE083;</span></button>
               <button type="button" class="mp-thread-action mp-workspace-toggle" id="header-vault-toggle" data-workspace-mode="learn" data-inspector-target="vault" aria-label="Knowledge Vault" title="Knowledge Vault (知识库)" aria-pressed="false"><span class="cds-icon" data-size="small" aria-hidden="true">&#xE01E;</span></button>
               <button type="button" class="mp-thread-action mp-workspace-toggle" id="header-sidechat-toggle" data-workspace-mode="learn" data-inspector-target="side-chat" aria-label="Side Chat" title="Side Chat (并排探讨)" aria-pressed="false"><span class="cds-icon" data-size="small" aria-hidden="true">&#xE012;</span></button>
@@ -189,7 +182,7 @@
               <button type="button" class="mp-thread-action mp-workspace-toggle" id="header-changes-toggle" data-workspace-mode="code" data-inspector-target="changes" aria-label="Changes" title="Changes" aria-pressed="false"><span class="cds-icon" data-size="small" aria-hidden="true">&#xE02D;</span></button>
               <button type="button" class="mp-thread-action mp-workspace-toggle" id="header-terminal-toggle" data-workspace-mode="code" data-inspector-target="terminal" aria-label="Terminal" title="Terminal" aria-pressed="false"><span class="cds-icon" data-size="small" aria-hidden="true">&#xE051;</span></button>
               <button type="button" class="mp-thread-action mp-workspace-toggle" id="header-browser-toggle" data-inspector-target="browser" aria-label="Browser" title="Browser" aria-pressed="false"><span class="cds-icon" data-size="small" aria-hidden="true">&#xE082;</span></button>
-              <button type="button" class="mp-thread-action mp-workspace-toggle" id="header-cu-desktop-toggle" data-inspector-target="cu-desktop" aria-label="Agent Desktop" title="Agent Desktop (协同第二桌面)" aria-pressed="false"><span class="cds-icon" data-size="small" aria-hidden="true">&#xE059;</span><span class="mp-cu-live-dot" id="header-cu-desktop-dot" hidden></span></button>
+              <button type="button" class="mp-thread-action mp-workspace-toggle" id="header-cu-desktop-toggle" data-inspector-target="cu-desktop" aria-label="协同桌面" title="打开协同桌面" aria-pressed="false"><span class="cds-icon" data-size="small" aria-hidden="true">&#xE059;</span><span class="mp-cu-live-dot" id="header-cu-desktop-dot" hidden></span></button>
               <button type="button" class="mp-thread-action mp-workspace-toggle" id="header-rail-toggle" data-inspector-target="rail" aria-label="Session rail" title="Session details &amp; context" aria-pressed="false"><span class="cds-icon" data-size="small" aria-hidden="true">&#xE113;</span></button>
               <button type="button" class="mp-thread-action mp-header-legacy-action" id="chat-skim-toggle" aria-label="Skim highlights" title="Skim highlights (Hold Alt to reveal full ink)" aria-pressed="false"><span class="cds-icon" data-size="small" data-glyph="&#xE069;" aria-hidden="true"></span></button>
               <button type="button" class="mp-thread-action mp-header-legacy-action" id="chat-learn-toggle" aria-label="Learning controls and workbench" title="Learning controls &amp; side chat" aria-pressed="false"><span class="cds-icon" data-size="small" data-glyph="&#xE083;" aria-hidden="true"></span></button>
@@ -231,7 +224,6 @@
           <div class="mp-conversation-dispatch-tags" id="conversation-dispatch-tags" hidden aria-label="Session status and dispatch"></div>
           <section class="mp-studio-home" id="studio-home" aria-label="Studio home" hidden>
             <header class="mp-home-heading">
-              <span class="mp-home-mark" aria-hidden="true"></span>
               <h1 id="studio-home-title">What's up next?</h1>
             </header>
             <div class="mp-home-attention" id="studio-home-attention" hidden></div>
@@ -328,6 +320,7 @@
                 <div class="mpw-input-root">
                   <div class="mpw-card">
                     <div class="mpw-scroll">
+                      <button type="button" id="desktop-task-mode" hidden></button>
                       <div class="mp-composer-reply-bar" id="composer-reply-bar" hidden aria-label="Quoted replies"></div>
                       <div class="mp-learn-lemma-strip" id="composer-lemma-strip"></div>
                       <div class="mpw-input-line">
@@ -395,46 +388,11 @@
         </div>
       </section>
 
-      <section class="mpw-view mp-design-studio-view" id="view-design" hidden>
-        <div class="mp-design-workspace-bar" id="design-workspace-bar">
-          <div class="mp-design-workspace-left">
-            <select id="design-canvas-select" aria-label="Select design canvas"></select>
-            <button type="button" class="mp-toolbar-button" id="design-canvas-new">
-              <span class="cds-icon" data-size="small" aria-hidden="true">&#xE001;</span>
-              <span>New canvas</span>
-            </button>
-          </div>
-          <div class="mp-design-workspace-right">
-            <button type="button" class="mp-toolbar-button" id="design-brand-btn">
-              <span class="cds-icon" data-size="small" aria-hidden="true">&#xE0B8;</span>
-              <span>Brand system</span>
-            </button>
-            <button type="button" class="mp-toolbar-button" id="design-check-btn">
-              <span class="cds-icon" data-size="small" aria-hidden="true">&#xE03B;</span>
-              <span>Craft check</span>
-            </button>
-            <button type="button" class="mp-toolbar-button" id="design-export-btn">
-              <span class="cds-icon" data-size="small" aria-hidden="true">&#xE0E2;</span>
-              <span>Export</span>
-            </button>
-            <button type="button" class="mp-toolbar-button" id="design-chat-toggle" aria-pressed="true">
-              <span class="cds-icon" data-size="small" aria-hidden="true">&#xE012;</span>
-              <span>Prompt</span>
-            </button>
-          </div>
-        </div>
-        <div class="mp-design-studio-host" id="design-studio-host"></div>
-        <div class="mp-design-prompt-dock" id="design-prompt-dock">
-          <div class="mp-design-prompt-status" id="design-prompt-status" hidden></div>
-          <div class="mp-design-prompt-reply" id="design-prompt-reply" hidden></div>
-          <form class="mp-design-prompt-form" id="design-prompt-form">
-            <textarea id="design-prompt-input" rows="2" placeholder="Describe a design, layout change, or critique…"></textarea>
-            <button type="submit" class="mp-design-prompt-send" id="design-prompt-send">
-              <span class="cds-icon" data-size="small" aria-hidden="true">&#xE010;</span>
-              <span>Send</span>
-            </button>
-          </form>
-        </div>
+      <section class="mpw-view mp-construction" id="view-design" hidden>
+        <svg viewBox="0 0 64 64" width="58" height="58" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 54h46M16 54V11h8v43M8 21h48L24 10M8 21V10h16M48 21v12m0 0a4 4 0 1 1-4 4M16 22l8 8-8 8 8 8-8 8"/>
+        </svg>
+        <p>Under construction</p>
       </section>
 
       <section class="mpw-view mp-library-view" id="view-projects" hidden><div class="mp-library" id="library-projects"></div></section>
@@ -501,7 +459,6 @@
             <div class="mp-artifact-templates">
               <button type="button" data-artifact-create="Help me create a document. Confirm the topic, audience, and materials to use first."><span><strong>Docs</strong><small>Documents and editable drafts</small></span><span class="mp-original-preview" data-original-preview="docs" aria-hidden="true"></span></button>
               <button type="button" data-artifact-create="Help me make a slide deck. Confirm the topic, audience, page count, and reference materials first."><span><strong>Slides</strong><small>Start from a topic and materials</small></span><span class="mp-original-preview" data-original-preview="slides" aria-hidden="true"></span></button>
-              <button type="button" data-artifact-create="Help me complete a design. Confirm the target app, design goals, and reference materials first."><span><strong>Design</strong><small>Interfaces, images, and design proposals</small></span><span class="mp-original-preview" data-original-preview="design" aria-hidden="true"></span></button>
             </div>
           </div>
           <div class="view-body" id="art-list" data-layout="list"></div>
@@ -814,6 +771,7 @@
   <script defer src="cds_svg_icons.js?v=1"></script>
   <script defer src="chat_highlight.js?v=1"></script>
   <script defer src="locale.js?v=1"></script>
+  <script defer src="menu_aim.js"></script>
   <script defer src="dashboard_store.js?v=1"></script>
   <script defer src="dashboard_charts.js?v=1"></script>
   <script defer src="dashboard_view.js?v=1"></script>
@@ -852,6 +810,7 @@
   <script defer src="../task_sources.js"></script>
   <script defer src="../task_input_transport.js"></script>
   <script defer src="data.js?v=23"></script>
+  <script defer src="resource_organization_view.js?v=1"></script>
   <script defer src="project_inbox.js?v=1"></script>
   <script defer src="project_workspace.js?v=1"></script>
   <script defer src="studio_libraries.js?v=1"></script>
@@ -873,9 +832,6 @@
   <script defer src="intelligence_ui.js?v=1"></script>
   <script defer src="learn_tree.js?v=1"></script>
   <script defer src="cu_desktop_view.js?v=1"></script>
-  <script defer src="design_dc_runtime.js?v=1"></script>
-  <script defer src="design_studio.js?v=1"></script>
-  <script defer src="project_overview.js?v=1"></script>
   <script defer src="learn_checkin_card.js?v=1"></script>
   <script defer src="learn_neural_graph.js?v=1"></script>
   <script defer src="learn_study_artifact.js?v=1"></script>

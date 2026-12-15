@@ -755,7 +755,7 @@
     searching: boolean,
     query: string,
   ) {
-    return `<div class="mp-chats-heading"><h1>Chats and tasks</h1><div class="mp-library-toolbar"><button type="button" data-chat-search-toggle aria-label="Search chats" aria-expanded="${searching}">${glyph('search')}</button><button type="button" data-library-filters aria-label="Filter chats">${glyph('group-sort')}</button><button type="button" data-chat-selection>${selecting ? 'Done' : 'Select'}</button><button type="button" class="mp-library-primary" data-library-compose="">New</button></div></div>${searching ? `<label class="mp-library-search mp-chat-search">${glyph('search')}<input type="search" data-library-search placeholder="Search chats" value="${escape(query)}" aria-label="Search chats" /></label>` : ''}`;
+    return `<div class="mp-chats-heading"><h1>${studioLabel("Chats and tasks")}</h1><div class="mp-library-toolbar"><button type="button" data-chat-search-toggle aria-label="${studioLabel('Search chats')}" aria-expanded="${searching}">${glyph('search')}</button><button type="button" data-library-filters aria-label="${studioLabel('Filter chats')}">${glyph('group-sort')}</button><button type="button" data-chat-selection>${selecting ? studioLabel('Done') : studioLabel('Select')}</button><button type="button" class="mp-library-primary" data-library-compose="">${studioLabel("New")}</button></div></div>${searching ? `<label class="mp-library-search mp-chat-search">${glyph('search')}<input type="search" data-library-search placeholder="${studioLabel('Search chats')}" value="${escape(query)}" aria-label="${studioLabel('Search chats')}" /></label>` : ''}`;
   }
   function pluginDirectoryMarkup(plugins: any[], tab: string) {
     return `<div class="${tab === 'yours' ? 'mp-library-list' : 'mp-library-cards'}">${plugins.map(row => `<div class="${tab === 'yours' ? 'mp-library-list-row mp-plugin-row' : 'mp-library-card'}">${glyph('attach-plugins', 'large')}<div><strong>${escape(row.name)}</strong><p>${escape(row.description || '')}</p>${row.error ? `<p class="mp-library-error">${escape(row.error)}</p>` : ''}</div><small>${escape(row.state || row.source || 'Local')}</small></div>`).join('')}</div>`;
@@ -773,7 +773,7 @@
           .toLocaleLowerCase()
           .includes(query.toLocaleLowerCase()),
     );
-    return `${!query ? `<button type="button" data-project-root="" role="menuitemradio" aria-checked="${!currentRoot}"><span>No project</span>${!currentRoot ? glyph('check') : ''}</button>` : ''}${rows.map(project => `<button type="button" data-project-root="${escape(ProjectScope.key(project))}" role="menuitemradio" aria-checked="${project === selected}"><span>${escape(project.name)}</span>${project === selected ? glyph('check') : ''}</button>`).join('')}${!rows.length ? `<p class="mp-library-note">${query ? 'No matching projects' : 'No projects yet'}</p>` : ''}`;
+    return `${!query ? `<button type="button" data-project-root="" role="menuitemradio" aria-checked="${!currentRoot}"><span>${studioLabel("No project")}</span>${!currentRoot ? glyph('check') : ''}</button>` : ''}${rows.map(project => `<button type="button" data-project-root="${escape(ProjectScope.key(project))}" role="menuitemradio" aria-checked="${project === selected}"><span>${escape(project.name)}</span>${project === selected ? glyph('check') : ''}</button>`).join('')}${!rows.length ? `<p class="mp-library-note">${query ? studioLabel('No matching projects') : studioLabel('No projects yet')}</p>` : ''}`;
   }
   type FilterOption = [string, string, boolean?];
   const FILTER_OPTIONS: Record<keyof Filters, FilterOption[]> = {
@@ -822,6 +822,7 @@
     open?(id: string): void;
     compose(prompt: string): void;
     startProjectChat(project: MagicPointerProject, prompt: string): void;
+    studyPanel(project: MagicPointerProject, kind: 'vault' | 'resources' | 'files'): void;
     openProject(): Promise<void>;
     selectProject(root: string, projectId?: string): void;
     projectDraft?(key: string): string;
@@ -857,16 +858,6 @@
     let designArtifacts: any[] = [];
     let designCanvases: Array<Record<string, any>> = [];
     const designContents = new Map<string, string>();
-    let unmountProjectOverview: (() => void) | null = null;
-    let projectOverviewHandle: {
-      unmount: () => void;
-      update: (
-        nextState: Omit<ProjectOverviewState, 'actions'> & {
-          actions?: ProjectOverviewActions;
-        },
-      ) => void;
-    } | null = null;
-    let unsubProjectMa: (() => void) | null = null;
     let conversations: Row[] = [];
     let projects: MagicPointerProject[] = [];
     let selectedProjectKey = '';
@@ -934,6 +925,9 @@
         const expanded = item === group;
         filterParent(item)?.setAttribute('aria-expanded', String(expanded));
         submenu.hidden = !expanded;
+        if (expanded && parent) {
+          MenuAim.track(parent, submenu);
+        }
         if (closingFocusedChild) {
           parent?.focus({preventScroll: true});
         }
@@ -994,19 +988,23 @@
         '.mp-library-menu-group',
       )) {
         const parent = filterParent(group);
-        group.addEventListener('pointerenter', () => openFilterSubmenu(group));
-        group.addEventListener('pointerleave', () => {
-          if (!group.contains(document.activeElement)) {
-            group.querySelector<HTMLElement>('.mp-library-submenu')!.hidden =
-              true;
-            parent?.setAttribute('aria-expanded', 'false');
+        parent?.addEventListener('click', () => openFilterSubmenu(group, true));
+        const panel = group.querySelector<HTMLElement>('.mp-library-submenu')!;
+        group.addEventListener('pointermove', () => {
+          if (panel.hidden && !MenuAim.crossing()) {
+            openFilterSubmenu(group);
           }
         });
-        parent?.addEventListener('click', () => openFilterSubmenu(group, true));
+        group.addEventListener('pointerleave', () => {
+          MenuAim.onExit(panel, () => {
+            if (!group.matches(':hover') && !panel.contains(document.activeElement)) {
+              panel.hidden = true;
+              parent?.setAttribute('aria-expanded', 'false');
+            }
+          });
+        });
       }
-      root
-        .querySelector<HTMLButtonElement>('.mp-library-menu-parent')
-        ?.focus({preventScroll: true});
+      root.querySelector<HTMLButtonElement>('.mp-library-menu-parent')?.focus({preventScroll: true});
     }
     root.addEventListener('keydown', event => {
       if (event.defaultPrevented || event.isComposing) {
@@ -1157,7 +1155,7 @@
     function openSidebarEditor(button: HTMLElement) {
       root.innerHTML =
         '<div class="mp-library-menu-heading">Sidebar</div>' +
-        ['projects', 'resources', 'artifacts', 'scheduled', 'designs', 'customize']
+        ['projects', 'resources', 'artifacts', 'scheduled', 'customize']
           .map(
             id =>
               `<label class="mp-library-nav-option"><input type="checkbox" data-nav-visibility="${id}" ${preferences.hiddenNavigation.includes(id) ? '' : 'checked'} /><span>${id === 'designs' ? 'Design' : id === 'scheduled' ? 'Routines' : id[0].toUpperCase() + id.slice(1)}</span></label>`,
@@ -1229,28 +1227,28 @@
         projectSort,
       );
       const header =
-        `<div class="mp-library-head"><div class="mp-project-list-tabs" role="tablist" aria-label="Project status">${(['active', 'archived'] as const).map(status => `<button type="button" role="tab" aria-selected="${status === projectStatus}" data-project-status-filter="${status}">${status === 'active' ? 'Active' : 'Archived'}</button>`).join('')}</div><div class="mp-library-actions">` +
-        `<button type="button" data-library-search-toggle aria-label="Search projects" aria-expanded="${searchingProjects}">${glyph('search')}</button>` +
+        `<div class="mp-library-head"><div class="mp-project-list-tabs" role="tablist" aria-label="${studioLabel('Project status')}">${(['active', 'archived'] as const).map(status => `<button type="button" role="tab" aria-selected="${status === projectStatus}" data-project-status-filter="${status}">${studioLabel(status === 'active' ? 'Active' : 'Archived')}</button>`).join('')}</div><div class="mp-library-actions">` +
+        `<button type="button" data-library-search-toggle aria-label="${studioLabel('Search projects')}" aria-expanded="${searchingProjects}">${glyph('search')}</button>` +
         sortControl('projects', projectSort, [
-          ['activity', 'Last updated'],
-          ['created', 'Date created'],
-          ['name', 'Alphabetical'],
+          ['activity', studioLabel('Last updated')],
+          ['created', studioLabel('Date created')],
+          ['name', studioLabel('Alphabetical')],
         ]) +
-        `<button type="button" class="mp-library-primary" data-library-create-project>${glyph('attach')} New project</button></div></div>` +
+        `<button type="button" class="mp-library-primary" data-library-create-project>${glyph('attach')} ${studioT('course.open')}</button></div></div>` +
         (searchingProjects
-          ? `<label class="mp-library-search mp-project-search">${glyph('search')}<input type="search" data-library-search placeholder="Search projects..." value="${escape(query)}" aria-label="Search projects" /></label>`
+          ? `<label class="mp-library-search mp-project-search">${glyph('search')}<input type="search" data-library-search placeholder="${studioLabel('Search projects...')}" value="${escape(query)}" aria-label="${studioLabel('Search projects')}" /></label>`
           : '');
       const body =
         projects.length === 0 && projectStatus === 'active'
           ? empty(
               'projects',
-              'Looking to start a project?',
-              'Upload materials, set custom instructions, and organize conversations in one space.',
-              '<button type="button" class="mp-library-primary" data-library-create-project>New project</button>',
+              studioT('course.begin'),
+              studioT('course.intro'),
+              `<button type="button" class="mp-library-primary" data-library-create-project>${studioT('course.open')}</button>`,
             )
           : rows.length === 0
-            ? `<p class="mp-library-nomatch">${query ? `No projects matching “${escape(query)}”` : projectStatus === 'archived' ? 'No archived projects.' : 'No active projects.'}</p>`
-            : `<div class="mp-library-cards">${rows.map(project => `<button type="button" class="mp-library-card" data-library-project="${escape(ProjectScope.key(project))}"><span class="mp-project-card-heading">${glyph('projects', 'large')}${project.starred ? `<span aria-label="Starred" title="Starred">${glyph('pinned-star')}</span>` : ''}</span><strong>${escape(project.name)}</strong><p>${escape(project.description || project.root)}</p><small>${conversations.filter(row => ProjectScope.contains(project, row)).length} conversations</small></button>`).join('')}</div>`;
+            ? `<p class="mp-library-nomatch">${query ? getStudioLanguage() === 'zh-CN' ? `找不到“${escape(query)}”` : `No projects matching “${escape(query)}”` : projectStatus === 'archived' ? studioLabel('No archived projects.') : studioLabel('No active projects.')}</p>`
+            : `<div class="mp-library-cards">${rows.map(project => `<button type="button" class="mp-library-card" data-library-project="${escape(ProjectScope.key(project))}"><span class="mp-project-card-heading">${glyph('projects', 'large')}${project.starred ? `<span aria-label="Starred" title="Starred">${glyph('pinned-star')}</span>` : ''}</span><strong>${escape(project.name)}</strong><p>${escape(project.description || project.root)}</p><small>${conversations.filter(row => ProjectScope.contains(project, row)).length} ${getStudioLanguage() === 'zh-CN' ? '条对话' : 'conversations'}</small></button>`).join('')}</div>`;
       return header + body;
     }
     const routineSuggestionKeys = [
@@ -1265,16 +1263,16 @@
       const bar = (width: string) => `<i style="width:${width}"></i>`;
       const content =
         index === 0
-          ? `<strong>Today's brief</strong><span class="mp-mini-line"><b class="mp-mini-check">${glyph('check', 'micro')}</b>${bar('80px')}</span><span class="mp-mini-line"><b class="mp-mini-box"></b>${bar('56px')}</span>`
+          ? `<strong>${studioLabel("Today's brief")}</strong><span class="mp-mini-line"><b class="mp-mini-check">${glyph('check', 'micro')}</b>${bar('80px')}</span><span class="mp-mini-line"><b class="mp-mini-box"></b>${bar('56px')}</span>`
           : index === 1
-            ? `<span class="mp-mini-line"><b class="mp-mini-priority"></b><strong>High priority</strong></span>${bar('92%')}${bar('75%')}`
+            ? `<span class="mp-mini-line"><b class="mp-mini-priority"></b><strong>${studioLabel("High priority")}</strong></span>${bar('92%')}${bar('75%')}`
             : index === 2
-              ? `<strong>Product review</strong><small>in 45 min</small><span class="mp-mini-people">${Array.from({length: 4}, () => `<b>${glyph('user', 'micro')}</b>`).join('')}</span>`
+              ? `<strong>${studioLabel("Product review")}</strong><small>${studioLabel("in 45 min")}</small><span class="mp-mini-people">${Array.from({length: 4}, () => `<b>${glyph('user', 'micro')}</b>`).join('')}</span>`
               : index === 3
-                ? `<span class="mp-mini-line"><svg viewBox="0 0 36 36" class="mp-mini-ring"><circle cx="18" cy="18" r="14" fill="none" stroke="var(--mp-rule)" stroke-width="3"/><circle cx="18" cy="18" r="14" fill="none" stroke="var(--mp-focus)" stroke-width="3" stroke-linecap="round" stroke-dasharray="62.832 87.965"/></svg><span><strong>5 completed</strong><small>2 still open</small></span></span>`
+                ? `<span class="mp-mini-line"><svg viewBox="0 0 36 36" class="mp-mini-ring"><circle cx="18" cy="18" r="14" fill="none" stroke="var(--mp-rule)" stroke-width="3"/><circle cx="18" cy="18" r="14" fill="none" stroke="var(--mp-focus)" stroke-width="3" stroke-linecap="round" stroke-dasharray="62.832 87.965"/></svg><span><strong>${studioLabel("5 completed")}</strong><small>${studioLabel("2 still open")}</small></span></span>`
                 : index === 4
-                  ? `<strong>3 post ideas</strong>${['80px', '64px', '56px'].map((width, item) => `<span class="mp-mini-line"><small>${item + 1}.</small>${bar(width)}</span>`).join('')}`
-                  : `<strong>Mentioned on a podcast</strong>${bar('64px')}${bar('48px')}`;
+                  ? `<strong>${studioLabel("3 post ideas")}</strong>${['80px', '64px', '56px'].map((width, item) => `<span class="mp-mini-line"><small>${item + 1}.</small>${bar(width)}</span>`).join('')}`
+                  : `<strong>${studioLabel("Mentioned on a podcast")}</strong>${bar('64px')}${bar('48px')}`;
       return `<span class="mp-scheduled-preview" aria-hidden="true"><span class="mp-scheduled-preview-card">${content}</span></span>`;
     }
     function scheduledPage() {
@@ -1349,8 +1347,8 @@
     }
     function customizePage() {
       const tabs = ['skills', 'connectors', 'plugins'];
-      const top = `<div class="mp-library-tabs mp-library-top-tabs">${tabs.map(tab => `<button type="button" data-customize-tab="${tab}" class="${customizeTab === tab ? 'is-on' : ''}">${tab[0].toUpperCase() + tab.slice(1)}</button>`).join('')}</div>`;
-      const directory = `<div class="mp-library-tabs">${['yours', 'discover'].map(tab => `<button type="button" data-directory-tab="${tab}" class="${directoryTab === tab ? 'is-on' : ''}">${tab === 'yours' ? 'Yours' : 'Discover'}</button>`).join('')}</div>`;
+      const top = `<div class="mp-library-tabs mp-library-top-tabs">${tabs.map(tab => `<button type="button" data-customize-tab="${tab}" class="${customizeTab === tab ? 'is-on' : ''}">${studioLabel(tab[0].toUpperCase() + tab.slice(1))}</button>`).join('')}</div>`;
+      const directory = `<div class="mp-library-tabs">${['yours', 'discover'].map(tab => `<button type="button" data-directory-tab="${tab}" class="${directoryTab === tab ? 'is-on' : ''}">${tab === 'yours' ? studioLabel('Yours') : studioLabel('Discover')}</button>`).join('')}</div>`;
       if (customizeTab === 'skills') {
         const entries = catalog?.skills || [];
         const sources = [
@@ -1370,26 +1368,26 @@
         return (
           top +
           toolbar(
-            `<select data-library-source aria-label="技能来源"><option value="all">All sources</option>${sources.map(source => `<option ${selectedSource === source ? 'selected' : ''} value="${escape(source)}">${escape(source)}</option>`).join('')}</select>` +
+            `<select data-library-source aria-label="技能来源"><option value="all">${studioLabel("All sources")}</option>${sources.map(source => `<option ${selectedSource === source ? studioLabel('selected') : ''} value="${escape(source)}">${escape(source)}</option>`).join('')}</select>` +
               sortControl('skills', skillSort, [
-                ['name', 'Name'],
-                ['source', 'Source'],
+                ['name', studioLabel('Name')],
+                ['source', studioLabel('Source')],
                 ...(entries.some(entry => entry.modifiedAt)
-                  ? [['edited', 'Last edited'] as [string, string]]
+                  ? [['edited', studioLabel('Last edited')] as [string, string]]
                   : []),
               ]),
           ) +
           directory +
           (directoryTab === 'discover'
-            ? '<p class="mp-library-note">浏览当前 Runtime 已发现的技能；选择后会把真实 /命令 放入输入框。</p>'
+            ? '<p class="mp-library-note">选择技能后，对应的快捷命令会填入输入框。</p>'
             : '') +
           (filtered.length
             ? `<div class="${directoryTab === 'discover' ? 'mp-library-cards' : 'mp-library-list'}">${filtered.map(entry => `<button type="button" class="${directoryTab === 'discover' ? 'mp-library-card' : 'mp-library-list-row'}" data-library-skill="${escape(entry.name)}">${glyph('attach-skills', 'large')}<span><strong>${escape(entry.name)}</strong><p>${escape(entry.description || entry.whenToUse || '')}</p><small>${escape(entry.source || 'Local')}${entry.modifiedAt ? ` · ${new Date(entry.modifiedAt).toLocaleDateString()}` : ''}</small></span><span class="mp-library-trailing">${glyph('attach')}</span></button>`).join('')}</div>`
             : empty(
                 'attach-skills',
-                'No matching skills',
+                studioLabel('No matching skills'),
                 catalog?.errors?.join(' · ') ||
-                  '当前 Runtime 没有发现符合筛选条件的技能。',
+                  '试试其他来源，或在设置里添加技能。',
               ))
         );
       }
@@ -1398,7 +1396,7 @@
           {
             id: 'figma',
             name: 'Figma',
-            type: 'Local plugin',
+            type: studioLabel('Local plugin'),
             status: figmaConnected ? 'connected' : 'not-connected',
             description: '连接本任务的 Figma 插件，读取和编辑设计。',
           },
@@ -1418,14 +1416,14 @@
             top +
             toolbar() +
             directory +
-            `<h2 class="mp-library-section-title">Your custom connectors</h2><div class="mp-library-cards mp-connector-discover">${filtered.map(row => `<article class="mp-library-card" data-connector-card="${escape(row.id)}">${glyph('attach-connector', 'large')}<strong>${escape(row.name)}</strong><p>${escape(row.description || (row.type === 'stdio' ? '本机 stdio MCP 配置。' : '本机连接配置。'))}</p><small>${escape(row.type)} · ${escape(row.status)}</small>${row.error ? `<p class="mp-library-error">${escape(row.error)}</p>` : ''}${row.id === 'figma' ? `<button type="button" data-library-connector="figma">${glyph(figmaConnected ? 'check' : 'attach')}${figmaConnected ? 'Manage' : 'Connect'}</button>` : ''}</article>`).join('')}</div><p class="mp-library-note">这里只列出本机可用的连接配置，configured 不等于已连接。</p>`
+            `<h2 class="mp-library-section-title">${studioLabel("Your custom connectors")}</h2><div class="mp-library-cards mp-connector-discover">${filtered.map(row => `<article class="mp-library-card" data-connector-card="${escape(row.id)}">${glyph('attach-connector', 'large')}<strong>${escape(row.name)}</strong><p>${escape(row.description || (row.type === 'stdio' ? '本机 stdio MCP 配置。' : '本机连接配置。'))}</p><small>${escape(row.type)} · ${escape(studioLabel(row.status))}</small>${row.error ? `<p class="mp-library-error">${escape(row.error)}</p>` : ''}${row.id === 'figma' ? `<button type="button" data-library-connector="figma">${glyph(figmaConnected ? 'check' : 'attach')}${figmaConnected ? studioLabel('Manage') : studioLabel('Connect')}</button>` : ''}</article>`).join('')}</div><p class="mp-library-note">这里只列出本机可用的连接配置，configured 不等于已连接。</p>`
           );
         }
         return (
           top +
           toolbar() +
           directory +
-          `<div class="mp-library-tabs">${['all', 'connected', 'not-connected'].map(value => `<button type="button" data-connector-filter="${value}" class="${connectorFilter === value ? 'is-on' : ''}">${{all: 'All', connected: 'Connected', 'not-connected': 'Not connected'}[value]}</button>`).join('')}</div><div class="mp-connector-table"><div class="mp-connector-head"><span>Connector</span><span>Type</span><span>Authorization</span><span>Status</span></div>${filtered.map(row => `<div class="mp-connector-row"><span>${glyph('attach-connector', 'large')}<strong>${escape(row.name)}</strong></span><span>${escape(row.type || 'MCP')}</span><span>Local</span>${row.id === 'figma' ? `<button type="button" data-library-connector="figma">${figmaConnected ? 'Manage' : 'Connect'}</button>` : `<span class="mp-library-connection-state" title="${escape(row.error || '')}">${escape(row.status)}</span>`}</div>`).join('')}</div><p class="mp-library-note">MCP 的 configured 仅表示本机配置有效；只有本任务实际配对的连接显示为已连接。</p>`
+          `<div class="mp-library-tabs">${['all', 'connected', 'not-connected'].map(value => `<button type="button" data-connector-filter="${value}" class="${connectorFilter === value ? 'is-on' : ''}">${{all: studioLabel('All'), connected: studioLabel('Connected'), 'not-connected': studioLabel('Not connected')}[value]}</button>`).join('')}</div><div class="mp-connector-table"><div class="mp-connector-head"><span>${studioLabel("Connector")}</span><span>${studioLabel("Type")}</span><span>${studioLabel("Authorization")}</span><span>${studioLabel("Status")}</span></div>${filtered.map(row => `<div class="mp-connector-row"><span>${glyph('attach-connector', 'large')}<strong>${escape(row.name)}</strong></span><span>${escape(row.type || 'MCP')}</span><span>${studioLabel("Local")}</span>${row.id === 'figma' ? `<button type="button" data-library-connector="figma">${figmaConnected ? studioLabel('Manage') : studioLabel('Connect')}</button>` : `<span class="mp-library-connection-state" title="${escape(row.error || '')}">${escape(studioLabel(row.status))}</span>`}</div>`).join('')}</div><p class="mp-library-note">MCP 的 configured 仅表示本机配置有效；只有本任务实际配对的连接显示为已连接。</p>`
         );
       }
       const plugins = (customInventory.plugins || []).filter(row =>
@@ -1442,20 +1440,20 @@
           : empty(
               'attach-plugins',
               directoryTab === 'yours'
-                ? 'Local Harness plugins'
-                : 'Discover plugins',
+                ? studioLabel('Local Harness plugins')
+                : studioLabel('Discover plugins'),
               '此页读取本机插件目录的配置元数据；当前没有发现插件。配置状态不表示已启用或已批准。',
-              '<button type="button" data-library-settings>Open plugin settings</button>',
+              `<button type="button" data-library-settings>${studioLabel("Open plugin settings")}</button>`,
             ))
       );
     }
     function chatsPage() {
       const rows = filterRows(conversations, query);
       const selection = selectingChats
-        ? `<div class="mp-chat-bulk-toolbar"><label><input type="checkbox" data-chat-select-all ${rows.length && rows.every(row => selectedChats.has(row.id)) ? 'checked' : ''} /> Select all</label><span>${selectedChats.size} selected</span>${[
-            ['archive', 'Archive'],
-            ['unarchive', 'Unarchive'],
-            ['delete', 'Delete'],
+        ? `<div class="mp-chat-bulk-toolbar"><label><input type="checkbox" data-chat-select-all ${rows.length && rows.every(row => selectedChats.has(row.id)) ? 'checked' : ''} /> ${studioLabel('Select all')}</label><span>${selectedChats.size} ${studioLabel('selected')}</span>${[
+            ['archive', studioLabel('Archive')],
+            ['unarchive', studioLabel('Unarchive')],
+            ['delete', studioLabel('Delete')],
           ]
             .map(
               ([action, label]) =>
@@ -1467,10 +1465,10 @@
         chatsHeadingMarkup(selectingChats, searchingChats, query) +
         selection +
         (rows.length
-          ? `<div class="mp-library-list">${rows.map(row => `<div class="mp-library-chat-row">${selectingChats ? `<input type="checkbox" data-chat-select="${escape(row.id)}" aria-label="选择 ${escape(row.title || 'Untitled')}" ${selectedChats.has(row.id) ? 'checked' : ''} />` : ''}<button type="button" data-open="${escape(row.id)}"><strong>${escape(row.title || 'Untitled')}</strong><small>${new Date(Number(row.updatedAt || 0)).toLocaleDateString()}</small></button><button type="button" data-library-chat-menu="${escape(row.id)}" aria-label="会话操作">${glyph('row-more')}</button></div>`).join('')}</div>`
+          ? `<div class="mp-library-list">${rows.map(row => `<div class="mp-library-chat-row">${selectingChats ? `<input type="checkbox" data-chat-select="${escape(row.id)}" aria-label="选择 ${escape(row.title || studioLabel('Untitled'))}" ${selectedChats.has(row.id) ? 'checked' : ''} />` : ''}<button type="button" data-open="${escape(row.id)}"><strong>${escape(row.title || studioLabel('Untitled'))}</strong><small>${new Date(Number(row.updatedAt || 0)).toLocaleDateString()}</small></button><button type="button" data-library-chat-menu="${escape(row.id)}" aria-label="会话操作">${glyph('row-more')}</button></div>`).join('')}</div>`
           : empty(
               'composer-aux1',
-              'No matching chats or tasks',
+              studioLabel('No matching chats or tasks'),
               '修改搜索条件或过滤器，或者开始一个新任务。',
             ))
       );
@@ -1569,122 +1567,23 @@
         paint();
       }
     }
-    function cleanupProjectOverview() {
-      projectOverviewHandle = null;
-      if (unmountProjectOverview) {
-        unmountProjectOverview();
-        unmountProjectOverview = null;
-      }
-      if (unsubProjectMa) {
-        unsubProjectMa();
-        unsubProjectMa = null;
-      }
-    }
     function mountProjectDetail(
       projectHost: HTMLElement,
       project: MagicPointerProject,
     ) {
-      cleanupProjectOverview();
-      const projectId = String(project.id || ProjectScope.key(project));
-      let disposed = false;
-      let loadGeneration = 0;
-      let latestOverviewState: Omit<ProjectOverviewState, 'actions'> | null =
-        null;
-      type CachedModelOption = {
-        model: string;
-        label?: string;
-        provider?: string;
-        profileId?: string;
-        active?: boolean;
-      };
-      const mergeAvailableModels = (
-        primary: readonly CachedModelOption[] | undefined,
-        secondary: readonly CachedModelOption[] | undefined,
-      ): CachedModelOption[] => {
-        const merged: CachedModelOption[] = [];
-        const seen = new Set<string>();
-        for (const list of [primary || [], secondary || []]) {
-          for (const item of list) {
-            const id = String(item?.model || '').trim();
-            if (!id || seen.has(id)) {
-              continue;
-            }
-            seen.add(id);
-            merged.push({...item, model: id});
-          }
-        }
-        return merged;
-      };
-      let cachedAvailableModels: CachedModelOption[] = [];
-      let cachedDefaultModel = '';
-      if (typeof options.data.models === 'function') {
-        void options.data
-          .models(false)
-          .then(catalog => {
-            if (disposed || !catalog) {
-              return;
-            }
-            cachedDefaultModel = String(catalog.current || '');
-            const collected: CachedModelOption[] = [];
-            for (const group of catalog.groups || []) {
-              for (const entry of group.models || []) {
-                const id = String(entry.id || '').trim();
-                if (!id) {
-                  continue;
-                }
-                collected.push({
-                  model: id,
-                  label: id,
-                  provider: group.provider || group.name,
-                  profileId: entry.profileId || group.profileId,
-                  active:
-                    id === catalog.current &&
-                    (entry.profileId || group.profileId || '') ===
-                      (catalog.currentProfileId || ''),
-                });
-              }
-            }
-            if (cachedDefaultModel) {
-              collected.unshift({
-                model: cachedDefaultModel,
-                label: cachedDefaultModel,
-                provider: catalog.provider,
-                profileId: catalog.currentProfileId,
-                active: true,
-              });
-            }
-            cachedAvailableModels = mergeAvailableModels(collected, []);
-            if (latestOverviewState && projectOverviewHandle) {
-              const existingCtx = latestOverviewState.modelContext || {};
-              const nextModels = mergeAvailableModels(
-                existingCtx.availableModels,
-                cachedAvailableModels,
-              );
-              if (
-                nextModels.length >
-                (existingCtx.availableModels?.length || 0)
-              ) {
-                latestOverviewState = {
-                  ...latestOverviewState,
-                  modelContext: {
-                    ...existingCtx,
-                    defaultModel:
-                      existingCtx.defaultModel || cachedDefaultModel,
-                    availableModels: nextModels,
-                  },
-                };
-                projectOverviewHandle.update({
-                  ...latestOverviewState,
-                  actions,
-                });
-              }
-            }
-          })
-          .catch(() => {});
-      }
-      const mountLegacy = () => {
         globalThis.ProjectWorkspace.mount(projectHost, project, conversations, {
           data: options.data,
+          onPanel: kind => options.studyPanel(project, kind),
+          onOpenMain: async () => {
+            const result = await options.data.openStudyHome(ProjectScope.key(project));
+            if (!result.ok || !result.id) {
+              throw new Error(result.error || studioT('course.failed'));
+            }
+            if (projectHost.isConnected && selectedProjectKey === ProjectScope.key(project) && activeView === 'projects') {
+              options.open?.(result.id);
+              void options.refreshSidebar();
+            }
+          },
           draft: options.projectDraft?.(ProjectScope.key(project)),
           submissionError: projectSubmissionErrors.get(
             ProjectScope.key(project),
@@ -1715,529 +1614,8 @@
             void options.refreshSidebar();
           },
         });
-      };
-      if (
-        (typeof globalThis.ProjectOverview?.mountManaged !== 'function' &&
-          typeof globalThis.ProjectOverview?.mount !== 'function') ||
-        typeof options.data.projectsMaGetOverviewState !== 'function'
-      ) {
-        mountLegacy();
-        return;
-      }
-      const actions: ProjectOverviewActions = {
-        onBack: () => {
-          disposed = true;
-          cleanupProjectOverview();
-          options.show('projects');
-        },
-        onSendGoal: async text => {
-          await options.data.projectsMaSendGoal({
-            projectId,
-            projectRoot: project.root,
-            text,
-          });
-          await loadAndMount();
-          void options.refreshSidebar();
-        },
-        onStopRun: async threadId => {
-          const dataWithStop = options.data as MagicPointerDataApi & {
-            projectsMaStopRun?: (payload: {
-              projectId: string;
-              threadId?: string;
-            }) => Promise<Record<string, unknown>>;
-          };
-          if (typeof dataWithStop.projectsMaStopRun === 'function') {
-            await dataWithStop.projectsMaStopRun({projectId, threadId});
-          }
-          if (latestOverviewState && projectOverviewHandle) {
-            const runKey = threadId ? String(threadId) : 'coordinator';
-            const nextRuns = {...(latestOverviewState.activeRuns || {})};
-            delete nextRuns[runKey];
-            latestOverviewState = {
-              ...latestOverviewState,
-              activeRuns: nextRuns,
-              ...(threadId ? {} : {activeRun: null}),
-            };
-            projectOverviewHandle.update({...latestOverviewState, actions});
-          }
-          await loadAndMount();
-        },
-        onAnswerDecision: async (decisionId, optionIndex) => {
-          await options.data.projectsMaAnswerDecision({
-            projectId,
-            decisionId,
-            optionIndex,
-          });
-          await loadAndMount();
-          void options.refreshSidebar();
-        },
-        onWithdrawDecision: async decisionId => {
-          await options.data.projectsMaWithdrawDecision({
-            projectId,
-            decisionId,
-          });
-          await loadAndMount();
-        },
-        onSelectThread: async () => {},
-        onOpenSession: sessionId => {
-          if (sessionId) {
-            options.open?.(sessionId);
-          }
-        },
-        onStartThread: async input => {
-          const started = await options.data.projectsMaStartThread({
-            projectId,
-            projectRoot: project.root,
-            title: input.title,
-            prompt: input.prompt,
-            useWorktree: input.useWorktree,
-          });
-          if (started?.ok) {
-            await loadAndMount();
-            void options.refreshSidebar();
-          }
-          return {
-            ok: Boolean(started?.ok),
-            thread: started?.thread as ProjectOverviewThread | undefined,
-            error: started?.error ? String(started.error) : undefined,
-          };
-        },
-        onMessageThread: async (threadId, text) => {
-          const msgRes = await options.data.projectsMaMessageThread({
-            projectId,
-            threadId,
-            text,
-          });
-          if (msgRes?.ok) {
-            await loadAndMount();
-          }
-          return {
-            ok: Boolean(msgRes?.ok),
-            thread: msgRes?.thread as ProjectOverviewThread | undefined,
-            error: msgRes?.error ? String(msgRes.error) : undefined,
-          };
-        },
-        onResolveThread: async (threadId, resolved) => {
-          await options.data.projectsMaResolveThread({
-            projectId,
-            threadId,
-            resolved,
-          });
-          await loadAndMount();
-          void options.refreshSidebar();
-        },
-        onRemindThread: async (threadId, remindAt) => {
-          await options.data.projectsMaRemindThread({
-            projectId,
-            threadId,
-            remindAt,
-          });
-          await loadAndMount();
-        },
-        onInspectDiff: async threadId => {
-          const diffRes = await options.data.projectsMaInspectDiff({
-            projectId,
-            threadId,
-          });
-          const diff = typeof diffRes?.diff === 'string' ? diffRes.diff : '';
-          const files = Array.isArray(diffRes?.files)
-            ? diffRes.files.map(String)
-            : undefined;
-          const summary =
-            typeof diffRes?.summary === 'string' && diffRes.summary
-              ? diffRes.summary
-              : typeof diffRes?.changedFiles === 'number'
-                ? `${diffRes.changedFiles} file(s) changed (+${Number(diffRes.addedLines ?? 0)} / -${Number(diffRes.deletedLines ?? 0)})`
-                : typeof diffRes?.stat === 'string' && diffRes.stat
-                  ? diffRes.stat
-                  : undefined;
-          return {
-            ok: diffRes?.ok !== false,
-            diff,
-            summary,
-            files,
-            error: diffRes?.error ? String(diffRes.error) : undefined,
-          };
-        },
-        onMergeWorktree: async threadId => {
-          const mergeRes = await options.data.projectsMaMergeWorktree({
-            projectId,
-            threadId,
-          });
-          if (mergeRes?.ok) {
-            await loadAndMount();
-            void options.refreshSidebar();
-          }
-          return {
-            ok: Boolean(mergeRes?.ok),
-            error: mergeRes?.error ? String(mergeRes.error) : undefined,
-          };
-        },
-        onDiscardThread: async threadId => {
-          await options.data.projectsMaDiscardThread({
-            projectId,
-            threadId,
-          });
-          await loadAndMount();
-          void options.refreshSidebar();
-        },
-        onRefresh: async () => {
-          await loadAndMount();
-        },
-        onReadFile: async filePath => {
-          const fileRes = await options.data.projectsMaReadFile({
-            projectId,
-            path: filePath,
-          });
-          return {
-            content: String(fileRes?.content || ''),
-            sha256: fileRes?.sha256 ? String(fileRes.sha256) : undefined,
-          };
-        },
-        onSaveFile: async input => {
-          const writeRes = await options.data.projectsMaWriteFile({
-            projectId,
-            ...input,
-          });
-          return {
-            ok: Boolean(writeRes?.ok),
-            code: writeRes?.code ? String(writeRes.code) : undefined,
-            error: writeRes?.error ? String(writeRes.error) : undefined,
-          };
-        },
-        onReadMemory: async memPath => {
-          const memRes = await options.data.projectsMaReadMemory({
-            projectId,
-            path: memPath,
-          });
-          return {
-            path: String(memRes?.path || memPath),
-            content: String(memRes?.content || ''),
-            sha256: String(memRes?.sha256 || ''),
-            topicPaths: Array.isArray(memRes?.topicPaths)
-              ? memRes.topicPaths
-              : [],
-          };
-        },
-        onSaveMemory: async input => {
-          const memRes = await options.data.projectsMaWriteMemory({
-            projectId,
-            ...input,
-          });
-          return {
-            ok: Boolean(memRes?.ok),
-            sha256: memRes?.sha256 ? String(memRes.sha256) : undefined,
-            currentSha256: memRes?.currentSha256
-              ? String(memRes.currentSha256)
-              : undefined,
-            code: memRes?.code ? String(memRes.code) : undefined,
-            error: memRes?.error ? String(memRes.error) : undefined,
-          };
-        },
-        onSaveSettings: async patch => {
-          const cfgRes = await options.data.projectsMaUpdateConfig({
-            projectId,
-            projectRoot: project.root,
-            patch,
-          });
-          if (cfgRes?.ok) {
-            void loadAndMount();
-            void options.refreshSidebar();
-          }
-          return {
-            ok: Boolean(cfgRes?.ok),
-            error: cfgRes?.error ? String(cfgRes.error) : undefined,
-          };
-        },
-        onTogglePinArtifact: async (artifactId, pinned) => {
-          await options.data.projectsMaTogglePinArtifact({
-            projectId,
-            artifactId,
-            pinned,
-          });
-          await loadAndMount();
-        },
-        onDismissRecap: async () => {
-          await options.data.projectsMaDismissRecap({projectId});
-          await loadAndMount();
-        },
-        onUpdateSections: async patch => {
-          await options.data.projectsMaUpdateSections({
-            projectId,
-            ...patch,
-          });
-          await loadAndMount();
-        },
-        onTogglePause: async paused => {
-          await options.data.projectsMaUpdateConfig({
-            projectId,
-            projectRoot: project.root,
-            patch: {paused},
-          });
-          await loadAndMount();
-          void options.refreshSidebar();
-        },
-        onToggleArchive: async archived => {
-          await options.data.updateProject(project.root, {archived});
-          disposed = true;
-          cleanupProjectOverview();
-          options.show('projects');
-          void options.refreshSidebar();
-        },
-      };
-      const normalizeOverviewState = (
-        rawState: Omit<ProjectOverviewState, 'actions'>,
-      ): Omit<ProjectOverviewState, 'actions'> => {
-        const prevRuns = latestOverviewState?.activeRuns || {};
-        const incomingRuns = rawState.activeRuns
-          ? {...rawState.activeRuns}
-          : {...prevRuns};
-        if (rawState.activeRun && !incomingRuns.coordinator) {
-          incomingRuns.coordinator = rawState.activeRun;
-        } else if (
-          rawState.activeRun === null &&
-          !rawState.activeRuns &&
-          incomingRuns.coordinator
-        ) {
-          delete incomingRuns.coordinator;
-        }
-        const rawModelCtx = rawState.modelContext || {};
-        const mergedModels = mergeAvailableModels(
-          rawModelCtx.availableModels,
-          cachedAvailableModels,
-        );
-        const mergedModelCtx =
-          mergedModels.length ||
-          rawModelCtx.defaultModel ||
-          cachedDefaultModel ||
-          rawModelCtx.coordinatorModel ||
-          rawModelCtx.workerModel
-            ? {
-                ...rawModelCtx,
-                defaultModel: rawModelCtx.defaultModel || cachedDefaultModel,
-                availableModels: mergedModels,
-              }
-            : undefined;
-        return {
-          ...rawState,
-          activeRuns: incomingRuns,
-          ...(mergedModelCtx ? {modelContext: mergedModelCtx} : {}),
-        };
-      };
-      let maStreamProgressTimer: ReturnType<typeof setTimeout> | null = null;
-      const clearMaStreamProgressTimer = () => {
-        if (maStreamProgressTimer !== null) {
-          clearTimeout(maStreamProgressTimer);
-          maStreamProgressTimer = null;
-        }
-      };
-      const prevActionsBack = actions.onBack;
-      actions.onBack = () => {
-        clearMaStreamProgressTimer();
-        prevActionsBack();
-      };
-      const loadAndMount = async () => {
-        const myGen = ++loadGeneration;
-        try {
-          const res = await options.data.projectsMaGetOverviewState({
-            projectId,
-            projectRoot: project.root,
-          });
-          if (
-            disposed ||
-            myGen !== loadGeneration ||
-            !res?.ok ||
-            !res.state ||
-            !projectHost.isConnected
-          ) {
-            if (
-              !disposed &&
-              projectHost.isConnected &&
-              !unmountProjectOverview &&
-              (!res?.ok || !res.state)
-            ) {
-              mountLegacy();
-            }
-            return;
-          }
-          const nextState = normalizeOverviewState(
-            res.state as Omit<ProjectOverviewState, 'actions'>,
-          );
-          latestOverviewState = nextState;
-          if (projectOverviewHandle) {
-            projectOverviewHandle.update({...nextState, actions});
-            return;
-          }
-          if (typeof globalThis.ProjectOverview?.mountManaged === 'function') {
-            const handle = globalThis.ProjectOverview.mountManaged(projectHost, {
-              ...nextState,
-              actions,
-            });
-            projectOverviewHandle = handle;
-            unmountProjectOverview = () => {
-              disposed = true;
-              clearMaStreamProgressTimer();
-              latestOverviewState = null;
-              handle.unmount();
-            };
-          } else {
-            if (unmountProjectOverview) {
-              unmountProjectOverview();
-              unmountProjectOverview = null;
-            }
-            const rawUnmount = globalThis.ProjectOverview.mount(projectHost, {
-              ...nextState,
-              actions,
-            });
-            unmountProjectOverview = () => {
-              disposed = true;
-              clearMaStreamProgressTimer();
-              latestOverviewState = null;
-              rawUnmount();
-            };
-          }
-        } catch (error) {
-          console.warn('[Projects] ProjectOverview mount failed:', error);
-          if (!disposed && projectHost.isConnected && !unmountProjectOverview) {
-            mountLegacy();
-          }
-        }
-      };
-      void loadAndMount();
-      if (typeof options.data.onProjectsMaEvent === 'function') {
-        const rawUnsub = options.data.onProjectsMaEvent(evt => {
-          if (disposed || (evt && evt.projectId && evt.projectId !== projectId)) {
-            return;
-          }
-          const evtType = String(evt?.type || '');
-          const runKey = evt?.threadId ? String(evt.threadId) : 'coordinator';
-          if (
-            evtType === 'run_started' ||
-            evtType === 'stream_progress' ||
-            evtType === 'run_queued'
-          ) {
-            if (latestOverviewState && projectOverviewHandle) {
-              const prevRuns = latestOverviewState.activeRuns || {};
-              const prevRun = prevRuns[runKey];
-              const nextRun: ProjectOverviewActiveRun =
-                evtType === 'run_started'
-                  ? {
-                      running: true,
-                      startedAt:
-                        typeof evt?.startedAt === 'number'
-                          ? evt.startedAt
-                          : Date.now(),
-                      answer: '',
-                      thinking: '',
-                      trajectory: [],
-                      ...(typeof evt?.retryNotice === 'string' &&
-                      evt.retryNotice
-                        ? {retryNotice: evt.retryNotice}
-                        : {}),
-                      ...(typeof evt?.queuedCount === 'number'
-                        ? {queuedCount: evt.queuedCount}
-                        : {}),
-                    }
-                  : evtType === 'run_queued'
-                    ? {
-                        running: prevRun?.running ?? true,
-                        startedAt: prevRun?.startedAt ?? Date.now(),
-                        answer: prevRun?.answer || '',
-                        thinking: prevRun?.thinking || '',
-                        trajectory: prevRun?.trajectory || [],
-                        ...(prevRun?.retryNotice
-                          ? {retryNotice: prevRun.retryNotice}
-                          : {}),
-                        queuedCount:
-                          typeof evt?.queuedCount === 'number'
-                            ? evt.queuedCount
-                            : (prevRun?.queuedCount ?? 0) + 1,
-                      }
-                    : {
-                        running: evt?.running !== false,
-                        startedAt:
-                          prevRun?.startedAt ??
-                          (typeof evt?.startedAt === 'number'
-                            ? evt.startedAt
-                            : Date.now()),
-                        answer:
-                          typeof evt?.answer === 'string'
-                            ? evt.answer
-                            : prevRun?.answer || '',
-                        thinking:
-                          typeof evt?.thinking === 'string'
-                            ? evt.thinking
-                            : prevRun?.thinking || '',
-                        trajectory: Array.isArray(evt?.trajectory)
-                          ? (evt.trajectory as Array<Record<string, unknown>>)
-                          : prevRun?.trajectory || [],
-                        ...(typeof evt?.retryNotice === 'string' &&
-                        evt.retryNotice
-                          ? {retryNotice: evt.retryNotice}
-                          : {}),
-                        ...(typeof evt?.queuedCount === 'number'
-                          ? {queuedCount: evt.queuedCount}
-                          : prevRun?.queuedCount !== undefined
-                            ? {queuedCount: prevRun.queuedCount}
-                            : {}),
-                      };
-              const nextRuns = {...prevRuns, [runKey]: nextRun};
-              latestOverviewState = {
-                ...latestOverviewState,
-                activeRuns: nextRuns,
-                ...(runKey === 'coordinator' ? {activeRun: nextRun} : {}),
-              };
-              if (evtType === 'stream_progress') {
-                if (maStreamProgressTimer === null) {
-                  maStreamProgressTimer = setTimeout(() => {
-                    maStreamProgressTimer = null;
-                    if (!disposed && latestOverviewState && projectOverviewHandle) {
-                      projectOverviewHandle.update({
-                        ...latestOverviewState,
-                        actions,
-                      });
-                    }
-                  }, 120);
-                }
-              } else {
-                clearMaStreamProgressTimer();
-                projectOverviewHandle.update({...latestOverviewState, actions});
-              }
-            }
-            return;
-          }
-          clearMaStreamProgressTimer();
-          if (evtType === 'run_completed' && latestOverviewState) {
-            const nextRuns = {...(latestOverviewState.activeRuns || {})};
-            delete nextRuns[runKey];
-            latestOverviewState = {
-              ...latestOverviewState,
-              activeRuns: nextRuns,
-              ...(runKey === 'coordinator' ? {activeRun: null} : {}),
-            };
-            if (projectOverviewHandle) {
-              projectOverviewHandle.update({...latestOverviewState, actions});
-            }
-          }
-          if (
-            evtType === 'thread_started' ||
-            evtType === 'run_completed' ||
-            evtType === 'worktree_merged' ||
-            evtType === 'thread_discarded' ||
-            evtType.startsWith('decision_')
-          ) {
-            void options.refreshSidebar();
-          }
-          void loadAndMount();
-        });
-        unsubProjectMa = () => {
-          clearMaStreamProgressTimer();
-          rawUnsub();
-        };
-      }
     }
     function paint() {
-      cleanupProjectOverview();
       const host = document.getElementById(`library-${activeView}`);
       if (!host) {
         return;
@@ -2276,7 +1654,6 @@
         selectedProjectKey = projectKey;
       }
       if (!hosts.includes(view)) {
-        cleanupProjectOverview();
         activeView = '';
         document
           .querySelector<HTMLElement>('.mp-shell')
@@ -2599,16 +1976,16 @@
           paint();
         }
         if ('libraryCreateProject' in d) {
-          ProjectWorkspace.create(
-            host,
-            options.data,
-            project => {
+          void options.data.openProject().then(result => {
+            if (result.ok && result.project) {
               projectStatus = 'active';
-              options.show('projects', ProjectScope.key(project));
+              options.show('projects', ProjectScope.key(result.project));
               void options.refreshSidebar();
-            },
-            query,
-          );
+            } else if (result.error) {
+              error = result.error;
+              paint();
+            }
+          });
         }
         if (d.openDesignCanvas) {
           (

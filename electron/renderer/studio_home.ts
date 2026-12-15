@@ -118,14 +118,13 @@ function formatStatsNote(
   stats: Pick<HomeStatsLike, 'totalTokens'> | null,
 ): string {
   if (!stats) {
-    return 'Stats unavailable. You can still start a task.';
+    return '';
   }
   const totalTokens = finite(stats.totalTokens);
   if (totalTokens <= 0) {
-    return 'No usage yet. Start a task to see your stats.';
+    return typeof studioLabel === 'function' ? studioLabel('No usage yet. Start a task to see your stats.') : '';
   }
-  const books = Math.max(1, Math.round(totalTokens / 158_662));
-  return `You've used ~${books}× more tokens than Pride and Prejudice.`;
+  return '';
 }
 
 function compactNumber(value: unknown): string {
@@ -215,7 +214,7 @@ function selectActiveProjects(
 }
 
 function statTile(label: string, value: string): string {
-  return `<div class="mp-home-stat"><small>${esc(label)}</small><strong>${esc(value)}</strong></div>`;
+  return `<div class="mp-home-stat"><small>${esc(typeof studioLabel === 'function' ? studioLabel(label) : label)}</small><strong>${esc(value)}</strong></div>`;
 }
 
 function heatLevel(messages: number, max: number): number {
@@ -227,7 +226,7 @@ function heatLevel(messages: number, max: number): number {
 
 function renderStatsCard(stats: HomeStatsLike | null): string {
   if (!stats) {
-    return '<p class="mp-home-stats-unavailable">Stats unavailable. You can still start a task.</p>';
+    return `<p class="mp-home-stats-unavailable">${typeof studioLabel === 'function' ? studioLabel('Stats unavailable. You can still start a task.') : 'Stats unavailable.'}</p>`;
   }
   const heatmap = Array.isArray(stats.heatmap) ? stats.heatmap : [];
   const max = Math.max(0, ...heatmap.map(day => finite(day.messages)));
@@ -236,20 +235,22 @@ function renderStatsCard(stats: HomeStatsLike | null): string {
     statTile('Messages', countNumber(stats.messages)),
     statTile('Total tokens', compactNumber(stats.totalTokens)),
     statTile('Active days', countNumber(stats.activeDays)),
-    statTile('Current streak', `${countNumber(stats.currentStreak)}d`),
-    statTile('Longest streak', `${countNumber(stats.longestStreak)}d`),
+    statTile('Current streak', `${countNumber(stats.currentStreak)}${typeof getStudioLanguage === 'function' && getStudioLanguage() === 'zh-CN' ? ' 天' : 'd'}`),
+    statTile('Longest streak', `${countNumber(stats.longestStreak)}${typeof getStudioLanguage === 'function' && getStudioLanguage() === 'zh-CN' ? ' 天' : 'd'}`),
     statTile(
       'Peak hour',
       stats.peakHour === null
         ? '—'
-        : `${((stats.peakHour + 11) % 12) + 1} ${stats.peakHour >= 12 ? 'PM' : 'AM'}`,
+        : typeof getStudioLanguage === 'function' && getStudioLanguage() === 'zh-CN'
+          ? `${stats.peakHour} 时`
+          : `${((stats.peakHour + 11) % 12) + 1} ${stats.peakHour >= 12 ? 'PM' : 'AM'}`,
     ),
     statTile('Favorite model', stats.favoriteModel || '—'),
   ].join('');
   const cells = heatmap
     .map(day => {
       const messages = finite(day.messages);
-      const tooltip = `${day.date} · ${messages} messages`;
+      const tooltip = `${day.date} · ${messages} ${typeof studioLabel === 'function' ? studioLabel('Messages') : 'messages'}`;
       return `<button type="button" class="mp-home-heatmap-cell" data-level="${heatLevel(messages, max)}"${day.future ? ' data-future="true"' : ''} data-home-tooltip="${esc(tooltip)}" aria-label="${esc(tooltip)}" aria-describedby="studio-home-tooltip" tabindex="0"></button>`;
     })
     .join('');
@@ -258,7 +259,7 @@ function renderStatsCard(stats: HomeStatsLike | null): string {
 
 function renderModelsCard(stats: HomeStatsLike | null): string {
   if (!stats) {
-    return '<p class="mp-home-stats-unavailable">Model stats unavailable.</p>';
+    return '';
   }
   const daily = Array.isArray(stats.daily) ? stats.daily : [];
   const models = Array.isArray(stats.models) ? stats.models : [];
@@ -421,8 +422,10 @@ function renderSelectedStats(): void {
     }
     if (note) {
       note.textContent = stats
-        ? `${countNumber(stats.models?.length ?? 0)} models used in this range.`
-        : 'Model stats unavailable.';
+        ? getStudioLanguage() === 'zh-CN'
+          ? `这段时间使用了 ${countNumber(stats.models?.length ?? 0)} 个模型`
+          : `${countNumber(stats.models?.length ?? 0)} models used in this range.`
+        : studioLabel('Model stats unavailable.');
     }
   }
   bindTooltips();
@@ -465,7 +468,7 @@ function render(options: HomeRenderOptions): void {
   const title = document.getElementById('studio-home-title');
   const name = options.displayName?.trim();
   if (title) {
-    title.textContent = `What's up next${name ? `, ${name}` : ''}?`;
+    title.textContent = getStudioLanguage() === 'zh-CN' ? '今天想学什么？' : `What's up next${name ? `, ${name}` : ''}?`;
   }
   const stats = document.getElementById('studio-home-stats');
   if (stats) {

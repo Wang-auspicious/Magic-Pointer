@@ -1,4 +1,4 @@
-import type {ResourceCollectionApi} from '../resource_collection_api';
+import type {ResourceCollectionApi, ResourceProposal} from '../resource_collection_api';
 import type {
   HandoffReceipt,
   HandoffState,
@@ -34,6 +34,7 @@ declare global {
   ): void {
     let entries: ProjectInboxEntry[] = [];
     let receipts: HandoffReceipt[] = [];
+    let proposals: ResourceProposal[] = [];
     let filter: HandoffState = 'unread';
     let error = '';
     let loading = true;
@@ -58,10 +59,11 @@ declare global {
         ? active?.dataset.handoffState
         : undefined;
       const focusedId = focusedState ? active?.dataset.handoffId : undefined;
-      host.innerHTML = `<div class="mp-project-section-heading"><h2>${t('Collected references', '项目交接')}</h2><button type="button" class="mp-project-button" data-handoff-refresh ${loading ? 'disabled' : ''}>${t('Refresh', '刷新')}</button></div>
-        <p class="mp-project-context-note">${t('New references travel with your next task. Mark them handled when your work is done.', '新资料随下一次任务带入。工作完成后，可自行标记已处理。')}</p>
-        <div class="mp-project-list-tabs" role="group" aria-label="${t('Reference status', '交接状态')}">${(['unread', 'snoozed', 'handled'] as const).map(value => `<button type="button" data-handoff-filter="${value}" aria-pressed="${filter === value}">${{unread: t('New', '待处理'), snoozed: t('Later', '稍后'), handled: t('Handled', '已处理')}[value]} <span>${entries.filter(entry => state(entry) === value).length}</span></button>`).join('')}</div>
+      host.innerHTML = `<div class="mp-project-section-heading"><h2>${t('Collected references', '收到的资料')}</h2><button type="button" class="mp-project-button" data-handoff-refresh ${loading ? 'disabled' : ''}>${t('Refresh', '刷新')}</button></div>
+        <p class="mp-project-context-note">${t('New references travel with your next task. Mark them handled when your work is done.', '从资源库送来的新资料，会随下一条消息带入这门课。')}</p>
+        <div class="mp-project-list-tabs" role="group" aria-label="${t('Reference status', '资料状态')}">${(['unread', 'snoozed', 'handled'] as const).map(value => `<button type="button" data-handoff-filter="${value}" aria-pressed="${filter === value}">${{unread: t('New', '待处理'), snoozed: t('Later', '稍后'), handled: t('Handled', '已处理')}[value]} <span>${entries.filter(entry => state(entry) === value).length}</span></button>`).join('')}</div>
         <p class="mp-project-status" role="status" ${error ? '' : 'hidden'}>${escape(error)}</p>
+        <section class="rl-proposals" data-project-resource-proposals hidden></section>
         <div class="mp-project-handoffs" aria-busy="${loading}">${rows
           .map(entry => {
             const receipt = receipts
@@ -71,14 +73,15 @@ declare global {
                   item.version === entry.version,
               )
               .sort((a, b) => b.acceptedAt - a.acceptedAt)[0];
-            return `<article data-project-handoff="${escape(entry.id)}"><button type="button" data-handoff-read="${escape(entry.id)}" ${entry.available ? '' : 'disabled'}><strong>${escape(entry.title)}</strong><small>v${entry.version}</small></button><p>${escape(entry.summary || t('Open the saved handoff to read this reference.', '打开交接文件查看资料。'))}</p>
-            ${entry.available ? '' : `<small class="mp-project-status">${t('Saved file is missing. Restore it or redeliver the reference.', '交接文件缺失，请恢复文件或重新交接。')}</small>`}
+            return `<article data-project-handoff="${escape(entry.id)}"><button type="button" data-handoff-read="${escape(entry.id)}" ${entry.available ? '' : 'disabled'}><strong>${escape(entry.title)}</strong><small>v${entry.version}</small></button><p>${escape(entry.summary || t('Open the saved handoff to read this reference.', '打开资料文件查看资料。'))}</p>
+            ${entry.available ? '' : `<small class="mp-project-status">${t('Saved file is missing. Restore it or redeliver the reference.', '找不到文件，请恢复文件或从资源库重新添加。')}</small>`}
             ${receipt ? `<button type="button" class="mp-project-handoff-receipt" data-open="${escape(receipt.conversationId)}">${t('Sent to task', '已带入任务')} ↗</button>` : ''}
             <div class="mp-project-handoff-actions">${(filter === 'handled' ? (['unread'] as const) : filter === 'snoozed' ? (['unread', 'handled'] as const) : (['snoozed', 'handled'] as const)).map(value => `<button type="button" class="mp-project-button" data-handoff-state="${value}" data-handoff-id="${escape(entry.id)}" ${pending.has(entry.id) ? 'disabled' : ''}>${{unread: t('Bring back', '恢复待处理'), snoozed: t('Tomorrow', '明天提醒'), handled: t('Mark handled', '标记已处理')}[value]}</button>`).join('')}</div></article>`;
           })
           .join(
             '',
-          )}${!rows.length ? `<p class="mp-project-empty">${loading ? t('Loading references…', '正在读取交接…') : t('No references here.', '此处暂无交接资料。')}</p>` : ''}</div>`;
+          )}${!rows.length ? `<p class="mp-project-empty">${loading ? t('Loading references…', '正在读取资料…') : t('No references here.', '此处暂无课程资料。')}</p>` : ''}</div>`;
+      ResourceOrganizationView.render(host.querySelector<HTMLElement>('[data-project-resource-proposals]')!, proposals, api);
       if (focusedFilter || focusedState) {
         const next = focusedState
           ? [
@@ -113,11 +116,12 @@ declare global {
         if (!result.ok) {
           throw new Error(
             result.error ||
-              t('Could not load references.', '无法读取交接资料。'),
+              t('Could not load references.', '无法读取课程资料。'),
           );
         }
         entries = result.handoffs || [];
         receipts = result.handoffReceipts || [];
+        proposals = result.proposals || [];
         error = '';
       } catch (reason) {
         if (current === generation) {
@@ -155,7 +159,7 @@ declare global {
       if (button.dataset.handoffRead) {
         preview.show({
           title: entry.title,
-          subtitle: t('Project handoff', '项目交接'),
+          subtitle: t('Project handoff', '收到的资料'),
           container: host,
           restoreFocus: () => {
             if (button.isConnected) {
@@ -170,7 +174,7 @@ declare global {
             if (!result.ok || !result.preview) {
               throw new Error(
                 result.error ||
-                  t('Could not open reference.', '无法打开交接资料。'),
+                  t('Could not open reference.', '无法打开课程资料。'),
               );
             }
             return result.preview;
@@ -205,7 +209,7 @@ declare global {
           if (!result.ok) {
             throw new Error(
               result.error ||
-                t('Could not update reference.', '无法更新交接状态。'),
+                t('Could not update reference.', '无法更新资料状态。'),
             );
           }
           await refresh();

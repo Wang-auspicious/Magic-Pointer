@@ -5,6 +5,7 @@ import type {EventSession} from './session';
 
 export interface ProjectSettings {
   resourceInbox?: ProjectContext['resourceInbox'];
+  resourceProposals?: ProjectContext['resourceProposals'];
   id?: string;
   root: string;
   name: string;
@@ -33,6 +34,11 @@ export async function synchronizeProjectSettings(
           root: project.root,
           name: project.name,
           instructions: project.instructions?.trim() || '',
+          ...(project.resourceProposals?.length ? {
+            resourceProposals: project.resourceProposals.slice(0, 3).map(({resourceId, title, evidence, proposal}) => ({
+              resourceId, title, evidence: evidence.slice(0, 360), proposal: proposal.slice(0, 480),
+            })),
+          } : {}),
           resourceInbox: (project.resourceInbox || []).slice(0, 8).map(item => ({...item, summary: item.summary.slice(0, 1200)})),
           documents: (project.documents || []).map(({id, name}) => ({
             id,
@@ -91,5 +97,14 @@ export function withProjectSettings(
       ]
     : [];
   // Keep settings anchored at the prefix so multi-turn KV prompt cache stays intact.
+  if (settings?.resourceProposals?.length) {
+    inbox.push({
+      role: 'user',
+      origin: 'data',
+      injected: true,
+      content: 'MP Library suggestions for the current project. Use library_read with the resourceId for evidence when relevant to the user’s request.\n' +
+        JSON.stringify(settings.resourceProposals),
+    });
+  }
   return [message, ...inbox, ...messages];
 }

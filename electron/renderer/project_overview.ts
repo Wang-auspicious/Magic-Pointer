@@ -1314,6 +1314,10 @@ declare global {
     initialState: ProjectOverviewState,
   ): ProjectOverviewManagedHandle {
     let state: ProjectOverviewState = initialState;
+    const resources = window.magicPointerDashboard?.resources;
+    const mountResourceProposals = resources
+      ? globalThis.ResourceOrganizationView?.forProject(state.project.id || state.project.root, resources)
+      : undefined;
     let unmounted = false;
     let activeTab: TabId = state.activeTab || 'threads';
     let lastNonSettingsTab: RightTileTab =
@@ -2204,6 +2208,7 @@ declare global {
 
       return `
         <div class="mp-po-overview-tab">
+          <section class="rl-proposals" data-po-resource-proposals hidden></section>
           ${
             recap && !recap.dismissed
               ? `<section class="mp-po-recap epitaxy-root" aria-label="Project recap">
@@ -3421,6 +3426,10 @@ declare global {
         ${renderDiffModal()}
         ${renderSettingsModal()}
       `;
+      const proposalHost = root.querySelector<HTMLElement>('[data-po-resource-proposals]');
+      if (proposalHost && mountResourceProposals) {
+        mountResourceProposals(proposalHost);
+      }
 
       for (const [sel, top] of savedScrolls.entries()) {
         const el = root.querySelector<HTMLElement>(sel);

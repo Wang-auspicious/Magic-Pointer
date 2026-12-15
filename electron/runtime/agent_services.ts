@@ -649,6 +649,7 @@ export async function directoryPayload(
     commands: [
       {name: '笔记', description: '跨仓查笔记，支持 /notes，例如「/笔记 梯度下降」'},
       {name: 'help', description: '显示命令帮助'},
+      {name: '找', description: '用记得的线索查收藏，支持 /find，如「/找 一键复刻网页」'},
       {
         name: 'workflow',
         description: '把任务编排成步骤计划并用 Workflow.run 逐步执行',
@@ -1415,7 +1416,7 @@ export function registerMemoryTools(
           roots: report.day?.roots ?? [],
         };
       }
-      const day = await store.getDay(date);
+      const day = await store.getDay(date, section === 'files' ? undefined : 0);
       if (!day) {
         return {date, rows: [], note: 'No activity was recorded for this day.'};
       }

@@ -1,6 +1,7 @@
 interface ProjectConversation
   extends ConversationActivityInput, ProjectMembership {
   id: string;
+  studyHome?: boolean;
   title?: string;
   workspaceRoot?: string;
   updatedAt?: number;
@@ -10,6 +11,8 @@ interface ProjectWorkspaceOptions {
   data: MagicPointerDataApi;
   onBack(): void;
   onSubmit(prompt: string): void;
+  onOpenMain(): Promise<void>;
+  onPanel(kind: 'vault' | 'resources' | 'files'): void;
   onChanged(project: MagicPointerProject): void;
   draft?: string;
   submissionError?: string;
@@ -83,11 +86,11 @@ declare global {
     const dialog = document.createElement('dialog');
     dialog.className = 'mp-project-editor';
     dialog.innerHTML = `<form>
-      <header><h2>Create project</h2><button type="button" data-project-editor-close aria-label="Close">×</button></header>
-      <label>Name<input name="name" value="${escape(initialName)}" maxlength="120" placeholder="Name your project" required></label>
-      <label>Description (optional)<textarea name="description" rows="4" maxlength="2000" placeholder="What are you working on?"></textarea></label>
+      <header><h2>${studioLabel('Create project')}</h2><button type="button" data-project-editor-close aria-label="${studioLabel('Close')}">×</button></header>
+      <label>${studioLabel('Name')}<input name="name" value="${escape(initialName)}" maxlength="120" placeholder="${studioLabel('Name your project')}" required></label>
+      <label>${studioLabel('Description (optional)')}<textarea name="description" rows="4" maxlength="2000" placeholder="${studioLabel('What are you working on?')}"></textarea></label>
       <p class="mp-project-status" data-project-edit-error role="status"></p>
-      <footer><button type="button" class="mp-project-button" data-project-editor-close>Cancel</button><button type="submit" class="mp-project-button is-primary">Create project</button></footer>
+      <footer><button type="button" class="mp-project-button" data-project-editor-close>${studioLabel('Cancel')}</button><button type="submit" class="mp-project-button is-primary">${studioLabel('Create project')}</button></footer>
     </form>`;
     host.append(dialog);
     dialog
@@ -114,7 +117,7 @@ declare global {
         .then(result => {
           if (!result.ok || !result.project) {
             throw new Error(
-              result.error || 'Could not create project. Try again.',
+              result.error || studioLabel('Could not create project. Try again.'),
             );
           }
           if (dialog.isConnected && dialog.open) {
@@ -164,7 +167,7 @@ declare global {
     function paint(): void {
       root.setAttribute('aria-label', project.name);
       const rows = conversations
-        .filter(row => ProjectScope.contains(project, row))
+        .filter(row => !row.studyHome && ProjectScope.contains(project, row))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
       const active = document.activeElement as HTMLElement | null;
       const focusedMenu = [
@@ -178,61 +181,68 @@ declare global {
           ?.value || '';
       root.innerHTML = `
         <nav class="mp-project-breadcrumb" aria-label="Project navigation">
-          ${action('Projects', 'back')}<span aria-hidden="true">/</span><span>${escape(project.name)}</span>
+          ${action(studioLabel('Projects'), 'back')}<span aria-hidden="true">/</span><span>${escape(project.name)}</span>
         </nav>
         <header class="mp-project-heading">
-          <div><h1>${escape(project.name)}</h1>${project.description ? `<p>${escape(project.description)}</p>` : '<p>Add a description to keep your work in focus.</p>'}</div>
+          <div><h1>${escape(project.name)}</h1>${project.description ? `<p>${escape(project.description)}</p>` : `<p>${studioLabel('Add a description to keep your work in focus.')}</p>`}</div>
           <div class="mp-project-heading-actions">
-            ${action('Edit details', 'details')}
+            ${action(studioLabel('Edit details'), 'details')}
             <details class="mp-project-menu">
               <summary class="mp-project-button" aria-label="Project actions">···</summary>
               <div>
-                ${action(project.starred ? 'Unstar project' : 'Star project', 'star')}
-                ${action(project.archived ? 'Restore project' : 'Archive project', project.archived ? 'restore' : 'archive')}
+                ${action(project.starred ? studioLabel('Unstar project') : studioLabel('Star project'), 'star')}
+                ${action(project.archived ? studioLabel('Restore project') : studioLabel('Archive project'), project.archived ? 'restore' : 'archive')}
               </div>
             </details>
           </div>
         </header>
         <p class="mp-project-status" data-project-status role="status" ${submissionError ? '' : 'hidden'}>${escape(submissionError)}</p>
-        ${project.archived ? `<div class="mp-project-archive-note"><p>This project is archived. Your chats, instructions, and files are saved.</p>${action('Restore project', 'restore')}</div>` : ''}
+        ${project.archived ? `<div class="mp-project-archive-note"><p>${studioLabel('This project is archived. Your chats, instructions, and files are saved.')}</p>${action(studioLabel('Restore project'), 'restore')}</div>` : ''}
         <div class="mp-project-columns">
           <div class="mp-project-chats">
             ${
               project.archived
                 ? ''
-                : `<form class="mp-project-compose">
-              <textarea name="prompt" rows="3" aria-label="New chat in ${escape(project.name)}" placeholder="Start a chat in this project" required></textarea>
-              <div><span>Uses this project's instructions and files</span><button class="mp-project-button is-primary" type="submit">Start chat <span aria-hidden="true">↑</span></button></div>
+                : `<section class="mp-course-home">
+              <h2>${studioT('course.home')}</h2>
+              <p>${studioT('course.resume')}</p>
+              <div>${action(studioT('course.continue'), 'main', true)}
+                ${project.root ? action(studioT('course.files'), 'files-panel') : ''}
+                ${action(studioT('course.vault'), 'vault')}${action(studioT('course.resources'), 'resources')}</div>
+            </section>
+            <form class="mp-project-compose">
+              <textarea name="prompt" rows="2" aria-label="${studioT('course.question')}" placeholder="${studioT('course.question')}" required></textarea>
+              <div><span>${studioT('course.shared')}</span><button class="mp-project-button is-primary" type="submit">${studioT('course.new')} <span aria-hidden="true">↑</span></button></div>
             </form>`
             }
-            <div class="mp-project-section-heading"><h2>Chats</h2><span>${rows.length}</span></div>
-            <label class="mp-project-chat-search"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m12.5 12.5 4.5 4.5"/></svg><input type="search" placeholder="Search chats" aria-label="Search project chats" data-project-chat-search></label>
+            <div class="mp-project-section-heading"><h2>${studioLabel('Chats')}</h2><span>${rows.length}</span></div>
+            <label class="mp-project-chat-search"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m12.5 12.5 4.5 4.5"/></svg><input type="search" placeholder="${studioLabel('Search chats')}" aria-label="Search project chats" data-project-chat-search></label>
             <div class="mp-project-chat-list">${rows
               .map(
                 row => `
-              <button type="button" class="mp-project-chat" data-open="${escape(row.id)}" data-project-chat-title="${escape(row.title || 'Untitled')}">
-                <span><strong>${escape(row.title || 'Untitled')}</strong>${row.hasPendingWork || row.lastFailed ? `<small>${escape(ConversationState.label(ConversationState.derive(row)))}</small>` : ''}</span>
+              <button type="button" class="mp-project-chat" data-open="${escape(row.id)}" data-project-chat-title="${escape(row.title || studioLabel('Untitled'))}">
+                <span><strong>${escape(row.title || studioLabel('Untitled'))}</strong>${row.hasPendingWork || row.lastFailed ? `<small>${escape(ConversationState.label(ConversationState.derive(row)))}</small>` : ''}</span>
                 ${row.updatedAt ? `<time datetime="${new Date(row.updatedAt).toISOString()}">${escape(new Date(row.updatedAt).toLocaleDateString(undefined, {month: 'short', day: 'numeric'}))}</time>` : ''}
               </button>`,
               )
               .join('')}
-              <p class="mp-project-empty" data-project-no-chats ${rows.length ? 'hidden' : ''}>Your project chats will appear here.</p>
+              <p class="mp-project-empty" data-project-no-chats ${rows.length ? 'hidden' : ''}>${studioLabel('Your project chats will appear here.')}</p>
             </div>
           </div>
           <aside class="mp-project-context" aria-label="Project context">
             <section data-project-inbox></section>
             <section>
-              <div class="mp-project-section-heading"><h2>Instructions</h2>${action('Edit', 'instructions')}</div>
-              <p class="mp-project-instructions ${project.instructions ? '' : 'is-empty'}">${escape(project.instructions || 'Set how Magic Pointer should respond in this project.')}</p>
+              <div class="mp-project-section-heading"><h2>${studioLabel('Instructions')}</h2>${action(studioLabel('Edit'), 'instructions')}</div>
+              <p class="mp-project-instructions ${project.instructions ? '' : 'is-empty'}">${escape(project.instructions || studioLabel('Set how Magic Pointer should respond in this project.'))}</p>
             </section>
             <section>
-              <div class="mp-project-section-heading"><h2>Files <span>${(project.documents?.length || 0) + (project.sharedFiles?.length || 0)}</span></h2><details class="mp-project-menu"><summary class="mp-project-button">Add files</summary><div>${action('Upload files', 'files')}${action('Add text content', 'add-text')}${action('Link local files', 'link-files')}</div></details></div>
-              <p class="mp-project-context-note">Available to every chat in this project.</p>
-              <ul class="mp-project-files">${(project.documents || []).map(document => `<li><button class="mp-project-file-name" type="button" data-project-action="preview-file" data-document-id="${escape(document.id)}"><span>${escape(document.name)}</span><small>${document.size < 1024 ? `${document.size} B` : `${Math.ceil(document.size / 1024)} KB`}</small></button><button type="button" data-project-action="remove-document" data-document-id="${escape(document.id)}" aria-label="Remove ${escape(document.name)} from project">×</button></li>`).join('')}${(project.sharedFiles || []).map((file, index) => `<li title="${escape(file)}"><button class="mp-project-file-name" type="button" data-project-action="preview-linked" data-file-index="${index}"><span>${escape(fileName(file))}</span><small>Linked file</small></button><button type="button" data-project-action="remove-file" data-file-index="${index}" aria-label="Remove ${escape(fileName(file))} from project">×</button></li>`).join('')}</ul>
-              ${pendingTextTitle ? `<div class="mp-project-pending-file" aria-busy="true" role="status"><span>${escape(pendingTextTitle)}</span><small>Adding…</small></div>` : ''}
-              ${project.sharedFiles?.length || project.documents?.length || pendingTextTitle ? '' : '<p class="mp-project-empty">Add reference documents, notes, or images.</p>'}
+              <div class="mp-project-section-heading"><h2>${studioLabel('Files')} <span>${(project.documents?.length || 0) + (project.sharedFiles?.length || 0)}</span></h2><details class="mp-project-menu"><summary class="mp-project-button">${studioLabel('Add')}</summary><div>${action(studioLabel('Upload files'), 'files')}${action(studioLabel('Add text content'), 'add-text')}${action(studioLabel('Link local files'), 'link-files')}</div></details></div>
+              <p class="mp-project-context-note">${studioLabel('Available to every chat in this project.')}</p>
+              <ul class="mp-project-files">${(project.documents || []).map(document => `<li><button class="mp-project-file-name" type="button" data-project-action="preview-file" data-document-id="${escape(document.id)}"><span>${escape(document.name)}</span><small>${document.size < 1024 ? `${document.size} B` : `${Math.ceil(document.size / 1024)} KB`}</small></button><button type="button" data-project-action="remove-document" data-document-id="${escape(document.id)}" aria-label="Remove ${escape(document.name)} from project">×</button></li>`).join('')}${(project.sharedFiles || []).map((file, index) => `<li title="${escape(file)}"><button class="mp-project-file-name" type="button" data-project-action="preview-linked" data-file-index="${index}"><span>${escape(fileName(file))}</span><small>${studioLabel('Linked file')}</small></button><button type="button" data-project-action="remove-file" data-file-index="${index}" aria-label="Remove ${escape(fileName(file))} from project">×</button></li>`).join('')}</ul>
+              ${pendingTextTitle ? `<div class="mp-project-pending-file" aria-busy="true" role="status"><span>${escape(pendingTextTitle)}</span><small>${studioLabel('Adding…')}</small></div>` : ''}
+              ${project.sharedFiles?.length || project.documents?.length || pendingTextTitle ? '' : `<p class="mp-project-empty">${studioLabel('Add reference documents, notes, or images.')}</p>`}
             </section>
-            ${project.root ? `<section class="mp-project-location"><h2>Local folder</h2><p>${escape(project.root)}</p>${action('Open folder', 'folder')}</section>` : ''}
+            ${project.root ? `<section class="mp-project-location"><h2>${studioLabel('Local folder')}</h2><p>${escape(project.root)}</p>${action(studioLabel('Open folder'), 'folder')}</section>` : ''}
           </aside>
         </div>`;
       const composer = root.querySelector<HTMLTextAreaElement>(
@@ -294,7 +304,7 @@ declare global {
       try {
         const result = await operation();
         if (!result.ok || !result.project) {
-          throw new Error(result.error || 'Could not save project. Try again.');
+          throw new Error(result.error || studioLabel('Could not save project. Try again.'));
         }
         project = result.project;
         options.onChanged(project);
@@ -324,10 +334,10 @@ declare global {
     function addTextContent(): void {
       const dialog = document.createElement('dialog');
       dialog.className = 'mp-project-editor mp-project-text-editor';
-      dialog.innerHTML = `<header><h2>Add text content</h2><button type="button" data-text-close aria-label="Close">×</button></header><form>
-        <label>Title<input name="title" placeholder="Name your content" required></label>
-        <label>Content<textarea name="content" rows="12" placeholder="Type or paste in content..." required></textarea></label>
-        <footer><button type="button" class="mp-project-button" data-text-close>Cancel</button><button type="submit" class="mp-project-button is-primary">Add Content</button></footer>
+      dialog.innerHTML = `<header><h2>${studioLabel('Add text content')}</h2><button type="button" data-text-close aria-label="${studioLabel('Close')}">×</button></header><form>
+        <label>${studioLabel('Title')}<input name="title" placeholder="${studioLabel('Name your content')}" required></label>
+        <label>${studioLabel('Content')}<textarea name="content" rows="12" placeholder="${studioLabel('Type or paste in content...')}" required></textarea></label>
+        <footer><button type="button" class="mp-project-button" data-text-close>${studioLabel('Cancel')}</button><button type="submit" class="mp-project-button is-primary">${studioLabel('Add Content')}</button></footer>
       </form>`;
       const title = dialog.querySelector<HTMLInputElement>('[name="title"]')!;
       const content =
@@ -391,7 +401,7 @@ declare global {
       const projectId = ProjectScope.key(project);
       const dialog = window.document.createElement('dialog');
       dialog.className = 'mp-project-editor mp-project-file-preview';
-      dialog.innerHTML = `<header><h2>${escape(document.name)}</h2><button type="button" data-preview-close aria-label="Close">×</button></header><div data-preview-body>Loading file…</div><p class="mp-project-status" data-preview-error role="status"></p><footer><button type="button" class="mp-project-button" data-preview-open>Open file</button><button type="button" class="mp-project-button" data-preview-close>Close</button></footer>`;
+      dialog.innerHTML = `<header><h2>${escape(document.name)}</h2><button type="button" data-preview-close aria-label="${studioLabel('Close')}">×</button></header><div data-preview-body>${studioLabel('Loading file…')}</div><p class="mp-project-status" data-preview-error role="status"></p><footer><button type="button" class="mp-project-button" data-preview-open>${studioLabel('Open file')}</button><button type="button" class="mp-project-button" data-preview-close>${studioLabel('Close')}</button></footer>`;
       root.append(dialog);
       dialog
         .querySelectorAll('[data-preview-close]')
@@ -424,7 +434,7 @@ declare global {
         const body = dialog.querySelector<HTMLElement>('[data-preview-body]')!;
         if (!result.ok || !result.kind) {
           body.textContent =
-            'This file cannot be previewed here. Open it in its application.';
+            studioLabel('This file cannot be previewed here. Open it in its application.');
           error.textContent = result.error || '';
           return;
         }
@@ -438,7 +448,7 @@ declare global {
         );
       } catch (reason) {
         dialog.querySelector<HTMLElement>('[data-preview-body]')!.textContent =
-          'Could not load this file. You can open it in its application.';
+          studioLabel('Could not load this file. You can open it in its application.');
         error.textContent = String(reason);
       }
     }
@@ -448,14 +458,14 @@ declare global {
       dialog.className = 'mp-project-editor';
       const instructions = kind === 'instructions';
       dialog.innerHTML = `<form>
-        <header><h2>${instructions ? 'Project instructions' : 'Edit project details'}</h2><button type="button" data-project-editor-close aria-label="Close">×</button></header>
+        <header><h2>${instructions ? studioLabel('Project instructions') : studioLabel('Edit project details')}</h2><button type="button" data-project-editor-close aria-label="${studioLabel('Close')}">×</button></header>
         ${
           instructions
-            ? `<p>Applies to every new message in this project.</p><label>Instructions<textarea name="instructions" rows="9" maxlength="12000" placeholder="What should Magic Pointer know about this project?">${escape(project.instructions)}</textarea></label>`
-            : `<label>Name<input name="name" value="${escape(project.name)}" maxlength="120" required></label><label>Description<textarea name="description" rows="4" maxlength="2000" placeholder="What are you working on?">${escape(project.description)}</textarea></label>`
+            ? `<p>${studioLabel('Applies to every new message in this project.')}</p><label>${studioLabel('Instructions')}<textarea name="instructions" rows="9" maxlength="12000" placeholder="${studioLabel('What should Magic Pointer know about this project?')}">${escape(project.instructions)}</textarea></label>`
+            : `<label>${studioLabel('Name')}<input name="name" value="${escape(project.name)}" maxlength="120" required></label><label>${studioLabel('Description')}<textarea name="description" rows="4" maxlength="2000" placeholder="${studioLabel('What are you working on?')}">${escape(project.description)}</textarea></label>`
         }
         <p class="mp-project-status" data-project-edit-error role="status"></p>
-        <footer><button type="button" class="mp-project-button" data-project-editor-close>Cancel</button><button type="submit" class="mp-project-button is-primary">Save</button></footer>
+        <footer><button type="button" class="mp-project-button" data-project-editor-close>${studioLabel('Cancel')}</button><button type="submit" class="mp-project-button is-primary">${studioLabel('Save')}</button></footer>
       </form>`;
       root.append(dialog);
       const close = () => dialog.close();
@@ -495,10 +505,10 @@ declare global {
       const dialog = document.createElement('dialog');
       dialog.className = 'mp-project-editor mp-project-archive-dialog';
       dialog.innerHTML = `<form>
-        <header><h2>Archive project?</h2></header>
-        <p>Archive ${escape(project.name)}? It will leave your active projects. Your chats, instructions, and files will be kept, and you can restore it later.</p>
+        <header><h2>${studioLabel('Archive project?')}</h2></header>
+        <p>${escape(project.name)} · ${studioLabel('Your chats, instructions and files will be kept. You can restore this course later.')}</p>
         <p class="mp-project-status" data-project-edit-error role="status"></p>
-        <footer><button type="button" class="mp-project-button" data-project-editor-close>Cancel</button><button type="submit" class="mp-project-button is-primary">Archive project</button></footer>
+        <footer><button type="button" class="mp-project-button" data-project-editor-close>${studioLabel('Cancel')}</button><button type="submit" class="mp-project-button is-primary">${studioLabel('Archive project')}</button></footer>
       </form>`;
       root.append(dialog);
       dialog
@@ -550,7 +560,7 @@ declare global {
       empty.hidden = visible > 0;
       empty.textContent = query
         ? 'No matching chats.'
-        : 'Your project chats will appear here.';
+        : studioLabel('Your project chats will appear here.');
     });
 
     root.addEventListener('submit', event => {
@@ -665,7 +675,14 @@ declare global {
         return;
       }
       const key = button.dataset.projectAction;
-      if (key === 'back') {
+      if (key === 'main') {
+        button.disabled = true;
+        void options.onOpenMain().catch(reason => status(String(reason))).finally(() => {
+          button.disabled = false;
+        });
+      } else if (key === 'vault' || key === 'resources' || key === 'files-panel') {
+        options.onPanel(key === 'files-panel' ? 'files' : key);
+      } else if (key === 'back') {
         options.onBack();
       } else if (key === 'star' || key === 'restore') {
         const patch =

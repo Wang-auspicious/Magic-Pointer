@@ -1,5 +1,6 @@
 const {contextBridge, ipcRenderer} = require('electron');
 import {normalizeModelSelection} from './conversation_model';
+import {COLLECTION_ACCOUNTS} from './collection_browser';
 import {normalizePermissionPreset} from './permission_mode';
 
 type PayloadCallback = (payload: unknown) => void;
@@ -256,6 +257,7 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
     status: () => ipcRenderer.invoke('desktop-perception:status'),
     activate: () => ipcRenderer.invoke('desktop-perception:activate'),
     setPaused: (paused: boolean) => ipcRenderer.invoke('desktop-perception:set-paused', {paused}),
+    setWiggleEnabled: (enabled: boolean) => ipcRenderer.invoke('desktop-perception:set-wiggle', {enabled}),
     onChanged: (callback: PayloadCallback) => {
       const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
       ipcRenderer.on('desktop-perception:changed', listener);
@@ -415,6 +417,16 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
   ) => ipcRenderer.invoke('models:test-connection', input),
   listModelConnectionModels: (input: import('./model_connection').ModelConnectionInput) =>
     ipcRenderer.invoke('models:list-connection', input),
+  discoverLocalModels: () => ipcRenderer.invoke('models:discover-local'),
+  quickConnectModel: (input: {
+    sourceRef?: string;
+    sourceRefs?: string[];
+    makeDefault?: boolean;
+  }) => ipcRenderer.invoke('models:quick-connect', input),
+  removeModelConnection: (profileId: string) =>
+    ipcRenderer.invoke('models:remove-connection', {profileId}),
+  setDefaultModelConnection: (profileId: string) =>
+    ipcRenderer.invoke('models:set-default', {profileId}),
   selectModel: (model: unknown, profileId?: string) =>
     ipcRenderer.invoke('models:select', {model, profileId}),
   modelQuota: (options: {force?: unknown; selection?: unknown} = {}) =>
@@ -484,8 +496,8 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
     onEntry: (callback: PayloadCallback) => onPayload('stash:entry', callback),
   },
   personalActivity: {
-    read: (date?: string) =>
-      ipcRenderer.invoke('personal-activity:read', {date}),
+    read: (date?: string, query?: string) =>
+      ipcRenderer.invoke('personal-activity:read', {date, query}),
     configure: (patch: UnknownRecord) =>
       ipcRenderer.invoke('personal-activity:configure', patch),
     generate: (date: string) =>
@@ -514,6 +526,7 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
       patch: import('./project_context').ProjectDetailsPatch,
     ) => ipcRenderer.invoke('projects:update', {root, patch}),
     open: () => ipcRenderer.invoke('projects:open'),
+    studyHome: (key: string) => ipcRenderer.invoke('projects:study-home', key),
     addDocuments: (projectId: string, paths: string[]) =>
       ipcRenderer.invoke('projects:add-documents', {projectId, paths}),
     addText: (
@@ -636,6 +649,7 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
       }),
   },
   resources: {
+    browserAccounts: COLLECTION_ACCOUNTS,
     request: (action: import('./resource_collection_api').ResourceAction, input: import('./resource_collection_api').ResourceRequest = {}) =>
       ipcRenderer.invoke('resources:command', {action, input}),
   },
@@ -1152,53 +1166,6 @@ contextBridge.exposeInMainWorld('magicPointerDashboard', {
     }) => ipcRenderer.invoke('design:export', payload),
     onChanged: (cb: (payload: {slug?: string}) => void) =>
       onSubscribedPayload('design:changed', cb as PayloadCallback),
-  },
-  projectsMa: {
-    getOverviewState: (payload: {projectId: string; projectRoot?: string}) =>
-      ipcRenderer.invoke('projects:ma:overview', payload),
-    getSidebarBadges: () => ipcRenderer.invoke('projects:ma:sidebar-badges'),
-    sendGoal: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:send-goal', payload),
-    startThread: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:start-thread', payload),
-    messageThread: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:message-thread', payload),
-    resolveThread: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:resolve-thread', payload),
-    remindThread: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:remind-thread', payload),
-    answerDecision: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:answer-decision', payload),
-    withdrawDecision: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:withdraw-decision', payload),
-    readFile: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:read-file', payload),
-    writeFile: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:write-file', payload),
-    deleteFile: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:delete-file', payload),
-    readMemory: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:read-memory', payload),
-    writeMemory: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:write-memory', payload),
-    updateSections: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:update-sections', payload),
-    dismissRecap: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:dismiss-recap', payload),
-    togglePinArtifact: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:pin-artifact', payload),
-    inspectDiff: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:inspect-diff', payload),
-    mergeWorktree: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:merge-worktree', payload),
-    discardThread: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:discard-thread', payload),
-    updateConfig: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:update-config', payload),
-    stopRun: (payload: unknown) =>
-      ipcRenderer.invoke('projects:ma:stop-run', payload),
-    onEvent: (cb: (payload: unknown) => void) =>
-      onSubscribedPayload('projects:ma:event', cb),
   },
   figma: {
     pair: (conversationId: unknown) =>

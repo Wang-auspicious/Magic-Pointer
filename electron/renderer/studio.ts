@@ -228,12 +228,14 @@ async function renderStash(force = false) {
     stashQuery || stashKindFilter
       ? await Data.searchStash(stashQuery, stashKindFilter)
       : await Data.stash();
-  const bursts = stashKindFilter
+  const filteredBursts = stashKindFilter
     ? all.filter(b => b.kind === stashKindFilter)
     : all;
+  const totalItems = filteredBursts.reduce((n, b) => n + b.items.length, 0);
+  const bursts = filteredBursts.slice(0, 60);
   document.getElementById('stash-count')!.textContent = studioTCount(
     'count.items',
-    bursts.reduce((n, b) => n + b.items.length, 0),
+    totalItems,
   );
   if (!bursts.length) {
     world.innerHTML = stashKindFilter
@@ -1085,6 +1087,7 @@ function renderProjectContext() {
     cachedProjects || [],
     activeProjectId ?? activeProjectRoot,
   );
+  updateLearnCourseHeaderPill();
   const projectButton = document.getElementById('composer-project');
   const projectButtonLabel = document.getElementById('composer-project-label');
   if (projectButton) {
@@ -1116,13 +1119,13 @@ function renderProjectContext() {
     return;
   }
   if (!hasProject) {
-    headerLabel.textContent = selectedProject?.name || 'Local';
+    headerLabel.textContent = selectedProject?.name || studioLabel('Local');
     headerLabel.removeAttribute('title');
     if (locationLabel) {
-      locationLabel.textContent = selectedProject?.name || 'Local';
+      locationLabel.textContent = selectedProject?.name || studioLabel('Local');
     }
     if (workspaceLabel) {
-      workspaceLabel.textContent = 'Select folder…';
+      workspaceLabel.textContent = studioLabel('Select folder…');
     }
     return;
   }
@@ -1487,7 +1490,6 @@ function studioSearchRoutes() {
       label: studioT('search.route.new_chat'),
       keywords: ['首页', '会话', 'new'],
     },
-    {id: 'design', label: 'Design', keywords: ['设计', '素材', '画布']},
     {
       id: 'settings',
       label: studioT('search.route.customize'),
@@ -1835,6 +1837,9 @@ function buildSessionMenu(
         enter,
       );
     parent.addEventListener('mouseenter', () => {
+      if (MenuAim.crossing()) {
+        return;
+      }
       closeProjectAssignment?.();
       closeGroupSubmenu?.();
       show();
@@ -1908,6 +1913,7 @@ function openGroupSubmenu(
       : Math.max(8, rect.left - width - 4);
   panel.style.left = `${Math.round(left)}px`;
   panel.style.top = `${Math.round(Math.max(8, Math.min(rect.top - 4, window.innerHeight - height - 8)))}px`;
+  MenuAim.track(anchor, panel);
   let hideTimer: number | undefined;
   const close = () => {
     cancelClose();
@@ -1925,7 +1931,13 @@ function openGroupSubmenu(
     if (panel.contains(document.activeElement)) {
       return;
     }
-    hideTimer = window.setTimeout(close, 180);
+    hideTimer = window.setTimeout(() => {
+      if (MenuAim.crossing(panel)) {
+        scheduleClose();
+      } else {
+        close();
+      }
+    }, 160);
   };
   const cancelClose = () => {
     if (hideTimer !== undefined) {
@@ -2699,42 +2711,14 @@ function emptySessionsPictogram() {
 
 let sidebarRenderGeneration = 0;
 const expandedSidebarProjectThreads = new Set<string>();
-let projectsMaSidebarSubscribed = false;
-let projectsMaSidebarRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function renderSidebar() {
   const host = document.getElementById('side-convos');
   if (!host) {
     return;
   }
-  if (!projectsMaSidebarSubscribed && typeof Data.onProjectsMaEvent === 'function') {
-    projectsMaSidebarSubscribed = true;
-    Data.onProjectsMaEvent(() => {
-      if (projectsMaSidebarRefreshTimer !== null) {
-        clearTimeout(projectsMaSidebarRefreshTimer);
-      }
-      projectsMaSidebarRefreshTimer = setTimeout(() => {
-        projectsMaSidebarRefreshTimer = null;
-        void renderSidebar();
-      }, 80);
-    });
-  }
   const generation = ++sidebarRenderGeneration;
-  const [list, projects, badgesRes] = await Promise.all([
-    Data.conversations(),
-    Data.projects(),
-    typeof Data.projectsMaSidebarBadges === 'function'
-      ? Data.projectsMaSidebarBadges().catch(() => ({ok: false, badges: {}}))
-      : Promise.resolve({ok: false, badges: {}}),
-  ]);
-  type SidebarBadgeShape = {
-    kind?: 'count' | 'working' | 'dot' | 'none';
-    count?: number;
-  };
-  const sidebarBadges = (badgesRes?.badges || {}) as Record<
-    string,
-    SidebarBadgeShape & {badge?: SidebarBadgeShape}
-  >;
+  const [list, projects] = await Promise.all([Data.conversations(), Data.projects()]);
   if (generation !== sidebarRenderGeneration) {
     return;
   }
@@ -2797,7 +2781,7 @@ async function renderSidebar() {
       ? [
           {
             key: '',
-            label: 'Local',
+            label: studioLabel('Local'),
             items: localConversations,
           },
         ]
@@ -2820,8 +2804,8 @@ async function renderSidebar() {
     const label = document.createElement('span');
     label.className = 'side-empty-label';
     label.textContent = projects.length
-      ? 'No matching sessions'
-      : 'Sessions you start will show up here';
+      ? (getStudioLanguage() === 'zh-CN' ? '没有匹配的对话' : 'No matching sessions')
+      : studioLabel('Sessions you start will show up here');
     empty.append(label);
     if (!projects.length) {
       empty.append(emptySessionsPictogram());
@@ -2886,27 +2870,6 @@ async function renderSidebar() {
     tools.innerHTML =
       '<span class="cds-icon" data-size="small" data-glyph="&#xE070;" aria-hidden="true"></span>';
     actions.append(tools);
-    const projectMatch = projects.find(
-      p => ProjectScope.key(p) === group.key || p.id === group.key,
-    );
-    const rawBadgeEntry =
-      (projectMatch?.id && sidebarBadges[projectMatch.id]) ||
-      sidebarBadges[group.key];
-    const badge = rawBadgeEntry?.badge ?? rawBadgeEntry;
-    if (badge && badge.kind && badge.kind !== 'none') {
-      const badgeEl = document.createElement('span');
-      if (badge.kind === 'count') {
-        badgeEl.className = 'mp-project-badge-count';
-        badgeEl.textContent = String(badge.count ?? 0);
-      } else if (badge.kind === 'working') {
-        badgeEl.className = 'mp-project-badge-working';
-        badgeEl.innerHTML =
-          '<span class="cds-icon" data-size="xs" data-glyph="&#xE0E5;" aria-hidden="true"></span>';
-      } else if (badge.kind === 'dot') {
-        badgeEl.className = 'mp-project-badge-dot';
-      }
-      toggle.append(badgeEl);
-    }
     head.append(toggle, actions);
     const sessions = document.createElement('div');
     sessions.className = 'mpw-project-sessions';
@@ -3183,7 +3146,7 @@ async function openWorkspaceMenu() {
     rows.push(divider);
     const label = document.createElement('div');
     label.className = 'mp-workspace-menu-section';
-    label.textContent = 'Recent';
+    label.textContent = studioLabel('Recent');
     rows.push(label);
     for (const project of projects.slice(0, 6)) {
       const root = String(project.root || '');
@@ -3897,10 +3860,10 @@ document.addEventListener('click', event => {
   pill.setAttribute('aria-label', studioT('composer.selection_actions'));
   const side = document.createElement('button');
   side.type = 'button';
-  side.textContent = 'Start a side chat';
+  side.textContent = studioLabel('Start a side chat');
   const reply = document.createElement('button');
   reply.type = 'button';
-  reply.textContent = 'Reply';
+  reply.textContent = studioLabel('Reply');
   pill.append(side, reply);
   document.body.appendChild(pill);
 
@@ -4470,7 +4433,7 @@ function renderUsageMeter(turns: MagicPointerTurn[]) {
   label.textContent =
     known && contextWindow > 0
       ? `${measured ? '' : '≈'}${Math.round(contextRatio)}% context used`
-      : 'Context usage unavailable';
+      : studioLabel('Context usage unavailable');
   button.title =
     contextWindow > 0
       ? `Context ${contextTokens.toLocaleString()} / ${contextWindow.toLocaleString()} tokens`
@@ -4842,7 +4805,7 @@ function renderUsageMeter(turns: MagicPointerTurn[]) {
   const foot = document.createElement('button');
   foot.type = 'button';
   foot.className = 'mp-usage-foot';
-  foot.textContent = 'See detailed breakdown';
+  foot.textContent = studioLabel('See detailed breakdown');
   foot.setAttribute('aria-controls', 'composer-usage-breakdown');
   foot.setAttribute('aria-expanded', String(usageDetailsOpen));
   foot.addEventListener('click', toggleDetails);
@@ -5067,7 +5030,7 @@ function renderSessionRail(): void {
       if (!tasks.length) {
         const empty = document.createElement('div');
         empty.className = 'mp-rail-empty';
-        empty.textContent = 'No running subagents or background tasks.';
+        empty.textContent = studioLabel('No running subagents or background tasks.');
         body.appendChild(empty);
         return;
       }
@@ -5242,7 +5205,7 @@ function renderSessionRail(): void {
       const stopBtn = document.createElement('button');
       stopBtn.type = 'button';
       stopBtn.className = 'mp-rail-detail-stop';
-      stopBtn.textContent = 'Stop task';
+      stopBtn.textContent = studioLabel('Stop task');
       stopBtn.addEventListener('click', () => {
         stopBtn.disabled = true;
         stopBtn.textContent = 'Stopping…';
@@ -5945,6 +5908,7 @@ function setConversationTab(tab: 'chat' | 'trajectory') {
 }
 
 async function openConversation(id: string) {
+  setDesktopTask(false);
   const generation = ++conversationOpenGeneration;
   const notificationSequence = conversationNotificationSequence;
   const c = await Data.conversation(id);
@@ -5993,10 +5957,7 @@ async function openConversation(id: string) {
     repositoryContextDismissedFor = '';
   }
   activeConversationId = c.id;
-  setProductMode(
-    c.workMode === 'design' ? 'design' : 'learn',
-    false,
-  );
+  setProductMode('learn', false);
   seedSessionPane(c.id);
   restoreWorkspaceResourceSnapshot();
   void refreshBackgroundAgentTasks(c.id);
@@ -6146,7 +6107,6 @@ async function openConversation(id: string) {
   if (typeof TextSaliency !== 'undefined') {
     TextSaliency.clear(stream);
   }
-  hydrateStreamCheckins(stream);
   if (typeof LearnTree !== 'undefined') {
     LearnTree.mountConversation(stream, c);
     LearnTree.renderHud(document.getElementById('learn-hud'), c, stream);
@@ -6353,10 +6313,12 @@ async function refreshOpenConversation(
   if (stream) {
     followIfNearBottom(stream, () => {
       activeConversationView?.update(conversation!);
+      if (change.liveProgress) {
+        return;
+      }
       if (typeof TextSaliency !== 'undefined') {
         TextSaliency.clear(stream);
       }
-      hydrateStreamCheckins(stream);
       if (typeof LearnTree !== 'undefined') {
         LearnTree.mountConversation(stream, conversation!);
         LearnTree.renderHud(
@@ -6368,7 +6330,7 @@ async function refreshOpenConversation(
       applySkimSaliency(stream, conversation!);
     });
   }
-  if (inspectorState.open && activeInspectorTab === 'learn') {
+  if (!change.liveProgress && inspectorState.open && activeInspectorTab === 'learn') {
     if (typeof LearnStudyArtifact !== 'undefined') {
       mountLearnStudyWorkbench();
     } else if (typeof LearnTree !== 'undefined') {
@@ -6606,7 +6568,7 @@ function paintArtifactToolbar(list: ArtifactEntry[]) {
   if (kindLabel) {
     kindLabel.textContent = artifactKind
       ? artifactKindLabel(artifactKind)
-      : 'All types';
+      : studioLabel('All types');
   }
   for (const tab of document.querySelectorAll<HTMLElement>(
     '[data-artifact-scope]',
@@ -7204,6 +7166,9 @@ async function inspectDashboardTrace(
 }
 
 async function renderArtifacts(_force = false) {
+  if (shell.dataset.view !== 'artifacts') {
+    return;
+  }
   bindArtifactView();
   const host = document.getElementById('art-list');
   if (!host) {
@@ -7213,6 +7178,9 @@ async function renderArtifacts(_force = false) {
     Data.artifacts() as Promise<ArtifactEntry[]>,
     studioLibraries.loadPictograms(),
   ]);
+  if (shell.dataset.view !== 'artifacts') {
+    return;
+  }
   studioLibraries.mountPreviews(
     document.getElementById('v-artifacts') || document,
   );
@@ -8729,7 +8697,25 @@ const libraryUi = studioLibraries.createController({
   show,
   open: (id: string) => void openConversation(id),
   compose: composeLibraryPrompt,
+  studyPanel: (project: MagicPointerProject, kind: 'vault' | 'resources' | 'files') => {
+    if (kind === 'resources') {
+      show('resources');
+      return;
+    }
+    const key = ProjectScope.key(project);
+    void Data.openStudyHome(key).then(async result => {
+      if (!result.id || !result.ok) {
+        libraryUi.setProjectSubmissionError(key, result.error || studioT('course.failed'));
+        show('projects', key);
+        return;
+      }
+      if (await openConversation(result.id)) {
+        setInspector(true, kind);
+      }
+    });
+  },
   startProjectChat: (project: MagicPointerProject, prompt: string) => {
+    setProductMode('learn', false);
     setActiveProject(project.root, project.id);
     composeLibraryPrompt(prompt);
     const location = composerLocation();
@@ -8785,6 +8771,29 @@ const personalActivityUi = globalThis.PersonalActivityView?.mount(
   document.getElementById('personal-activity'),
   window.magicPointerDashboard?.personalActivity,
 );
+document.addEventListener('mp:resource-proposal', event => {
+  const {proposal, reportError} = (event as CustomEvent<{
+    proposal: import('../resource_collection_api').ResourceProposal;
+    reportError: (reason: string) => void;
+  }>).detail;
+  void (async () => {
+    const projects = await Data.projects();
+    const project = projects.find(item =>
+      item.id === proposal.projectId || ProjectScope.key(item) === proposal.projectId,
+    );
+    if (!project) {
+      throw new Error(document.documentElement.lang.startsWith('zh') ? '找不到这个项目。' : 'This project is unavailable.');
+    }
+    const draftId = crypto.randomUUID();
+    windowNavigation.saveDraft({kind: 'draft', id: draftId}, {
+      text: ResourceOrganizationView.draft(proposal, document.documentElement.lang.startsWith('zh')),
+      attachments: [], sourceIds: [], workspaceRoot: project.root, projectId: project.id,
+      returnToProject: ProjectScope.key(project),
+    });
+    startNewChat(draftId);
+    show('chat');
+  })().catch(reason => reportError(reason instanceof Error ? reason.message : String(reason)));
+});
 const resourceLibraryUi = globalThis.ResourceLibrary?.mount(
   document.getElementById('resource-library')!,
   window.magicPointerDashboard?.resources,
@@ -8837,7 +8846,16 @@ document
   });
 
 function show(view: string, projectKey?: string) {
+  if (view !== 'chat') {
+    setDesktopTask(false);
+  }
   dismissSidebar();
+  if (view === 'designs') {
+    view = 'design';
+  }
+  if (productMode === 'design' && view !== 'design' && view !== 'settings') {
+    setProductMode('learn', false);
+  }
   const current = studioShell.shellState(view);
   view = current.activeView;
   if (view !== 'dashboard') {
@@ -8850,7 +8868,7 @@ function show(view: string, projectKey?: string) {
   }
   shell.dataset.view = view;
   document.getElementById('workspace-eyebrow')!.textContent = current.eyebrow;
-  document.getElementById('workspace-title')!.textContent = current.title;
+  document.getElementById('workspace-title')!.textContent = studioLabel(current.title);
   document.getElementById('workspace-description')!.textContent =
     current.description;
   if (view !== 'settings') {
@@ -8862,9 +8880,9 @@ function show(view: string, projectKey?: string) {
       element.hidden = k !== view;
     }
   });
+  const layout =
+    document.querySelector<HTMLElement>('#stash-mode .is-on')?.dataset.mode;
   document.querySelectorAll<HTMLElement>('[data-goto]').forEach(item => {
-    const layout =
-      document.querySelector<HTMLElement>('#stash-mode .is-on')?.dataset.mode;
     item.classList.toggle(
       'is-on',
       item.dataset.goto === view &&
@@ -8880,9 +8898,6 @@ function show(view: string, projectKey?: string) {
   }
   if (view === 'dashboard') {
     void renderDashboardView();
-  }
-  if (view === 'design') {
-    void mountDesignStudioView();
   }
   if (view === 'settings') {
     renderSettings();
@@ -9229,15 +9244,6 @@ let activeLearnCourse: StudioLearnCourse | null = null;
 let activeLearnGraph: StudioLearnGraph | null = null;
 let learnCourseLoadingPromise: Promise<void> | null = null;
 let learnSideChatDockOpen = false;
-const answeredStreamCheckins = new Map<
-  string,
-  {
-    selectedIndex: number | null;
-    selectedLabel: string;
-    unsure: boolean;
-    reasoningNote: string;
-  }
->();
 
 function sideChatHostEl(): HTMLElement | null {
   return (
@@ -9300,8 +9306,10 @@ function updateLearnCourseHeaderPill(): void {
   if (!labelEl) {
     return;
   }
-  const title = String(activeLearnCourse?.title || '').trim();
-  labelEl.textContent = title ? `${title} · 学习工作台` : 'CS336 · 学习工作台';
+  const course = ProjectScope.find(cachedProjects || [], activeProjectId ?? activeProjectRoot);
+  const label = studioLabel('Learning workbench');
+  const title = course?.name || activeLearnCourse?.title?.trim();
+  labelEl.textContent = title ? `${title} · ${label}` : label;
 }
 
 function openQuotedInSideChat(quote: string, section?: string): void {
@@ -9407,7 +9415,7 @@ function mountLearnStudyWorkbench(
         }
       },
       onStartNodeInChat: (node, course) => {
-        const prompt = `我们正在学习「${course.title}」的节点【${node.title}】${node.source ? `（参考材料：${node.source}）` : ''}。\n请先只出 1 个直觉边界校验（Check-in），确认我的当前理解后再用一个绝不省略的极小具体例子展开。`;
+        const prompt = `我们正在学习「${course.title}」的节点【${node.title}】${node.source ? `（参考材料：${node.source}）` : ''}。\n请用一个小而完整的例子讲清这个节点，从我上次学到的地方继续。`;
         sendLearnPromptToChat(prompt, false);
       },
       onLaunchNudge: (nudge, course) => {
@@ -9506,63 +9514,6 @@ function mountLearnStudyWorkbench(
   );
 }
 
-function hydrateStreamCheckins(streamEl: HTMLElement | null): void {
-  if (!streamEl || typeof LearnCheckinCard === 'undefined') {
-    return;
-  }
-  const checkinCard = LearnCheckinCard;
-  const hosts = streamEl.querySelectorAll<HTMLElement>(
-    '.mp-checkin-host[data-checkin-complete="true"]',
-  );
-  hosts.forEach(host => {
-    if (host.dataset.checkinHydrated === 'true') {
-      return;
-    }
-    const raw = host.dataset.checkinRaw || '';
-    const parsed = checkinCard.parseBlock(raw);
-    if (!parsed) {
-      return;
-    }
-    host.dataset.checkinHydrated = 'true';
-    const priorAnswer = answeredStreamCheckins.get(parsed.id);
-    const card = checkinCard.render(
-      priorAnswer ? {...parsed, answered: priorAnswer} : parsed,
-      {
-        onSubmit: payload => {
-          const answerState = {
-            selectedIndex: payload.selectedIndex,
-            selectedLabel: payload.selectedLabel,
-            unsure: payload.unsure,
-            reasoningNote: payload.reasoningNote,
-          };
-          answeredStreamCheckins.set(parsed.id, answerState);
-          void Data.learn
-            .recordCheckin({
-              courseId: activeLearnCourse?.id,
-              question: payload.prompt,
-              selectedIndex: payload.selectedIndex,
-              selectedLabel: payload.selectedLabel,
-              unsure: payload.unsure,
-              reasoningNote: payload.reasoningNote,
-            })
-            .then(res => {
-              if (res?.course) {
-                activeLearnCourse = res.course as StudioLearnCourse;
-                LearnStudyArtifact?.updateCourse(
-                  activeLearnCourse,
-                  activeLearnGraph,
-                );
-              }
-            });
-          const reply = checkinCard.formatReplyForAgent(payload);
-          sendLearnPromptToChat(reply, Boolean(activeConversationRecord));
-        },
-      },
-    );
-    host.replaceChildren(card);
-  });
-}
-
 function setProductMode(mode: ProductMode, navigate = true) {
   const changed = productMode !== mode;
   productMode = mode;
@@ -9580,7 +9531,7 @@ function setProductMode(mode: ProductMode, navigate = true) {
     workNav.hidden = false;
   }
   document
-    .querySelectorAll<HTMLElement>('[data-product-mode]')
+    .querySelectorAll<HTMLElement>('button[data-product-mode]')
     .forEach(button => {
       const selected = button.dataset.productMode === mode;
       button.classList.toggle('is-on', selected);
@@ -9642,24 +9593,13 @@ function setProductMode(mode: ProductMode, navigate = true) {
     if (mode === 'design') {
       show('design');
     } else {
-      if (changed && activeConversationId) {
-        startNewChat();
-      }
       show('chat');
     }
   }
 }
 
 (function bindProductMode() {
-  try {
-    productMode =
-      localStorage.getItem('mp:product-mode-v2') === 'design'
-        ? 'design'
-        : 'learn';
-  } catch {
-    productMode = 'learn';
-  }
-  setProductMode(productMode, false);
+  setProductMode('learn', false);
   document
     .getElementById('mode-learn')
     ?.addEventListener('click', () => setProductMode('learn'));
@@ -9690,817 +9630,6 @@ function setProductMode(mode: ProductMode, navigate = true) {
       ?.focus();
   });
 })();
-
-let activeDesignCanvasSlug = '';
-let designStudioHandle: {
-  destroy(): void;
-  setFiles(files: Record<string, string>): void;
-  getViewContextXml(): string;
-  getAnnotations(): DesignCommentAnnotation[];
-  fitToScreen(): void;
-  setLintFindings(findings: Record<string, DesignLintFinding[]>): void;
-  focusBoard(file: string): void;
-} | null = null;
-let designChangeSubscribed = false;
-let designWorkspaceBound = false;
-
-function setDesignPromptStatus(message: string, isError = false): void {
-  const statusEl = document.getElementById('design-prompt-status');
-  if (!statusEl) {
-    return;
-  }
-  if (!message) {
-    statusEl.hidden = true;
-    statusEl.textContent = '';
-    return;
-  }
-  statusEl.hidden = false;
-  statusEl.textContent = message;
-  statusEl.classList.toggle('is-error', isError);
-}
-
-async function mountDesignStudioView(): Promise<void> {
-  const host = document.getElementById('design-studio-host');
-  if (!host) {
-    return;
-  }
-  bindDesignStudioWorkspace();
-  if (!designChangeSubscribed && typeof Data.onDesignChanged === 'function') {
-    designChangeSubscribed = true;
-    Data.onDesignChanged(() => {
-      if (shell.dataset.view === 'design') {
-        void mountDesignStudioView();
-      }
-    });
-  }
-  const pendingSlug = (
-    globalThis as typeof globalThis & {__mpPendingDesignCanvasSlug?: string}
-  ).__mpPendingDesignCanvasSlug;
-  if (pendingSlug) {
-    activeDesignCanvasSlug = pendingSlug;
-    delete (
-      globalThis as typeof globalThis & {__mpPendingDesignCanvasSlug?: string}
-    ).__mpPendingDesignCanvasSlug;
-  }
-  const listRes = await Data.designList();
-  let canvases = Array.isArray(listRes?.canvases)
-    ? (listRes.canvases as Array<{slug: string; title?: string}>)
-    : [];
-  if (canvases.length === 0) {
-    const initRes = await Data.designInit({
-      slug: 'welcome-canvas',
-      title: 'Welcome Canvas',
-      pages: [{id: 'page-1', name: 'Page 1'}],
-    });
-    if (initRes?.ok) {
-      await Data.designUpsertBoard({
-        slug: 'welcome-canvas',
-        file: 'welcome.dc.html',
-        title: 'Welcome Artboard',
-        w: 1280,
-        h: 800,
-        x: 0,
-        y: 0,
-        page: 'page-1',
-        html: '<x-dc title="Welcome Artboard"><main style="font-family:var(--cds-font-sans,sans-serif);padding:64px;background:#faf9f5;color:#141413;min-height:100%"><h1>Design Studio</h1><p>Start prompting below or add an artboard to iterate on layouts, brand systems, and interactive prototypes.</p></main></x-dc>',
-      });
-      const refreshed = await Data.designList();
-      canvases = Array.isArray(refreshed?.canvases)
-        ? (refreshed.canvases as Array<{slug: string; title?: string}>)
-        : [{slug: 'welcome-canvas', title: 'Welcome Canvas'}];
-    }
-  }
-  if (
-    !activeDesignCanvasSlug ||
-    !canvases.some(c => c.slug === activeDesignCanvasSlug)
-  ) {
-    activeDesignCanvasSlug = canvases[0]?.slug || 'welcome-canvas';
-  }
-  const select = document.getElementById(
-    'design-canvas-select',
-  ) as HTMLSelectElement | null;
-  if (select) {
-    select.innerHTML = canvases
-      .map(
-        c =>
-          `<option value="${esc(c.slug)}"${c.slug === activeDesignCanvasSlug ? ' selected' : ''}>${esc(c.title || c.slug)}</option>`,
-      )
-      .join('');
-  }
-  if (typeof DesignStudio === 'undefined' || !activeDesignCanvasSlug) {
-    return;
-  }
-  const readRes = await Data.designRead(activeDesignCanvasSlug);
-  const canvasData = (readRes?.canvas || readRes) as {
-    manifest?: DesignCanvasManifest;
-    files?: Record<string, string>;
-    themeTokens?: DesignThemeTokens;
-    lintFindings?: Record<string, DesignLintFinding[]>;
-  };
-  if (!canvasData?.manifest) {
-    return;
-  }
-  if (designStudioHandle) {
-    designStudioHandle.destroy();
-    designStudioHandle = null;
-  }
-  designStudioHandle = DesignStudio.mount(host, {
-    slug: activeDesignCanvasSlug,
-    manifest: canvasData.manifest,
-    files: canvasData.files || {},
-    themeTokens: canvasData.themeTokens,
-    lintFindings: canvasData.lintFindings,
-    onSaveFile: (file, content) => {
-      void Data.designSaveFile({
-        slug: activeDesignCanvasSlug,
-        file,
-        content,
-      });
-    },
-    onAddArtboard: preset => {
-      const file = `artboard-${Date.now()}.dc.html`;
-      void Data.designUpsertBoard({
-        slug: activeDesignCanvasSlug,
-        file,
-        title: `${preset.label} Artboard`,
-        w: preset.width,
-        h: preset.height,
-        html: `<x-dc title="${esc(preset.label)} Artboard"><main style="padding:48px;font-family:var(--cds-font-sans,sans-serif)"><h2>${esc(preset.label)}</h2><p>Edit this artboard directly or ask the Design Agent to generate a layout.</p></main></x-dc>`,
-      }).then(() => void mountDesignStudioView());
-    },
-    onAskAgentFix: (file, error) => {
-      const input = document.getElementById(
-        'design-prompt-input',
-      ) as HTMLTextAreaElement | null;
-      if (input) {
-        input.value = `Fix runtime error in ${file}: ${error}`;
-        input.focus();
-      }
-    },
-    onSubmitAnnotation: annotationsXml => {
-      const input = document.getElementById(
-        'design-prompt-input',
-      ) as HTMLTextAreaElement | null;
-      if (input) {
-        input.focus();
-      }
-      setDesignPromptStatus(
-        annotationsXml
-          ? 'Spatial annotations attached to next Design prompt.'
-          : '',
-      );
-    },
-    onExport: format => {
-      void Data.designExport({slug: activeDesignCanvasSlug, format}).then(
-        res => {
-          setDesignPromptStatus(
-            res?.ok
-              ? `Exported ${format.toUpperCase()}${res.path ? ` to ${res.path}` : ''}.`
-              : String(res?.error || `Export ${format} failed.`),
-            !res?.ok,
-          );
-        },
-      );
-    },
-  });
-}
-
-const DESIGN_BRAND_PRESETS = [
-  {
-    id: 'terracotta',
-    label: 'Terracotta Studio',
-    colorPrimary: '#d97757',
-    colorBgBase: '#faf9f5',
-    colorTextBase: '#141413',
-    fontDisplay: 'Newsreader, Georgia, serif',
-    fontBody: 'Anthropic Sans, system-ui, sans-serif',
-    borderRadius: 10,
-    density: 'comfortable' as const,
-  },
-  {
-    id: 'cobalt',
-    label: 'Cobalt Tech',
-    colorPrimary: '#2563eb',
-    colorBgBase: '#f8fafc',
-    colorTextBase: '#0f172a',
-    fontDisplay: 'Inter, system-ui, sans-serif',
-    fontBody: 'Inter, system-ui, sans-serif',
-    borderRadius: 8,
-    density: 'compact' as const,
-  },
-  {
-    id: 'forest',
-    label: 'Forest Editorial',
-    colorPrimary: '#15803d',
-    colorBgBase: '#f7f8f3',
-    colorTextBase: '#1c241b',
-    fontDisplay: 'Playfair Display, Georgia, serif',
-    fontBody: 'Source Sans 3, system-ui, sans-serif',
-    borderRadius: 6,
-    density: 'comfortable' as const,
-  },
-  {
-    id: 'obsidian',
-    label: 'Obsidian Dark',
-    colorPrimary: '#e07a5f',
-    colorBgBase: '#141413',
-    colorTextBase: '#f5f4ef',
-    fontDisplay: 'Space Grotesk, system-ui, sans-serif',
-    fontBody: 'Inter, system-ui, sans-serif',
-    borderRadius: 12,
-    density: 'comfortable' as const,
-  },
-];
-
-function normalizeDesignFindings(
-  rawFindings: unknown,
-): Record<string, DesignLintFinding[]> {
-  const map: Record<string, DesignLintFinding[]> = {};
-  if (Array.isArray(rawFindings)) {
-    for (const item of rawFindings) {
-      if (!item || typeof item !== 'object') {
-        continue;
-      }
-      const entry = item as DesignLintFinding & {file?: string};
-      const file = String(entry.file || 'canvas.json');
-      if (!map[file]) {
-        map[file] = [];
-      }
-      map[file].push({
-        severity: entry.severity || 'P2',
-        rule: String(entry.rule || 'craft'),
-        message: String(entry.message || ''),
-      });
-    }
-    return map;
-  }
-  if (rawFindings && typeof rawFindings === 'object') {
-    for (const [file, list] of Object.entries(
-      rawFindings as Record<string, unknown>,
-    )) {
-      if (!Array.isArray(list)) {
-        continue;
-      }
-      map[file] = list
-        .filter(item => Boolean(item && typeof item === 'object'))
-        .map(item => {
-          const entry = item as DesignLintFinding;
-          return {
-            severity: entry.severity || 'P2',
-            rule: String(entry.rule || 'craft'),
-            message: String(entry.message || ''),
-          };
-        });
-    }
-  }
-  return map;
-}
-
-function submitDesignPromptForm(): void {
-  const form = document.getElementById(
-    'design-prompt-form',
-  ) as HTMLFormElement | null;
-  if (!form) {
-    return;
-  }
-  if (typeof form.requestSubmit === 'function') {
-    form.requestSubmit();
-  } else {
-    form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));
-  }
-}
-
-function bindDesignStudioWorkspace(): void {
-  if (designWorkspaceBound) {
-    return;
-  }
-  designWorkspaceBound = true;
-
-  const workspaceBar = document.getElementById('design-workspace-bar');
-  const brandBtn = document.getElementById('design-brand-btn');
-  const checkBtn = document.getElementById('design-check-btn');
-  const exportBtn = document.getElementById('design-export-btn');
-
-  let brandPopover: HTMLDivElement | null = null;
-  let lintDrawer: HTMLDivElement | null = null;
-  let exportMenu: HTMLDivElement | null = null;
-
-  const closeOverlays = (except?: 'brand' | 'check' | 'export') => {
-    if (except !== 'brand' && brandPopover) {
-      brandPopover.hidden = true;
-      brandBtn?.setAttribute('aria-expanded', 'false');
-    }
-    if (except !== 'check' && lintDrawer) {
-      lintDrawer.hidden = true;
-      checkBtn?.setAttribute('aria-expanded', 'false');
-    }
-    if (except !== 'export' && exportMenu) {
-      exportMenu.hidden = true;
-      exportBtn?.setAttribute('aria-expanded', 'false');
-    }
-  };
-
-  const ensureBrandPopover = (): HTMLDivElement | null => {
-    if (brandPopover) {
-      return brandPopover;
-    }
-    if (!workspaceBar) {
-      return null;
-    }
-    const pop = document.createElement('div');
-    pop.className = 'mp-design-popover';
-    pop.id = 'design-brand-popover';
-    pop.hidden = true;
-    const def = DESIGN_BRAND_PRESETS[0];
-    pop.innerHTML = `
-      <div class="mp-design-popover-head">
-        <span class="mp-design-popover-title">Brand Design System</span>
-        <button type="button" class="mp-design-popover-close" data-brand-close aria-label="Close">×</button>
-      </div>
-      <div class="mp-design-brand-presets">
-        ${DESIGN_BRAND_PRESETS.map(
-          (p, i) =>
-            `<button type="button" class="mp-design-brand-preset-btn${i === 0 ? ' is-active' : ''}" data-brand-preset="${esc(p.id)}"><span class="mp-design-brand-preset-dot" style="background:${esc(p.colorPrimary)}"></span><span>${esc(p.label)}</span></button>`,
-        ).join('')}
-      </div>
-      <div class="mp-design-brand-colors">
-        <label class="mp-design-brand-field">Primary<input type="color" data-brand-field="colorPrimary" value="${esc(def.colorPrimary)}" /></label>
-        <label class="mp-design-brand-field">Background<input type="color" data-brand-field="colorBgBase" value="${esc(def.colorBgBase)}" /></label>
-        <label class="mp-design-brand-field">Text<input type="color" data-brand-field="colorTextBase" value="${esc(def.colorTextBase)}" /></label>
-      </div>
-      <div class="mp-design-brand-grid">
-        <label class="mp-design-brand-field">Display font<input type="text" data-brand-field="fontDisplay" value="${esc(def.fontDisplay)}" /></label>
-        <label class="mp-design-brand-field">Body font<input type="text" data-brand-field="fontBody" value="${esc(def.fontBody)}" /></label>
-      </div>
-      <div class="mp-design-brand-grid">
-        <label class="mp-design-brand-field"><span>Radius (<span data-brand-radius-val>${def.borderRadius}px</span>)</span><input type="range" min="0" max="20" step="1" data-brand-field="borderRadius" value="${def.borderRadius}" /></label>
-        <label class="mp-design-brand-field">Density<select data-brand-field="density"><option value="comfortable">comfortable</option><option value="compact">compact</option></select></label>
-      </div>
-      <button type="button" class="mp-design-btn is-primary" data-brand-submit>Generate &amp; Install</button>
-    `;
-    workspaceBar.appendChild(pop);
-
-    const primaryInput = pop.querySelector<HTMLInputElement>(
-      '[data-brand-field="colorPrimary"]',
-    );
-    const bgInput = pop.querySelector<HTMLInputElement>(
-      '[data-brand-field="colorBgBase"]',
-    );
-    const textInput = pop.querySelector<HTMLInputElement>(
-      '[data-brand-field="colorTextBase"]',
-    );
-    const displayInput = pop.querySelector<HTMLInputElement>(
-      '[data-brand-field="fontDisplay"]',
-    );
-    const bodyInput = pop.querySelector<HTMLInputElement>(
-      '[data-brand-field="fontBody"]',
-    );
-    const radiusInput = pop.querySelector<HTMLInputElement>(
-      '[data-brand-field="borderRadius"]',
-    );
-    const radiusLabel = pop.querySelector<HTMLElement>(
-      '[data-brand-radius-val]',
-    );
-    const densitySelect = pop.querySelector<HTMLSelectElement>(
-      '[data-brand-field="density"]',
-    );
-
-    radiusInput?.addEventListener('input', () => {
-      if (radiusLabel && radiusInput) {
-        radiusLabel.textContent = `${radiusInput.value}px`;
-      }
-    });
-
-    pop.querySelector('[data-brand-close]')?.addEventListener('click', () => {
-      closeOverlays();
-    });
-
-    pop.querySelectorAll<HTMLButtonElement>('[data-brand-preset]').forEach(
-      presetBtn => {
-        presetBtn.addEventListener('click', () => {
-          const preset = DESIGN_BRAND_PRESETS.find(
-            p => p.id === presetBtn.dataset.brandPreset,
-          );
-          if (!preset) {
-            return;
-          }
-          pop
-            .querySelectorAll('[data-brand-preset]')
-            .forEach(b => b.classList.toggle('is-active', b === presetBtn));
-          if (primaryInput) {
-            primaryInput.value = preset.colorPrimary;
-          }
-          if (bgInput) {
-            bgInput.value = preset.colorBgBase;
-          }
-          if (textInput) {
-            textInput.value = preset.colorTextBase;
-          }
-          if (displayInput) {
-            displayInput.value = preset.fontDisplay;
-          }
-          if (bodyInput) {
-            bodyInput.value = preset.fontBody;
-          }
-          if (radiusInput) {
-            radiusInput.value = String(preset.borderRadius);
-          }
-          if (radiusLabel) {
-            radiusLabel.textContent = `${preset.borderRadius}px`;
-          }
-          if (densitySelect) {
-            densitySelect.value = preset.density;
-          }
-        });
-      },
-    );
-
-    pop.querySelector('[data-brand-submit]')?.addEventListener('click', () => {
-      if (!activeDesignCanvasSlug) {
-        return;
-      }
-      const submitBtn = pop.querySelector<HTMLButtonElement>(
-        '[data-brand-submit]',
-      );
-      if (submitBtn) {
-        submitBtn.disabled = true;
-      }
-      setDesignPromptStatus('Generating brand design system…');
-      void Data.designGenerateBrand({
-        slug: activeDesignCanvasSlug,
-        seed: {
-          colorPrimary: primaryInput?.value || def.colorPrimary,
-          colorBgBase: bgInput?.value || def.colorBgBase,
-          colorTextBase: textInput?.value || def.colorTextBase,
-          fontDisplay: displayInput?.value || def.fontDisplay,
-          fontBody: bodyInput?.value || def.fontBody,
-          borderRadius: Number(radiusInput?.value ?? def.borderRadius),
-          density: densitySelect?.value === 'compact' ? 'compact' : 'comfortable',
-        },
-        install: true,
-      })
-        .then(res => {
-          setDesignPromptStatus(
-            res?.ok
-              ? 'Brand design system generated and installed.'
-              : String(res?.error || 'Failed to generate brand system.'),
-            !res?.ok,
-          );
-          if (res?.ok) {
-            closeOverlays();
-            void mountDesignStudioView();
-          }
-        })
-        .finally(() => {
-          if (submitBtn) {
-            submitBtn.disabled = false;
-          }
-        });
-    });
-
-    brandPopover = pop;
-    return brandPopover;
-  };
-
-  const ensureLintDrawer = (): HTMLDivElement | null => {
-    if (lintDrawer) {
-      return lintDrawer;
-    }
-    if (!workspaceBar) {
-      return null;
-    }
-    const drawer = document.createElement('div');
-    drawer.className = 'mp-design-lint-drawer';
-    drawer.id = 'design-lint-drawer';
-    drawer.hidden = true;
-    workspaceBar.appendChild(drawer);
-    lintDrawer = drawer;
-    return lintDrawer;
-  };
-
-  const renderLintDrawer = (
-    drawer: HTMLDivElement,
-    findingsMap: Record<string, DesignLintFinding[]>,
-  ): void => {
-    const flat: Array<DesignLintFinding & {file: string}> = [];
-    for (const [file, list] of Object.entries(findingsMap)) {
-      for (const f of list) {
-        flat.push({...f, file});
-      }
-    }
-    const groups: Array<'P0' | 'P1' | 'P2'> = ['P0', 'P1', 'P2'];
-    const sectionsHtml = groups
-      .map(sev => {
-        const items = flat.filter(f => f.severity === sev);
-        if (items.length === 0) {
-          return '';
-        }
-        return `<div class="mp-design-lint-group"><div class="mp-design-lint-group-title">${sev} (${items.length})</div>${items
-          .map(
-            item => `<div class="mp-design-lint-item"><div class="mp-design-lint-item-meta"><span class="mp-design-lint-badge is-${sev.toLowerCase()}">${sev}</span><span class="mp-design-lint-rule">${esc(item.rule)}</span><button type="button" class="mp-design-lint-file" data-lint-focus="${esc(item.file)}">${esc(item.file)}</button></div><div class="mp-design-lint-msg">${esc(item.message)}</div></div>`,
-          )
-          .join('')}</div>`;
-      })
-      .join('');
-
-    drawer.innerHTML = `
-      <div class="mp-design-lint-head">
-        <span class="mp-design-popover-title">Craft Check (${flat.length})</span>
-        <button type="button" class="mp-design-popover-close" data-lint-close aria-label="Close">×</button>
-      </div>
-      <div class="mp-design-lint-list">
-        ${flat.length > 0 ? sectionsHtml : '<div class="mp-design-lint-empty">Craft check passed with 0 issues.</div>'}
-      </div>
-      ${flat.length > 0 ? '<button type="button" class="mp-design-btn is-primary" data-design-lint-fix>Fix with Design Agent</button>' : ''}
-    `;
-
-    drawer.querySelector('[data-lint-close]')?.addEventListener('click', () => {
-      closeOverlays();
-    });
-    drawer.querySelectorAll<HTMLButtonElement>('[data-lint-focus]').forEach(
-      btn => {
-        btn.addEventListener('click', () => {
-          const targetFile = btn.dataset.lintFocus;
-          if (targetFile) {
-            designStudioHandle?.focusBoard?.(targetFile);
-          }
-        });
-      },
-    );
-    drawer
-      .querySelector('[data-design-lint-fix]')
-      ?.addEventListener('click', () => {
-        const dock = document.getElementById('design-prompt-dock');
-        const toggle = document.getElementById('design-chat-toggle');
-        const input = document.getElementById(
-          'design-prompt-input',
-        ) as HTMLTextAreaElement | null;
-        if (dock) {
-          dock.hidden = false;
-        }
-        toggle?.setAttribute('aria-pressed', 'true');
-        if (input) {
-          const summaryLines = flat
-            .slice(0, 12)
-            .map(
-              f => `- [${f.severity}] ${f.file} (${f.rule}): ${f.message}`,
-            )
-            .join('\n');
-          input.value = `Fix the following Craft Check findings:\n${summaryLines}`;
-          input.focus();
-        }
-        closeOverlays();
-        submitDesignPromptForm();
-      });
-  };
-
-  const ensureExportMenu = (): HTMLDivElement | null => {
-    if (exportMenu) {
-      return exportMenu;
-    }
-    if (!workspaceBar) {
-      return null;
-    }
-    const menu = document.createElement('div');
-    menu.className = 'mp-design-export-menu';
-    menu.id = 'design-export-menu';
-    menu.setAttribute('role', 'menu');
-    menu.hidden = true;
-    const formats: Array<{
-      format: 'html' | 'png' | 'pdf' | 'zip';
-      label: string;
-      ext: string;
-    }> = [
-      {format: 'html', label: 'Standalone HTML', ext: '.html'},
-      {format: 'png', label: 'PNG Snapshot', ext: '.png'},
-      {format: 'pdf', label: 'Multi-page PDF', ext: '.pdf'},
-      {format: 'zip', label: 'Handoff ZIP', ext: '.zip'},
-    ];
-    menu.innerHTML = formats
-      .map(
-        f =>
-          `<button type="button" class="mp-design-export-item" role="menuitem" data-design-export-format="${f.format}"><span>${f.label}</span><span class="mp-design-export-ext">${f.ext}</span></button>`,
-      )
-      .join('');
-    workspaceBar.appendChild(menu);
-
-    menu
-      .querySelectorAll<HTMLButtonElement>('[data-design-export-format]')
-      .forEach(item => {
-        item.addEventListener('click', () => {
-          const fmt = item.dataset.designExportFormat as
-            | 'html'
-            | 'png'
-            | 'pdf'
-            | 'zip'
-            | undefined;
-          closeOverlays();
-          if (!fmt || !activeDesignCanvasSlug) {
-            return;
-          }
-          setDesignPromptStatus(`Exporting ${fmt.toUpperCase()}…`);
-          void Data.designExport({
-            slug: activeDesignCanvasSlug,
-            format: fmt,
-          }).then(res => {
-            if (res?.ok) {
-              setDesignPromptStatus(
-                `Exported ${fmt.toUpperCase()}${res.path ? ` to ${res.path}` : ''}.`,
-              );
-            } else if (res?.canceled) {
-              setDesignPromptStatus('Export canceled.');
-            } else {
-              setDesignPromptStatus(
-                String(res?.error || `Export ${fmt} failed.`),
-                true,
-              );
-            }
-          });
-        });
-      });
-
-    exportMenu = menu;
-    return exportMenu;
-  };
-
-  document.addEventListener('click', event => {
-    const target = event.target as Node | null;
-    if (target && workspaceBar?.contains(target)) {
-      return;
-    }
-    closeOverlays();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      closeOverlays();
-    }
-  });
-
-  document
-    .getElementById('design-canvas-select')
-    ?.addEventListener('change', event => {
-      const select = event.target as HTMLSelectElement;
-      if (select.value) {
-        activeDesignCanvasSlug = select.value;
-        closeOverlays();
-        void mountDesignStudioView();
-      }
-    });
-  document
-    .getElementById('design-canvas-new')
-    ?.addEventListener('click', () => {
-      closeOverlays();
-      const title = `Canvas ${new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}`;
-      void Data.designInit({title}).then(res => {
-        if (res?.ok && res.slug) {
-          activeDesignCanvasSlug = String(res.slug);
-          void mountDesignStudioView();
-        }
-      });
-    });
-  brandBtn?.addEventListener('click', event => {
-    event.stopPropagation();
-    const pop = ensureBrandPopover();
-    if (!pop) {
-      return;
-    }
-    const nextOpen = pop.hidden;
-    closeOverlays(nextOpen ? 'brand' : undefined);
-    pop.hidden = !nextOpen;
-    brandBtn.setAttribute('aria-expanded', String(nextOpen));
-  });
-  checkBtn?.addEventListener('click', event => {
-    event.stopPropagation();
-    if (!activeDesignCanvasSlug) {
-      return;
-    }
-    const drawer = ensureLintDrawer();
-    if (drawer && !drawer.hidden) {
-      closeOverlays();
-      return;
-    }
-    closeOverlays('check');
-    setDesignPromptStatus('Running Craft check…');
-    void Data.designCheck(activeDesignCanvasSlug).then(res => {
-      const findingsMap = normalizeDesignFindings(res?.findings);
-      designStudioHandle?.setLintFindings?.(findingsMap);
-      const count = Object.values(findingsMap).reduce<number>(
-        (sum, list) => sum + list.length,
-        0,
-      );
-      const checkCompleted = Boolean(
-        res && !res.error && (res.ok || res.findings !== undefined),
-      );
-      setDesignPromptStatus(
-        checkCompleted
-          ? count === 0
-            ? 'Craft check passed with 0 issues.'
-            : `Craft check found ${count} item(s).`
-          : String(res?.error || 'Craft check failed.'),
-        !checkCompleted,
-      );
-      if (drawer) {
-        renderLintDrawer(drawer, findingsMap);
-        drawer.hidden = false;
-        checkBtn.setAttribute('aria-expanded', 'true');
-      }
-    });
-  });
-  exportBtn?.addEventListener('click', event => {
-    event.stopPropagation();
-    const menu = ensureExportMenu();
-    if (!menu) {
-      return;
-    }
-    const nextOpen = menu.hidden;
-    closeOverlays(nextOpen ? 'export' : undefined);
-    menu.hidden = !nextOpen;
-    exportBtn.setAttribute('aria-expanded', String(nextOpen));
-  });
-  document
-    .getElementById('design-chat-toggle')
-    ?.addEventListener('click', event => {
-      const dock = document.getElementById('design-prompt-dock');
-      const btn = event.currentTarget as HTMLElement;
-      if (dock) {
-        dock.hidden = !dock.hidden;
-        btn.setAttribute('aria-pressed', String(!dock.hidden));
-      }
-    });
-  document
-    .getElementById('design-prompt-input')
-    ?.addEventListener('keydown', event => {
-      if (
-        event.key === 'Enter' &&
-        !event.shiftKey &&
-        !event.isComposing &&
-        event.keyCode !== 229
-      ) {
-        event.preventDefault();
-        submitDesignPromptForm();
-      }
-    });
-  document
-    .getElementById('design-prompt-form')
-    ?.addEventListener('submit', async event => {
-      event.preventDefault();
-      const input = document.getElementById(
-        'design-prompt-input',
-      ) as HTMLTextAreaElement | null;
-      const sendBtn = document.getElementById(
-        'design-prompt-send',
-      ) as HTMLButtonElement | null;
-      const replyEl = document.getElementById('design-prompt-reply');
-      const question = input?.value.trim() || '';
-      if (!question || !activeDesignCanvasSlug) {
-        return;
-      }
-      if (sendBtn) {
-        sendBtn.disabled = true;
-      }
-      setDesignPromptStatus('Running Design Agent…');
-      try {
-        const annotations = designStudioHandle?.getAnnotations() || [];
-        const annotationsXml =
-          annotations.length && typeof DesignStudio !== 'undefined'
-            ? DesignStudio.serializeDesignAnnotations(
-                annotations,
-                activeDesignCanvasSlug,
-              )
-            : undefined;
-        const response = await Data.sendConversation({
-          workMode: 'design',
-          question,
-          designCanvasSlug: activeDesignCanvasSlug,
-          designViewContextXml: designStudioHandle?.getViewContextXml(),
-          designAnnotationsXml: annotationsXml,
-        });
-        if (input) {
-          input.value = '';
-        }
-        if (replyEl && response?.answer) {
-          replyEl.hidden = false;
-          replyEl.textContent = String(response.answer);
-        }
-        setDesignPromptStatus(
-          response?.ok === false
-            ? String(response?.error || 'Design Agent error.')
-            : 'Design updated.',
-          response?.ok === false,
-        );
-        await mountDesignStudioView();
-      } catch (err) {
-        setDesignPromptStatus(
-          err instanceof Error ? err.message : String(err),
-          true,
-        );
-      } finally {
-        if (sendBtn) {
-          sendBtn.disabled = false;
-        }
-      }
-    });
-}
 
 let windowMenuTrigger: HTMLElement | null = null;
 
@@ -10846,7 +9975,7 @@ function openAccountMenu() {
 }
 
 async function executeAccountCommand(command: string) {
-  if (command === 'learn-more' || command === 'language') {
+  if (command === 'language') {
     openAccountSubmenu(command);
     return;
   }
@@ -10872,16 +10001,6 @@ async function executeAccountCommand(command: string) {
     startNewChat();
     show('chat');
     setStudioHomeVisible(true);
-    return;
-  }
-  if (command === 'help') {
-    await Data.openProjectUrl(
-      'https://github.com/Wang-auspicious/Magic-Pointer#readme',
-    );
-    return;
-  }
-  if (command === 'changelog') {
-    await Data.windowCommand('changelog');
     return;
   }
   if (command === 'shortcuts' || command === 'about') {
@@ -10910,18 +10029,17 @@ document.getElementById('account-menu')?.addEventListener('click', event => {
   void executeAccountCommand(row.dataset.accountCommand || '');
 });
 
-document
-  .getElementById('account-menu')
-  ?.addEventListener('pointerover', event => {
-    const row = (event.target as Element)?.closest<HTMLElement>(
-      '[data-account-command]',
-    );
-    if (row?.dataset.accountCommand === 'learn-more') {
-      openAccountSubmenu('learn-more');
-    } else if (row) {
-      closeAccountSubmenu();
-    }
-  });
+document.getElementById('account-menu')?.addEventListener('pointermove', event => {
+  const row = (event.target as Element)?.closest<HTMLElement>('[data-account-command]');
+  if (!row || MenuAim.crossing()) {
+    return;
+  }
+  if (row.dataset.accountCommand === 'language') {
+    openAccountSubmenu('language', false);
+  } else {
+    closeAccountSubmenu();
+  }
+});
 
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing) {
@@ -10953,7 +10071,7 @@ document.addEventListener('keydown', event => {
     : -1;
   if (event.key === 'ArrowRight' && menu.id === 'account-menu') {
     const command = rows[index]?.dataset.accountCommand;
-    if (command === 'language' || command === 'learn-more') {
+    if (command === 'language') {
       event.preventDefault();
       event.stopImmediatePropagation();
       openAccountSubmenu(command);
@@ -11198,9 +10316,13 @@ document.addEventListener('mp:open-file', async (event: Event) => {
       diffReference?: ProjectFileDiffReference;
     }>
   ).detail;
-  const raw = String(detail?.path || '').trim();
+  const raw = String(detail?.path || '')
+    .trim()
+    .replace(/:\d+(?:-\d+)?(?::\d+)?$/, '');
   const previewPath = String(detail?.previewPath || '').trim();
-  const absolutePath = String(detail?.absolutePath || '').trim();
+  const absolutePath = String(detail?.absolutePath || '')
+    .trim()
+    .replace(/:\d+(?:-\d+)?(?::\d+)?$/, '');
   const readPath = previewPath || absolutePath || raw;
   const root = String(activeProjectRoot || '').replace(/[\\/]+$/, '');
   if (!raw) {
@@ -11390,10 +10512,17 @@ function dismissSidebar(): void {
     if (event.pointerType === 'mouse') {
       cancelClose();
       sidebarState.peek();
+      if (sidebar) {
+        MenuAim.track(button, sidebar);
+      }
       renderSidebarLayout();
     }
   });
-  button?.addEventListener('pointerleave', scheduleClose);
+  button?.addEventListener('pointerleave', () => {
+    if (sidebar) {
+      MenuAim.onExit(sidebar, scheduleClose);
+    }
+  });
   sidebar?.addEventListener('pointerenter', cancelClose);
   sidebar?.addEventListener('pointerleave', scheduleClose);
   sidebar?.addEventListener('focusin', cancelClose);
@@ -11467,7 +10596,7 @@ function openThreadMenu(button: HTMLElement) {
       item.append(gly);
     }
     const text = document.createElement('span');
-    text.textContent = label;
+    text.textContent = studioLabel(label);
     item.append(text);
     if (options.checked) {
       const check = document.createElement('span');
@@ -11648,7 +10777,7 @@ function openSidebarMenu(button: HTMLElement) {
   menu.setAttribute('role', 'menu');
   const addedViews = new Set<string>();
   for (const view of studioLibraries.preferences.hiddenNavigation as string[]) {
-    if (view === 'designs' || addedViews.has(view)) {
+    if (['design', 'designs', 'dashboard'].includes(view) || addedViews.has(view)) {
       continue;
     }
     const source = document.querySelector<HTMLElement>(
@@ -11671,8 +10800,6 @@ function openSidebarMenu(button: HTMLElement) {
   for (const [label, view, id] of [
     [studioT('sidebar.all_chats'), 'chats', 'nav-chats'],
     [studioT('sidebar.review'), 'personal', 'nav-personal'],
-    [studioT('sidebar.design'), 'designs', 'nav-designs'],
-    [studioT('sidebar.saved_dashboards'), 'dashboard', 'nav-dashboard'],
   ] as Array<[string, string, string]>) {
     const item = document.createElement('button');
     item.type = 'button';
@@ -11688,23 +10815,9 @@ function openSidebarMenu(button: HTMLElement) {
     });
     menu.append(item);
   }
-  for (const [label, action] of [
-    [studioT('sidebar.group_sort'), () => libraryUi.groupMenu(button)],
-    [studioT('sidebar.edit'), () => libraryUi.openSidebarEditor(button)],
-  ] as Array<[string, () => void]>) {
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.textContent = label;
-    item.addEventListener('click', event => {
-      event.stopPropagation();
-      closeSidebarMenu();
-      action();
-    });
-    menu.append(item);
-  }
   document.body.appendChild(menu);
   const rect = button.getBoundingClientRect();
-  menu.style.top = `${rect.bottom + 6}px`;
+  menu.style.top = `${Math.max(8, Math.min(rect.bottom + 6, innerHeight - menu.offsetHeight - 8))}px`;
   menu.style.left = `${Math.max(8, rect.left)}px`;
   button.setAttribute('aria-expanded', 'true');
   enterStudioMenu(menu);
@@ -11733,6 +10846,7 @@ let selectedProjectPreview: MagicPointerProjectPreview | null = null;
 let projectFileTreeFilter = '';
 let projectFileRequest = 0;
 let selectedProjectFileMarkdown = false;
+let selectedProjectFileHtml = false;
 let selectedProjectFileSnapshot = false;
 let selectedProjectFileReadFailed = false;
 let selectedProjectFileLoading = false;
@@ -12552,6 +11666,7 @@ function renderSelectedProjectFile() {
     return;
   }
   const renderMarkdown = selectedProjectFileMarkdown && !projectFileCodeView;
+  const renderHtml = selectedProjectFileHtml && !projectFileCodeView;
   const media =
     selectedProjectPreview?.kind === 'image' ||
     selectedProjectPreview?.kind === 'pdf';
@@ -12559,9 +11674,11 @@ function renderSelectedProjectFile() {
     (!selectedProjectPreview || selectedProjectPreview.kind === 'text') &&
     !selectedProjectFileDiff &&
     !(selectedProjectFileSnapshot && !selectedProjectFileReadFailed) &&
-    !renderMarkdown;
+    !renderMarkdown &&
+    !renderHtml;
   content.setAttribute('aria-busy', String(selectedProjectFileLoading));
   preview.classList.toggle('is-markdown', renderMarkdown);
+  preview.classList.toggle('is-html', renderHtml);
   code?.setAttribute('aria-pressed', String(projectFileCodeView));
   if (code) {
     code.hidden =
@@ -12569,7 +11686,7 @@ function renderSelectedProjectFile() {
       selectedProjectFileDiff !== null ||
       selectedProjectFileSnapshot ||
       media ||
-      !selectedProjectFileMarkdown ||
+      (!selectedProjectFileMarkdown && !selectedProjectFileHtml) ||
       selectedProjectPreview?.kind === 'document' ||
       selectedProjectPreview?.kind === 'spreadsheet';
   }
@@ -12608,6 +11725,20 @@ function renderSelectedProjectFile() {
       metaEl.hidden = true;
     }
     content.replaceChildren(ChatView.deletedFileNode(selectedProjectFileText));
+  } else if (renderHtml) {
+    if (metaEl) {
+      const dot = document.createElement('span');
+      dot.className = 'mp-file-meta-dot';
+      dot.style.background = '#2563EB';
+      metaEl.replaceChildren(dot, document.createTextNode('HTML Preview'));
+      metaEl.hidden = false;
+    }
+    const frame = document.createElement('iframe');
+    frame.className = 'mp-preview-html';
+    frame.title = selectedProjectFile || 'HTML Preview';
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.srcdoc = selectedProjectFileText;
+    content.replaceChildren(frame);
   } else if (renderMarkdown) {
     if (metaEl) {
       const dot = document.createElement('span');
@@ -12658,7 +11789,7 @@ async function selectProjectFile(
     !options.diffReference &&
     !options.snapshot &&
     !absolute &&
-    /\.(?:html?|pdf|png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(relativePath);
+    /\.(?:pdf|png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(relativePath);
   const resourceKey =
     options.resourceKey ||
     (options.diffReference ? `diff:${JSON.stringify(options.diffReference)}:` : '') +
@@ -12684,6 +11815,7 @@ async function selectProjectFile(
     selectedProjectPreview = null;
     selectedProjectFileSnapshot = false;
     selectedProjectFileMarkdown = false;
+    selectedProjectFileHtml = false;
     selectedProjectFileText = studioT('chat.diff_loading');
     const preview = document.getElementById('project-file-preview');
     if (preview) {
@@ -12771,6 +11903,24 @@ async function selectProjectFile(
   selectedProjectFileMarkdown =
     !options.diffReference &&
     /\.(?:md|mdx|markdown)$/i.test(relativePath) && Boolean(response?.ok);
+  selectedProjectFileHtml =
+    !options.diffReference &&
+    /\.(?:html?|htm)$/i.test(relativePath) && Boolean(response?.ok);
+  if (
+    !options.diffReference &&
+    response?.ok &&
+    /\.json$/i.test(relativePath) &&
+    selectedProjectFileText.length > 120 &&
+    !selectedProjectFileText.includes('\n')
+  ) {
+    try {
+      selectedProjectFileText = JSON.stringify(
+        JSON.parse(selectedProjectFileText),
+        null,
+        2,
+      );
+    } catch {}
+  }
   projectFileCodeView = false;
   const inspectorTitle = document.getElementById('inspector-title');
   if (inspectorTitle) {
@@ -13792,7 +12942,7 @@ function renderTaskTranscriptView(
     briefCard.dataset.collapsed = isCollapsed ? 'true' : 'false';
     setTextFn(briefTextEl, description);
     briefToggle.hidden = !isLong;
-    briefToggle.textContent = isCollapsed ? 'Show more' : 'Show less';
+    briefToggle.textContent = isCollapsed ? studioLabel('Show more') : studioLabel('Show less');
   }
 
   const permission = viewEl.querySelector<HTMLElement>('.mp-subagent-permission')!;
@@ -14530,12 +13680,12 @@ function renderInspectorTitle() {
   };
   title.textContent =
     inspectorState.tab === 'rail'
-      ? 'Session'
+      ? studioLabel('Session')
       : inspectorState.tab === 'side-chat'
-        ? 'Side chat'
+        ? studioLabel('Side chat')
         : inspectorState.tab === 'vault'
           ? getStudioLanguage() === 'zh-CN'
-            ? '知识库 · Obsidian Vault'
+            ? '知识库'
             : 'Knowledge Vault'
           : studioT(labels[inspectorState.tab] || 'inspector.task');
 }
@@ -14833,6 +13983,11 @@ document
 document
   .getElementById('header-learn-course-pill')
   ?.addEventListener('click', () => {
+    const course = ProjectScope.find(cachedProjects || [], activeProjectId ?? activeProjectRoot);
+    if (course) {
+      show('projects', ProjectScope.key(course));
+      return;
+    }
     if (shell.dataset.inspector !== 'open' || activeInspectorTab !== 'learn') {
       setInspector(true, 'learn');
     }
@@ -15800,6 +14955,7 @@ document.addEventListener('click', e => {
       cachedProjects || [],
       projectNew.dataset.projectNew || '',
     );
+    setProductMode('learn', false);
     setActiveProject(project?.root || '', project?.id);
     startNewChat();
     show('chat');
@@ -15817,8 +14973,6 @@ document.addEventListener('click', e => {
     const clickedChevron = Boolean(target.closest('.mpw-project-chevron'));
     if (directKey && !clickedChevron) {
       const matched = ProjectScope.find(cachedProjects || [], directKey);
-      const targetRoot = matched?.root || directKey;
-      const targetId = matched?.id;
       if (!sidebarState.groupExpanded(key)) {
         sidebarState.toggleGroup(key);
       }
@@ -15827,29 +14981,7 @@ document.addEventListener('click', e => {
         project.dataset.open = 'true';
       }
       projectToggle.setAttribute('aria-expanded', 'true');
-      show('chat');
-      setActiveProject(targetRoot, targetId);
-      void Data.conversations().then(conversations => {
-        const normalizedTarget = normalizedProjectRoot(targetRoot);
-        const latest = conversations
-          .filter(item => {
-            const itemRoot = normalizedProjectRoot(item.workspaceRoot || '');
-            return (
-              (targetId && item.projectId === targetId) ||
-              (normalizedTarget && itemRoot === normalizedTarget)
-            );
-          })
-          .sort(
-            (a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0),
-          )[0];
-        if (latest?.id) {
-          void openConversation(latest.id);
-        } else {
-          startNewChat();
-          setActiveProject(targetRoot, targetId);
-          show('chat');
-        }
-      });
+      show('projects', matched ? ProjectScope.key(matched) : directKey);
       return;
     }
     const project = projectToggle.closest<HTMLElement>('.mpw-project');
@@ -16107,8 +15239,10 @@ let studioComposerBusy = false;
 
 let slashDirectory: MagicPointerSlashDirectory | null = null;
 let slashDirectoryLoaded = false;
+let slashRequest = 0;
 
 function closeSlashMenu() {
+  slashRequest++;
   const menu = document.getElementById('composer-add-menu');
   document
     .getElementById('composer-add')
@@ -16236,6 +15370,7 @@ function moveSlashSelection(delta: number): boolean {
 }
 
 async function openSlashMenu(inlineFilter?: string) {
+  const request = ++slashRequest;
   const menu = document.getElementById('composer-add-menu');
   if (!menu) {
     return;
@@ -16254,7 +15389,11 @@ async function openSlashMenu(inlineFilter?: string) {
     }
   }
   if (!slashDirectoryLoaded) {
-    slashDirectory = await Data.slashDirectory();
+    const directory = await Data.slashDirectory();
+    if (request !== slashRequest) {
+      return;
+    }
+    slashDirectory = directory;
     slashDirectoryLoaded = slashDirectory !== null;
   }
   renderSlashRows(inline ? inlineFilter : '');
@@ -16351,11 +15490,11 @@ function renderEffortChip() {
   const label = document.getElementById('composer-effort-label');
   const option = effortLevels.effortOption(composerEffort);
   if (label) {
-    label.textContent = option.label;
+    label.textContent = studioLabel(option.label);
   }
   if (button instanceof HTMLButtonElement) {
-    button.title = `Reasoning effort: ${option.label} — ${option.description}`;
-    button.setAttribute('aria-label', `Reasoning effort: ${option.label}`);
+    button.title = `${studioLabel('Reasoning effort')}: ${studioLabel(option.label)}`;
+    button.setAttribute('aria-label', button.title);
   }
 }
 
@@ -16404,35 +15543,35 @@ function openEffortMenu() {
   head.className = 'mp-effort-head';
   const headLabel = document.createElement('span');
   headLabel.className = 'mp-effort-head-label';
-  headLabel.textContent = 'Effort';
+  headLabel.textContent = studioLabel('Reasoning effort');
   const headValue = document.createElement('strong');
   headValue.className = 'mp-effort-head-value';
-  headValue.textContent = levels[currentIndex].label;
+  headValue.textContent = studioLabel(levels[currentIndex].label);
   const help = document.createElement('button');
   help.type = 'button';
   help.className = 'mp-effort-help';
-  help.setAttribute('aria-label', 'About effort');
-  help.setAttribute('title', levels[currentIndex].description);
+  help.setAttribute('aria-label', studioLabel('About effort'));
+  help.setAttribute('title', studioLabel(levels[currentIndex].description));
   help.innerHTML = menuGlyph('help');
   head.append(headLabel, headValue, help);
 
   const scale = document.createElement('div');
   scale.className = 'mp-effort-scale';
   const faster = document.createElement('span');
-  faster.textContent = 'Faster';
+  faster.textContent = studioLabel('Faster');
   const smarter = document.createElement('span');
-  smarter.textContent = 'Smarter';
+  smarter.textContent = studioLabel('Smarter');
   scale.append(faster, smarter);
 
   const track = document.createElement('div');
   track.className = 'mp-effort-track';
   track.setAttribute('role', 'slider');
   track.setAttribute('tabindex', '0');
-  track.setAttribute('aria-label', 'Reasoning effort');
+  track.setAttribute('aria-label', studioLabel('Reasoning effort'));
   track.setAttribute('aria-valuemin', '1');
   track.setAttribute('aria-valuemax', String(levels.length));
   track.setAttribute('aria-valuenow', String(currentIndex + 1));
-  track.setAttribute('aria-valuetext', levels[currentIndex].label);
+  track.setAttribute('aria-valuetext', studioLabel(levels[currentIndex].label));
   const fill = document.createElement('div');
   fill.className = 'mp-effort-fill';
   const thumb = document.createElement('div');
@@ -16465,10 +15604,10 @@ function openEffortMenu() {
     activeIndex = Math.max(0, Math.min(levels.length - 1, index));
     composerEffort = levels[activeIndex].value;
     paint(activeIndex);
-    headValue.textContent = levels[activeIndex].label;
-    help.setAttribute('title', levels[activeIndex].description);
+    headValue.textContent = studioLabel(levels[activeIndex].label);
+    help.setAttribute('title', studioLabel(levels[activeIndex].description));
     track.setAttribute('aria-valuenow', String(activeIndex + 1));
-    track.setAttribute('aria-valuetext', levels[activeIndex].label);
+    track.setAttribute('aria-valuetext', studioLabel(levels[activeIndex].label));
     renderEffortChip();
     persistEffort();
   };
@@ -16602,7 +15741,9 @@ function normalizedTaskContext(value: unknown): MagicPointerTaskContext | null {
     ) as MagicPointerTaskReference[];
     return {
       taskId,
-      sources: sources.filter(source => source.taskId === taskId),
+      sources: sources.filter(source => source.taskId === taskId &&
+        !(source.kind === 'capture' && source.origin === 'task-discovered' &&
+          source.identity.hwnd && !source.identity.absolutePath && source.sourceId.startsWith('window-'))),
       references,
       referenceRevision: Math.max(0, Number(raw.referenceRevision) || 0),
       permissionMode:
@@ -16685,7 +15826,7 @@ function taskSourceLabel(source: MagicPointerTaskSource): string {
   const role = referencesForSource(source.sourceId)
     .map(reference => `${reference.label} · ${reference.role}`)
     .join('，');
-  return [source.kind, source.origin, role].filter(Boolean).join(' · ');
+  return [studioLabel(source.kind), studioLabel(source.origin), role].filter(Boolean).join(' · ');
 }
 
 function selectTaskMaterial(sourceId: string) {
@@ -16771,16 +15912,12 @@ function renderTaskMaterials() {
   const references = referencesForSource(selected.sourceId);
   const title = document.createElement('strong');
   title.textContent = selected.title;
-  const sourceId = document.createElement('code');
-  sourceId.textContent = selected.sourceId;
   const scope = document.createElement('p');
   scope.textContent = studioT('materials.capabilities', {
     caps:
-      selected.capabilities.join(getStudioLanguage() === 'zh-CN' ? '、' : ', ') ||
+      selected.capabilities.map(studioLabel).join(getStudioLanguage() === 'zh-CN' ? '、' : ', ') ||
       studioT('common.none'),
   });
-  const provenance = document.createElement('pre');
-  provenance.textContent = JSON.stringify(selected.identity, null, 2);
   const referenceSummary = document.createElement('p');
   const referenceSeparator = getStudioLanguage() === 'zh-CN' ? '，' : ', ';
   referenceSummary.textContent = references.length
@@ -16794,7 +15931,7 @@ function renderTaskMaterials() {
           .join(referenceSeparator),
       })
     : studioT('materials.no_refs');
-  detail.replaceChildren(title, sourceId, scope, referenceSummary, provenance);
+  detail.replaceChildren(title, scope, referenceSummary);
   if (selected.identity.absolutePath && activeConversationId) {
     const conversationId = activeConversationId;
     const controls = document.createElement('div');
@@ -17001,9 +16138,10 @@ function renderPermissionChip() {
   const label = document.getElementById('composer-permission-label');
   const option = permPresets.optionOf(composerPreset);
   if (btn instanceof HTMLButtonElement) {
-    btn.title = [option?.description, option?.detail]
-      .filter(Boolean)
-      .join('\n');
+    btn.title = option
+      ? [option.value === 'custom' ? option.description : studioT('environment.permission_' + option.value),
+          option.detail && studioLabel(option.detail)].filter(Boolean).join('\n')
+      : '';
     const owner = windowNavigation.state().current;
     btn.disabled = Boolean(
       owner &&
@@ -17016,7 +16154,7 @@ function renderPermissionChip() {
     glyph.innerHTML = option ? permPresets.presetSvg(option) : '';
   }
   if (label) {
-    label.textContent = option?.label || composerPreset;
+    label.textContent = studioLabel(option?.label || composerPreset);
   }
 }
 
@@ -17098,7 +16236,7 @@ function openPermissionMenu() {
   }
   const heading = document.createElement('div');
   heading.className = 'mpw-perm-heading';
-  heading.textContent = 'Mode';
+  heading.textContent = studioLabel('Mode');
   const rows = permPresets.PRESETS.map(option => {
     const row = document.createElement('button');
     row.type = 'button';
@@ -17107,26 +16245,24 @@ function openPermissionMenu() {
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', String(selected));
     row.dataset.permValue = option.value;
-    if (option.detail) {
-      row.title = option.detail;
-    }
+    const description = studioT('environment.permission_' + option.value);
     if (option.shortcut) {
       row.dataset.permKey = option.shortcut;
     }
-    row.title = option.description;
+    row.title = option.detail ? description + '\n' + studioLabel(option.detail) : description;
     const text = document.createElement('span');
     text.className = 'mpw-perm-row-text';
     const name = document.createElement('span');
     name.className = 'mpw-perm-row-name';
-    name.textContent = option.label;
+    name.textContent = studioLabel(option.label);
     if (option.badge) {
       const badge = document.createElement('span');
       badge.className = 'mpw-perm-badge';
-      badge.textContent = option.badge;
+      badge.textContent = studioLabel(option.badge);
       name.appendChild(badge);
     }
     const desc = document.createElement('small');
-    desc.textContent = option.description;
+    desc.textContent = description;
     text.append(name, desc);
     row.append(text);
     const trail = document.createElement('span');
@@ -17134,7 +16270,7 @@ function openPermissionMenu() {
     if (option.action) {
       const action = document.createElement('span');
       action.className = 'mpw-perm-action';
-      action.textContent = option.action;
+      action.textContent = studioLabel(option.action);
       trail.appendChild(action);
     } else {
       if (selected) {
@@ -17174,13 +16310,13 @@ function confirmFullAccess() {
   overlay.className = 'mpw-perm-confirm';
   overlay.setAttribute('role', 'alertdialog');
   overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', confirmSpec.title);
+  overlay.setAttribute('aria-label', studioT('risk.title'));
   const card = document.createElement('div');
   card.className = 'mpw-perm-confirm-card';
   const title = document.createElement('b');
-  title.textContent = confirmSpec.title;
+  title.textContent = studioT('risk.title');
   const desc = document.createElement('p');
-  desc.textContent = confirmSpec.description;
+  desc.textContent = studioT('risk.description');
   const ackRow = document.createElement('label');
   ackRow.className = 'mpw-perm-confirm-ack';
   const box = document.createElement('input');
@@ -17314,6 +16450,13 @@ function renderPermissionAsk() {
   if (!host) {
     return;
   }
+  const dock = document.querySelector('.mpw-composer-stack');
+  const timeline = document.querySelector('#stream .mp-chat-flow');
+  if (timeline && pendingAskInput && !pendingPermissionAsk && pendingAskInput.kind !== 'artifact') {
+    if (host.parentElement !== timeline) timeline.append(host);
+  } else if (dock && host.parentElement !== dock) {
+    dock.prepend(host);
+  }
   const input = pendingPermissionAsk || pendingAskInput;
   if (!input) {
     pendingDailyWrapSources = null;
@@ -17333,84 +16476,7 @@ function renderPermissionAsk() {
   } else {
     pendingDailyWrapSources = null;
   }
-  const dock = document.querySelector('.mpw-composer-stack');
-  if (dock && host.parentElement !== dock) {
-    dock.prepend(host);
-  }
   host.dataset.mode = pendingPermissionAsk ? 'permission' : 'ask';
-  if (
-    productMode === 'learn' &&
-    !pendingPermissionAsk &&
-    pendingAskInput &&
-    pendingAskInput.kind !== 'artifact' &&
-    typeof LearnCheckinCard !== 'undefined'
-  ) {
-    const qs = pendingAskInput.questions || [];
-    const singleQ =
-      qs.length === 1
-        ? qs[0]
-        : qs.length === 0
-          ? {
-              question:
-                pendingAskInput.question || studioT('ask.default_question'),
-              options: (pendingAskInput.options || []).map(label => ({label})),
-              multiSelect: false,
-            }
-          : null;
-    if (singleQ && !singleQ.multiSelect && singleQ.options.length > 0) {
-      DecisionCard.clear(host);
-      host.hidden = false;
-      host.dataset.mode = 'ask';
-      const checkinNode = LearnCheckinCard.render(
-        {
-          id: key,
-          prompt: singleQ.question,
-          options: singleQ.options.map(opt => {
-            const desc =
-              'description' in opt && typeof opt.description === 'string'
-                ? opt.description
-                : '';
-            return {
-              label: opt.label,
-              ...(desc ? {description: desc} : {}),
-            };
-          }),
-          allowUnsure: true,
-          allowNote: true,
-        },
-        {
-          onSubmit: payload => {
-            void Data.learn
-              .recordCheckin({
-                courseId: activeLearnCourse?.id,
-                question: singleQ.question,
-                selectedIndex: payload.selectedIndex,
-                selectedLabel: payload.selectedLabel,
-                unsure: payload.unsure,
-                reasoningNote: payload.reasoningNote,
-              })
-              .then(res => {
-                if (res?.course) {
-                  activeLearnCourse = res.course as StudioLearnCourse;
-                  LearnStudyArtifact?.updateCourse(
-                    activeLearnCourse,
-                    activeLearnGraph,
-                  );
-                }
-              });
-            const answerText = payload.reasoningNote
-              ? `${payload.selectedLabel}（补充思路：${payload.reasoningNote}）`
-              : payload.selectedLabel;
-            void respondToPendingInput(conversationId, requestId, {
-              answers: {[singleQ.question]: answerText},
-            });
-          },
-        },
-      );
-      host.replaceChildren(checkinNode);
-      return;
-    }
-  }
   DecisionCard.render(
     host,
     {
@@ -17631,9 +16697,12 @@ function applyComposerPlaceholder(ta?: HTMLTextAreaElement | null) {
     return;
   }
   const home = !document.getElementById('studio-home')?.hidden;
-  const base = home ? COMPOSER_PLACEHOLDER_HOME : COMPOSER_PLACEHOLDER_THREAD;
-  textarea.placeholder =
-    !home && composerSuggestion ? composerSuggestion : base;
+  const base = studioLabel(home ? COMPOSER_PLACEHOLDER_HOME : COMPOSER_PLACEHOLDER_THREAD);
+  textarea.placeholder = desktopTaskReady
+    ? (getStudioLanguage() === 'zh-CN'
+      ? '描述要操作的应用、目标和完成条件…'
+      : 'Describe the app, task and desired result…')
+    : !home && composerSuggestion ? composerSuggestion : base;
   if (!home && composerSuggestion) {
     textarea.setAttribute(
       'aria-description',
@@ -17992,7 +17061,7 @@ function modelMoreRow(open: boolean): HTMLElement {
   row.setAttribute('aria-expanded', String(open));
   const label = document.createElement('span');
   label.className = 'mpw-model-name';
-  label.textContent = 'More models';
+  label.textContent = studioLabel('More models');
   row.appendChild(label);
   const chevron = document.createElement('span');
   chevron.className = 'mpw-model-chevron';
@@ -18021,7 +17090,7 @@ function modelMorePanel(
   const panel = document.createElement('div');
   panel.className = 'mpw-model-more-panel';
   panel.setAttribute('role', 'group');
-  panel.setAttribute('aria-label', 'More models');
+  panel.setAttribute('aria-label', studioLabel('More models'));
   for (const entry of entries) {
     const pinned = pins.includes(entry.key);
     const row = document.createElement('button');
@@ -18193,7 +17262,7 @@ function compactMenuItem(
   }
   const text = document.createElement('span');
   text.className = 'mp-compact-menu-label';
-  text.textContent = label;
+  text.textContent = studioLabel(label);
   row.append(text);
   if (trailing) {
     const key = document.createElement('kbd');
@@ -18207,7 +17276,7 @@ function compactMenuItem(
   return row;
 }
 
-function openAccountSubmenu(kind: string) {
+function openAccountSubmenu(kind: string, focus = true) {
   const menu = document.getElementById('account-submenu');
   const trigger = document.querySelector<HTMLElement>(
     `[data-account-command="${kind}"]`,
@@ -18215,54 +17284,54 @@ function openAccountSubmenu(kind: string) {
   if (!menu || !trigger) {
     return;
   }
-  const run = (command: string) => () => {
-    void executeAccountCommand(command);
-  };
-  const rows =
-    kind === 'language'
-      ? [
-          compactMenuItem(
-            'English',
-            '',
-            () => setStudioLanguage('en'),
-            getStudioLanguage() === 'en' ? '✓' : '',
-          ),
-          compactMenuItem(
-            '中文',
-            '',
-            () => setStudioLanguage('zh-CN'),
-            getStudioLanguage() === 'zh-CN' ? '✓' : '',
-          ),
-        ]
-      : [
-          compactMenuItem('About Magic Pointer', '', run('about')),
-          compactMenuItem('Documentation', '', run('help')),
-          compactMenuItem('Check for updates', '', run('updates')),
-          compactMenuItem('Keyboard shortcuts', '', run('shortcuts'), 'Ctrl+/'),
-        ];
+  if (!menu.hidden && menu.dataset.parentCommand === kind) {
+    if (focus) {
+      enterStudioMenu(menu);
+    }
+    return;
+  }
+  const rows = (['zh-CN', 'en'] as const).map(language => compactMenuItem(
+    language === 'en' ? 'English' : '中文', '',
+    () => setStudioLanguage(language), getStudioLanguage() === language ? '✓' : '',
+  ));
   menu.replaceChildren(...rows);
   menu.dataset.parentCommand = kind;
   menu.hidden = false;
   const rect = trigger.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(rect.right + 4, innerWidth - menu.offsetWidth - 8))}px`;
+  const side = rect.right + 4 + menu.offsetWidth <= innerWidth - 8
+    ? rect.right + 4 : rect.left - menu.offsetWidth - 4;
+  menu.style.left = `${Math.max(8, side)}px`;
   menu.style.top = `${Math.max(36, Math.min(rect.top, innerHeight - menu.offsetHeight - 8))}px`;
   document
     .querySelectorAll('[data-account-command][aria-haspopup]')
     .forEach(row => row.setAttribute('aria-expanded', String(row === trigger)));
-  enterStudioMenu(menu);
-}
-
-function setStudioLanguage(language: 'en' | 'zh-CN'): void {
-  applyStudioLanguage(language);
-  closeAccountMenu(true);
-  const view = shell.dataset.view || 'chat';
-  show(view);
-  if (view === 'chat' && activeConversationId) {
-    void openConversation(activeConversationId);
+  MenuAim.track(trigger, menu);
+  if (focus) {
+    enterStudioMenu(menu);
   }
 }
 
+function setStudioLanguage(language: 'en' | 'zh-CN'): void {
+  closeAccountMenu(true);
+  applyStudioLanguage(language);
+}
+
 window.addEventListener('mp:language-change', () => {
+  const view = shell.dataset.view || 'chat';
+  if (view !== 'chat') {
+    const current = windowNavigation.state().current;
+    show(view, current?.kind === 'project' ? current.id : undefined);
+  } else if (!activeConversationId) {
+    void renderStudioHome();
+  }
+  setDesktopTask(desktopTaskReady);
+  applyComposerPlaceholder();
+  renderProjectContext();
+  renderPermissionChip();
+  renderEffortChip();
+  renderComposerModel();
+  renderTaskMaterials();
+  void renderSidebar();
   renderTerminalLanguage();
   renderBrowserToolbarLanguage();
   if (inspectorState.open && activeInspectorTab === 'tasks') {
@@ -18271,7 +17340,7 @@ window.addEventListener('mp:language-change', () => {
   if (inspectorState.open) {
     renderInspectorTitle();
   }
-  if ((shell.dataset.view || 'chat') === 'chat' && activeConversationId) {
+  if (view === 'chat' && activeConversationId && !studioComposerBusy) {
     void openConversation(activeConversationId);
   }
 });
@@ -18279,13 +17348,6 @@ window.addEventListener('mp:language-change', () => {
 renderTerminalLanguage();
 renderBrowserToolbarLanguage();
 
-try {
-  applyStudioLanguage(
-    localStorage.getItem('mp:language:v1') === 'zh-CN' ? 'zh-CN' : 'en',
-  );
-} catch {
-  applyStudioLanguage('en');
-}
 
 function openSettingsPage(page: string) {
   show('settings');
@@ -18640,7 +17702,23 @@ if (chatLearnToggle) {
     }
   });
 }
+let desktopTaskReady = false;
+
+function setDesktopTask(enabled: boolean) {
+  desktopTaskReady = enabled;
+  const chip = document.getElementById('desktop-task-mode');
+  if (chip) {
+    chip.hidden = !enabled;
+    chip.textContent = getStudioLanguage() === 'zh-CN'
+      ? '仅本次代操作 · 可随时接管  ×'
+      : 'Control computer for this turn  ×';
+  }
+  applyComposerPlaceholder();
+}
+document.getElementById('desktop-task-mode')?.addEventListener('click', () => setDesktopTask(false));
+
 function toggleClickyCoachMode(): boolean {
+  setDesktopTask(false);
   guidedTourCoachActive = !guidedTourCoachActive;
   const toggleBtn = document.getElementById('chat-tour-toggle');
   toggleBtn?.setAttribute('aria-pressed', String(guidedTourCoachActive));
@@ -18658,13 +17736,13 @@ function toggleClickyCoachMode(): boolean {
   if (guidedTourCoachActive && textarea && !textarea.value.trim()) {
     textarea.placeholder =
       getStudioLanguage() === 'zh-CN'
-        ? '屏幕教练已开启：描述你想学的操作，AI 将用 Clicky 飞指光标一步步带你点…'
+        ? '屏幕带练已开启，描述想学的操作，我会逐步指给你看。'
         : 'Coach Tour on: ask how to do anything on screen and AI will point step-by-step…';
     textarea.focus();
   } else if (!guidedTourCoachActive) {
     void window.magicPointerDashboard?.guidedTour?.clear?.();
     if (textarea) {
-      textarea.placeholder = 'Type / for commands';
+      textarea.placeholder = studioLabel('Type / for commands');
     }
   }
   return guidedTourCoachActive;
@@ -18834,10 +17912,6 @@ async function startRealComputerUseAutopilot(
   const summaryLabel = isZh
     ? `执行屏幕导览（${steps.length} 步）`
     : `Run guided steps (${steps.length})`;
-  void window.magicPointerDashboard?.cuOverlay?.startAutopilot?.({
-    actionLabel: steps[0]?.label || (isZh ? 'AI 代操作' : 'Computer Use'),
-    steps,
-  });
   pendingAutopilotDispatch = {
     question: summaryLabel,
     computerUseMode: 'autopilot',
@@ -19785,12 +18859,6 @@ if (chatRecordDemoToggle) {
 
 window.magicPointerDashboard?.cuOverlay?.onEvent?.(ev => {
   const type = String(ev?.type || '');
-  if (type === 'takeover' || type === 'stop') {
-    if (activeConversationId) {
-      void Data.stopConversation(activeConversationId);
-    }
-    return;
-  }
   if (type === 'switch-coach') {
     if (!guidedTourCoachActive) {
       document.getElementById('chat-tour-toggle')?.click();
@@ -19907,10 +18975,22 @@ desktopPerceptionController = desktopPerceptionHost && globalThis.DesktopPercept
         }
         return res;
       },
-      setPaused: async paused => desktopPerceptionBridge
-        ? desktopPerceptionBridge.setPaused(paused)
+      setWiggleEnabled: async enabled => desktopPerceptionBridge
+        ? desktopPerceptionBridge.setWiggleEnabled(enabled)
         : {ok: false, error: 'Desktop pointing is unavailable in this window.'},
-      toggleClickyCoach: () => toggleClickyCoachMode(),
+      toggleDesktopTask: () => {
+        if (guidedTourCoachActive) {
+          toggleClickyCoachMode();
+        }
+        setDesktopTask(!desktopTaskReady);
+        closePerceptionPopover();
+        document.querySelector<HTMLTextAreaElement>('#composer-form textarea')?.focus();
+      },
+      desktopTaskReady: () => desktopTaskReady,
+      toggleClickyCoach: () => {
+        closePerceptionPopover();
+        return toggleClickyCoachMode();
+      },
       isClickyCoachActive: () => guidedTourCoachActive,
       toggleDemoRecord: () => {
         const on = toggleDemoRecordMode();
@@ -21392,6 +20472,20 @@ document.querySelectorAll('form.mpw-input-form').forEach(form => {
       textarea?.focus();
       return;
     }
+    if (!studioComposerBusy && !hasReplyComment && !autopilotOverride &&
+        /^(?:请|帮我|打开|进入|启动|开启|使用|\s)*(?:CU|computer[ _-]*use|协同桌面|第二桌面)[。！!\s]*$/i.test(rawQuestion)) {
+      textarea.value = '';
+      textarea.dispatchEvent(new Event('input', {bubbles: true}));
+      setInspector(true, 'cu-desktop');
+      if (/第二桌面|协同桌面/.test(rawQuestion)) {
+        document.getElementById('cu-desktop-start-btn')?.click();
+      } else {
+        if (guidedTourCoachActive) toggleClickyCoachMode();
+        setDesktopTask(true);
+      }
+      textarea.focus();
+      return;
+    }
     const baseQuestion =
       !studioComposerBusy && typeof LearnTree !== 'undefined'
         ? LearnTree.formatQuestionWithMainLemmas(rawQuestion)
@@ -21405,6 +20499,11 @@ document.querySelectorAll('form.mpw-input-form').forEach(form => {
       clearComposerReplyQuotes();
       await steerActiveConversation(question, textarea);
       return;
+    }
+    const requestedControl = /^(?:请|帮我|使用|用|开启|启动|打开|\s)*(?:computer[ _-]*use|cu\b|电脑代操作|替我操作电脑)(?:[：:,，\s]*)(?=打开|点|查|进入|找到|选择|切换|操作|启动|搜索|open\b|click\b)/i.test(rawQuestion);
+    const operateDesktop = desktopTaskReady || Boolean(autopilotOverride) || requestedControl;
+    if (desktopTaskReady) {
+      setDesktopTask(false);
     }
     clearComposerReplyQuotes();
 
@@ -21566,15 +20665,15 @@ document.querySelectorAll('form.mpw-input-form').forEach(form => {
         latestCapturedScreenEvidence = null;
         renderCapturedEvidenceBar();
       }
+      if (operateDesktop) {
+        await window.magicPointerDashboard?.cuOverlay?.startAutopilot?.({
+          actionLabel: getStudioLanguage() === 'zh-CN' ? '正在观察当前桌面' : 'Observing desktop',
+          steps: autopilotOverride?.guidedTourSteps,
+        });
+      }
       const response = await Data.sendConversation({
         conversationId,
-        workMode: autopilotOverride
-          ? 'code'
-          : activeConversationRecord?.workMode === 'code'
-            ? 'code'
-            : productMode === 'design'
-              ? 'design'
-              : 'learn',
+        workMode: activeConversationRecord?.workMode === 'code' ? 'code' : 'learn',
         question,
         permissionPreset,
         requestId,
@@ -21591,18 +20690,13 @@ document.querySelectorAll('form.mpw-input-form').forEach(form => {
         modelSelection: navigationDraft.modelSelection,
         branch: navigationDraft.branch,
         worktree: navigationDraft.worktree,
-        coachMode: guidedTourCoachActive,
+        coachMode: guidedTourCoachActive && !operateDesktop,
         ...(capturedToken ? {selectionSessionToken: capturedToken} : {}),
-        ...(autopilotOverride
-          ? {
-              computerUseMode: autopilotOverride.computerUseMode,
-              guidedTourSteps: autopilotOverride.guidedTourSteps,
-            }
-          : {}),
+        ...(operateDesktop ? {
+          computerUseMode: 'autopilot' as const,
+          guidedTourSteps: autopilotOverride?.guidedTourSteps,
+        } : {}),
       });
-      if (autopilotOverride) {
-        void window.magicPointerDashboard?.cuOverlay?.stop?.();
-      }
       if (response?.conversationId) {
         acceptSubmissionNavigation(requestId, String(response.conversationId));
       }
@@ -21707,6 +20801,12 @@ document.querySelectorAll('form.mpw-input-form').forEach(form => {
         return;
       }
       setComposerSettledState(awaiting.awaitingUserInput ? 'idle' : 'success');
+      const destination = response.command as {type?: string; resourceId?: string} | undefined;
+      if (destination?.type === 'resources' && resourceLibraryUi) {
+        show('resources');
+        await resourceLibraryUi.openSaved(destination.resourceId);
+        return;
+      }
       if (!awaiting.awaitingUserInput) {
         void refreshComposerSuggestion(
           activeConversationTurns,
@@ -21769,6 +20869,9 @@ document.querySelectorAll('form.mpw-input-form').forEach(form => {
       fitComposer(textarea);
       setComposerSettledState('error');
     } finally {
+      if (operateDesktop) {
+        void window.magicPointerDashboard?.cuOverlay?.stop?.();
+      }
       navigationSubmissions.delete(requestId);
       if (pendingConversation === submittedConversation) {
         detachPendingConversation();
@@ -21778,13 +20881,9 @@ document.querySelectorAll('form.mpw-input-form').forEach(form => {
   });
 });
 
-async function boot(initialView: string) {
-  const generation = conversationOpenGeneration;
+function boot(initialView: string) {
   void refreshComposerModel();
-  await renderSidebar();
-  if (generation !== conversationOpenGeneration) {
-    return;
-  }
+  void renderSidebar();
   if (initialView !== 'chat') {
     show(initialView);
     return;
@@ -21809,6 +20908,7 @@ function detachPendingConversation() {
 }
 
 function startNewChat(draftId?: string) {
+  setDesktopTask(false);
   const viewChatEl = document.getElementById('view-chat');
   if (viewChatEl) {
     viewChatEl.dataset.hasMessages = 'false';
@@ -21880,7 +20980,7 @@ function startNewChat(draftId?: string) {
     .forEach(n => n.classList.remove('is-on'));
   const title = document.getElementById('chat-title');
   if (title) {
-    title.textContent = 'New chat';
+    title.textContent = studioLabel('New chat');
   }
   projectEnvironment = null;
   renderProjectContext();
@@ -22061,7 +21161,7 @@ document.addEventListener('mouseout', e => {
 const initialView = studioShell.normalizeView(
   new URLSearchParams(location.search).get('view'),
 );
-void boot(initialView === 'design' ? 'chat' : initialView);
+boot(initialView === 'design' ? 'chat' : initialView);
 
 let conversationChangeRaf: number | null = null;
 Data.onChange(change => {
@@ -22091,6 +21191,9 @@ Data.onChange(change => {
 });
 
 function refreshStashSummaries() {
+  if (shell?.dataset.view !== 'stash') {
+    return;
+  }
   const world = document.getElementById('canvas-world');
   if (!world) {
     return;

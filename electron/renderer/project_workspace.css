@@ -1,3 +1,7 @@
+.mp-course-home { margin-bottom: 26px; }
+.mp-course-home h2 { margin: 0; font-size: 18px; }
+.mp-course-home p { margin: 8px 0 16px; color: var(--mp-text-secondary); line-height: 1.6; }
+.mp-course-home > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .mp-project-workspace {
   max-width: 1040px;
   margin-inline: auto;

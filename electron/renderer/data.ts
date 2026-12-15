@@ -150,82 +150,6 @@ declare global {
     effort?: string;
   }
 
-  interface ProjectsMaAvailableModel {
-    model: string;
-    label: string;
-    provider?: string;
-    profileId?: string;
-    active?: boolean;
-  }
-
-  interface ProjectsMaModelContext {
-    defaultModel: string;
-    coordinatorModel?: string;
-    coordinatorEffort?: string;
-    workerModel?: string;
-    workerEffort?: string;
-    availableModels: ProjectsMaAvailableModel[];
-  }
-
-  interface ProjectsMaActiveRun {
-    running: boolean;
-    startedAt?: number;
-    answer?: string;
-    thinking?: string;
-    trajectory?: Array<Record<string, unknown>>;
-    stopped?: boolean;
-    error?: string;
-    retryNotice?: string;
-    queuedCount?: number;
-  }
-
-  interface ProjectsMaThreadMessage {
-    id: string;
-    threadId?: string;
-    author: 'user' | 'coordinator' | 'worker' | 'system';
-    text: string;
-    timestamp: number;
-    sessionId?: string;
-    viewerMentioned?: boolean;
-    routeFromOverview?: boolean;
-  }
-
-  interface ProjectsMaEvent {
-    projectId?: string;
-    threadId?: string;
-    type?: string;
-    running?: boolean;
-    startedAt?: number;
-    answer?: string;
-    thinking?: string;
-    trajectory?: Array<Record<string, unknown>>;
-    retryNotice?: string;
-    queuedCount?: number;
-    ok?: boolean;
-    error?: string;
-    stopped?: boolean;
-    [key: string]: any;
-  }
-
-  interface ProjectsMaOverviewState {
-    project: Record<string, any>;
-    threads: Array<Record<string, any> & {messages?: ProjectsMaThreadMessage[]}>;
-    timeline: Array<Record<string, any>>;
-    decisions: Array<Record<string, any>>;
-    artifacts: Array<Record<string, any>>;
-    recap?: Record<string, any> | null;
-    statusPageHtml?: string;
-    sections?: Record<string, any>;
-    files?: Array<Record<string, any>>;
-    memory?: Record<string, any>;
-    workers?: Array<Record<string, any>>;
-    activeRun?: ProjectsMaActiveRun | null;
-    activeRuns?: Record<string, ProjectsMaActiveRun>;
-    userName?: string;
-    modelContext?: ProjectsMaModelContext;
-    [key: string]: any;
-  }
-
   interface MagicPointerLiveProgress {
     answer?: string;
     thinking?: string;
@@ -992,6 +916,7 @@ declare global {
       status(): Promise<DesktopPerceptionStatus>;
       activate(): Promise<{ok: boolean; error?: string; state?: string}>;
       setPaused(paused: boolean): Promise<{ok: boolean; error?: string}>;
+      setWiggleEnabled(enabled: boolean): Promise<{ok: boolean; error?: string}>;
       onChanged(callback: (status: DesktopPerceptionStatus) => void): () => void;
       onCaptured?(callback: (payload: Record<string, unknown>) => void): () => void;
     };
@@ -1117,6 +1042,10 @@ declare global {
     connectModel?(input: import('../model_connection').ModelConnectionInput): Promise<import('../model_connection').ModelConnectionResponse>;
     testModelConnection?(input: import('../model_connection').ModelConnectionInput): Promise<import('../model_connection').ModelConnectionResponse>;
     listModelConnectionModels?(input: import('../model_connection').ModelConnectionInput): Promise<{ok: boolean; models?: Array<{id: string; name?: string}>; error?: string}>;
+    discoverLocalModels?(): Promise<{ok: boolean; sources?: Array<import('../local_model_discovery').DiscoveredModelSource>; presets?: ReadonlyArray<import('../local_model_discovery').ModelProviderPreset>; error?: string}>;
+    quickConnectModel?(input: {sourceRef?: string; sourceRefs?: string[]; makeDefault?: boolean}): Promise<import('../model_connection').ModelConnectionResponse>;
+    removeModelConnection?(profileId: string): Promise<import('../model_connection').ModelConnectionResponse>;
+    setDefaultModelConnection?(profileId: string): Promise<import('../model_connection').ModelConnectionResponse>;
     modelsCatalog?(options?: {refresh?: boolean}): Promise<{
       ok?: boolean;
       catalog?: MagicPointerModelCatalog;
@@ -1138,6 +1067,7 @@ declare global {
       error?: string;
     }>;
     projects?: {
+      studyHome(key: string): Promise<{ok: boolean; id?: string; error?: string}>;
       create(input: {
         name: string;
         description?: string;
@@ -1546,114 +1476,6 @@ declare global {
       }): Promise<Record<string, any>>;
       onChanged?(cb: (payload?: Record<string, any>) => void): () => void;
     };
-    projectsMa?: {
-      getOverviewState(payload: {
-        projectId: string;
-        projectRoot?: string;
-      }): Promise<{
-        ok?: boolean;
-        state?: ProjectsMaOverviewState;
-        error?: string;
-        [key: string]: any;
-      }>;
-      getSidebarBadges(): Promise<Record<string, any>>;
-      sendGoal(payload: {
-        projectId: string;
-        projectRoot?: string;
-        text: string;
-      }): Promise<Record<string, any>>;
-      startThread(payload: {
-        projectId: string;
-        projectRoot?: string;
-        title?: string;
-        prompt: string;
-        useWorktree?: boolean;
-      }): Promise<Record<string, any>>;
-      messageThread(payload: {
-        projectId: string;
-        threadId: string;
-        text: string;
-      }): Promise<Record<string, any>>;
-      resolveThread(payload: {
-        projectId: string;
-        threadId: string;
-        resolved: boolean;
-      }): Promise<Record<string, any>>;
-      remindThread(payload: {
-        projectId: string;
-        threadId: string;
-        remindAt: number;
-      }): Promise<Record<string, any>>;
-      answerDecision(payload: {
-        projectId: string;
-        decisionId: string;
-        optionIndex: number;
-      }): Promise<Record<string, any>>;
-      withdrawDecision(payload: {
-        projectId: string;
-        decisionId: string;
-      }): Promise<Record<string, any>>;
-      readFile(payload: {
-        projectId: string;
-        path: string;
-      }): Promise<Record<string, any>>;
-      writeFile(payload: {
-        projectId: string;
-        path: string;
-        content: string;
-        overwrite?: boolean;
-        keepBoth?: boolean;
-      }): Promise<Record<string, any>>;
-      deleteFile(payload: {
-        projectId: string;
-        path: string;
-      }): Promise<Record<string, any>>;
-      readMemory(payload: {
-        projectId: string;
-        path?: string;
-      }): Promise<Record<string, any>>;
-      writeMemory(payload: {
-        projectId: string;
-        path: string;
-        content: string;
-        expectedSha256: string;
-      }): Promise<Record<string, any>>;
-      updateSections(payload: {
-        projectId: string;
-        hiddenIds?: string[];
-        order?: string[];
-        expectedVersion: number;
-      }): Promise<Record<string, any>>;
-      dismissRecap(payload: {projectId: string}): Promise<Record<string, any>>;
-      togglePinArtifact(payload: {
-        projectId: string;
-        artifactId: string;
-        pinned: boolean;
-      }): Promise<Record<string, any>>;
-      inspectDiff(payload: {
-        projectId: string;
-        threadId: string;
-      }): Promise<Record<string, any>>;
-      mergeWorktree(payload: {
-        projectId: string;
-        threadId: string;
-      }): Promise<Record<string, any>>;
-      discardThread(payload: {
-        projectId: string;
-        threadId: string;
-      }): Promise<Record<string, any>>;
-      updateConfig(payload: {
-        projectId: string;
-        projectRoot?: string;
-        patch?: Record<string, unknown>;
-        config?: Record<string, unknown>;
-      }): Promise<Record<string, any>>;
-      stopRun?(payload: {
-        projectId: string;
-        threadId?: string;
-      }): Promise<Record<string, any>>;
-      onEvent?(cb: (payload?: ProjectsMaEvent) => void): () => void;
-    };
     stash: {
       list(): Promise<MagicPointerStashBurst[]>;
       addNote?(payload: Record<string, unknown>): Promise<Record<string, any>>;
@@ -1668,7 +1490,7 @@ declare global {
       ): Promise<Record<string, any>>;
       remove?(id: unknown): Promise<Record<string, any>>;
       describe?(src: unknown): Promise<{ok?: boolean; summary?: string}>;
-      onEntry?(cb: () => void): void;
+      onEntry?(cb: (notice?: unknown) => void): void;
     };
     onShow?(cb: (payload: Record<string, unknown>) => void): void;
     onCardPatch?(cb: (payload: MagicPointerCardPatchPayload) => void): void;
@@ -1836,114 +1658,7 @@ declare global {
       boardFile?: string;
     }): Promise<Record<string, any>>;
     onDesignChanged(cb: (payload?: Record<string, any>) => void): () => void;
-    projectsMaGetOverviewState(payload: {
-      projectId: string;
-      projectRoot?: string;
-    }): Promise<{
-      ok?: boolean;
-      state?: ProjectsMaOverviewState;
-      error?: string;
-      [key: string]: any;
-    }>;
-    projectsMaSidebarBadges(): Promise<Record<string, any>>;
-    projectsMaSendGoal(payload: {
-      projectId: string;
-      projectRoot?: string;
-      text: string;
-    }): Promise<Record<string, any>>;
-    projectsMaStartThread(payload: {
-      projectId: string;
-      projectRoot?: string;
-      title?: string;
-      prompt: string;
-      useWorktree?: boolean;
-    }): Promise<Record<string, any>>;
-    projectsMaMessageThread(payload: {
-      projectId: string;
-      threadId: string;
-      text: string;
-    }): Promise<Record<string, any>>;
-    projectsMaResolveThread(payload: {
-      projectId: string;
-      threadId: string;
-      resolved: boolean;
-    }): Promise<Record<string, any>>;
-    projectsMaRemindThread(payload: {
-      projectId: string;
-      threadId: string;
-      remindAt: number;
-    }): Promise<Record<string, any>>;
-    projectsMaAnswerDecision(payload: {
-      projectId: string;
-      decisionId: string;
-      optionIndex: number;
-    }): Promise<Record<string, any>>;
-    projectsMaWithdrawDecision(payload: {
-      projectId: string;
-      decisionId: string;
-    }): Promise<Record<string, any>>;
-    projectsMaReadFile(payload: {
-      projectId: string;
-      path: string;
-    }): Promise<Record<string, any>>;
-    projectsMaWriteFile(payload: {
-      projectId: string;
-      path: string;
-      content: string;
-      overwrite?: boolean;
-      keepBoth?: boolean;
-    }): Promise<Record<string, any>>;
-    projectsMaDeleteFile(payload: {
-      projectId: string;
-      path: string;
-    }): Promise<Record<string, any>>;
-    projectsMaReadMemory(payload: {
-      projectId: string;
-      path?: string;
-    }): Promise<Record<string, any>>;
-    projectsMaWriteMemory(payload: {
-      projectId: string;
-      path: string;
-      content: string;
-      expectedSha256: string;
-    }): Promise<Record<string, any>>;
-    projectsMaUpdateSections(payload: {
-      projectId: string;
-      hiddenIds?: string[];
-      order?: string[];
-      expectedVersion: number;
-    }): Promise<Record<string, any>>;
-    projectsMaDismissRecap(payload: {
-      projectId: string;
-    }): Promise<Record<string, any>>;
-    projectsMaTogglePinArtifact(payload: {
-      projectId: string;
-      artifactId: string;
-      pinned: boolean;
-    }): Promise<Record<string, any>>;
-    projectsMaInspectDiff(payload: {
-      projectId: string;
-      threadId: string;
-    }): Promise<Record<string, any>>;
-    projectsMaMergeWorktree(payload: {
-      projectId: string;
-      threadId: string;
-    }): Promise<Record<string, any>>;
-    projectsMaDiscardThread(payload: {
-      projectId: string;
-      threadId: string;
-    }): Promise<Record<string, any>>;
-    projectsMaUpdateConfig(payload: {
-      projectId: string;
-      projectRoot?: string;
-      patch?: Record<string, unknown>;
-      config?: Record<string, unknown>;
-    }): Promise<Record<string, any>>;
-    projectsMaStopRun(payload: {
-      projectId: string;
-      threadId?: string;
-    }): Promise<Record<string, any>>;
-    onProjectsMaEvent(cb: (payload?: ProjectsMaEvent) => void): () => void;
+    openStudyHome(key: string): Promise<{ok: boolean; id?: string; error?: string}>;
     updateProject(
       root: string,
       patch: MagicPointerProjectPatch,
@@ -2563,6 +2278,21 @@ const bridge = (): MagicPointerDashboardApi | null =>
   window.magicPointerDashboard || null;
 const hasBridge = () => Boolean(bridge()?.conversations);
 
+let cachedProjectsEntry: {at: number; value: MagicPointerProject[]} | null = null;
+let pendingProjectsRequest: Promise<MagicPointerProject[]> | null = null;
+let cachedConversationsEntry: {
+  at: number;
+  value: MagicPointerConversationSummary[];
+} | null = null;
+let pendingConversationsRequest: Promise<MagicPointerConversationSummary[]> | null =
+  null;
+const BOOT_COALESCE_TTL_MS = 450;
+
+function invalidateReadCaches(): void {
+  cachedProjectsEntry = null;
+  cachedConversationsEntry = null;
+}
+
 // classic-script 全局 API，被 overlay/stage/settings 等以 global 方式消费。
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const Data: MagicPointerDataApi = {
@@ -2572,11 +2302,30 @@ const Data: MagicPointerDataApi = {
     if (!hasBridge()) {
       return [];
     }
-    const projects = await bridge()!.projects?.list?.();
-    return Array.isArray(projects) ? projects : [];
+    const now = Date.now();
+    if (
+      cachedProjectsEntry &&
+      now - cachedProjectsEntry.at < BOOT_COALESCE_TTL_MS
+    ) {
+      return cachedProjectsEntry.value;
+    }
+    if (!pendingProjectsRequest) {
+      pendingProjectsRequest = (async () => {
+        try {
+          const projects = await bridge()!.projects?.list?.();
+          const list = Array.isArray(projects) ? projects : [];
+          cachedProjectsEntry = {at: Date.now(), value: list};
+          return list;
+        } finally {
+          pendingProjectsRequest = null;
+        }
+      })();
+    }
+    return pendingProjectsRequest;
   },
 
   async updateProject(root: string, patch: MagicPointerProjectPatch) {
+    invalidateReadCaches();
     const projects = bridge()?.projects;
     if (!projects?.update) {
       return {ok: false, error: 'Project settings are unavailable.'};
@@ -2894,8 +2643,26 @@ const Data: MagicPointerDataApi = {
     if (!hasBridge()) {
       return [];
     }
-    const list = await bridge()!.conversations.list();
-    return Array.isArray(list) ? list : [];
+    const now = Date.now();
+    if (
+      cachedConversationsEntry &&
+      now - cachedConversationsEntry.at < BOOT_COALESCE_TTL_MS
+    ) {
+      return cachedConversationsEntry.value;
+    }
+    if (!pendingConversationsRequest) {
+      pendingConversationsRequest = (async () => {
+        try {
+          const list = await bridge()!.conversations.list();
+          const normalized = Array.isArray(list) ? list : [];
+          cachedConversationsEntry = {at: Date.now(), value: normalized};
+          return normalized;
+        } finally {
+          pendingConversationsRequest = null;
+        }
+      })();
+    }
+    return pendingConversationsRequest;
   },
 
   async conversationStats(): Promise<MagicPointerHomeStats | null> {
@@ -3716,273 +3483,12 @@ const Data: MagicPointerDataApi = {
     return fn(cb);
   },
 
-  async projectsMaGetOverviewState(payload: {
-    projectId: string;
-    projectRoot?: string;
-  }): Promise<{
-    ok?: boolean;
-    state?: ProjectsMaOverviewState;
-    error?: string;
-    [key: string]: any;
-  }> {
-    const fn = bridge()?.projectsMa?.getOverviewState;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
+  async openStudyHome(key) {
+    const projects = bridge()?.projects;
+    if (!projects) {
+      return {ok: false, error: '课程目录不可用'};
     }
-    return fn(payload);
-  },
-
-  async projectsMaSidebarBadges(): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.getSidebarBadges;
-    if (!fn) {
-      return {ok: true, badges: {}};
-    }
-    return fn();
-  },
-
-  async projectsMaSendGoal(payload: {
-    projectId: string;
-    projectRoot?: string;
-    text: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.sendGoal;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaStartThread(payload: {
-    projectId: string;
-    projectRoot?: string;
-    title?: string;
-    prompt: string;
-    useWorktree?: boolean;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.startThread;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaMessageThread(payload: {
-    projectId: string;
-    threadId: string;
-    text: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.messageThread;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaResolveThread(payload: {
-    projectId: string;
-    threadId: string;
-    resolved: boolean;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.resolveThread;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaRemindThread(payload: {
-    projectId: string;
-    threadId: string;
-    remindAt: number;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.remindThread;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaAnswerDecision(payload: {
-    projectId: string;
-    decisionId: string;
-    optionIndex: number;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.answerDecision;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaWithdrawDecision(payload: {
-    projectId: string;
-    decisionId: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.withdrawDecision;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaReadFile(payload: {
-    projectId: string;
-    path: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.readFile;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaWriteFile(payload: {
-    projectId: string;
-    path: string;
-    content: string;
-    overwrite?: boolean;
-    keepBoth?: boolean;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.writeFile;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaDeleteFile(payload: {
-    projectId: string;
-    path: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.deleteFile;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaReadMemory(payload: {
-    projectId: string;
-    path?: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.readMemory;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaWriteMemory(payload: {
-    projectId: string;
-    path: string;
-    content: string;
-    expectedSha256: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.writeMemory;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaUpdateSections(payload: {
-    projectId: string;
-    hiddenIds?: string[];
-    order?: string[];
-    expectedVersion: number;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.updateSections;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaDismissRecap(payload: {
-    projectId: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.dismissRecap;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaTogglePinArtifact(payload: {
-    projectId: string;
-    artifactId: string;
-    pinned: boolean;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.togglePinArtifact;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaInspectDiff(payload: {
-    projectId: string;
-    threadId: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.inspectDiff;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaMergeWorktree(payload: {
-    projectId: string;
-    threadId: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.mergeWorktree;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaDiscardThread(payload: {
-    projectId: string;
-    threadId: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.discardThread;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaUpdateConfig(payload: {
-    projectId: string;
-    projectRoot?: string;
-    patch?: Record<string, unknown>;
-    config?: Record<string, unknown>;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.updateConfig;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  async projectsMaStopRun(payload: {
-    projectId: string;
-    threadId?: string;
-  }): Promise<Record<string, any>> {
-    const fn = bridge()?.projectsMa?.stopRun;
-    if (!fn) {
-      return {ok: false, error: 'Projects multi-agent bridge unavailable.'};
-    }
-    return fn(payload);
-  },
-
-  onProjectsMaEvent(cb: (payload?: ProjectsMaEvent) => void): () => void {
-    const fn = bridge()?.projectsMa?.onEvent;
-    if (!fn) {
-      return () => {};
-    }
-    return fn(cb);
+    return projects.studyHome(key);
   },
 
   learn: {
@@ -4063,7 +3569,10 @@ const Data: MagicPointerDataApi = {
   },
 
   onChange(callback: (change?: MagicPointerConversationChange) => void) {
-    bridge()?.conversations?.onTurn?.(change => callback(change));
+    bridge()?.conversations?.onTurn?.(change => {
+      invalidateReadCaches();
+      callback(change);
+    });
     bridge()?.stash?.onEntry?.(() => callback());
   },
 };

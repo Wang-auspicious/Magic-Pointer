@@ -82,6 +82,7 @@ test('project task dispatch journals exact versions and accepts bounded handoffs
   let payload: any;
   let callbacks: any;
   let sequence = 0;
+  let organizationRefreshes = 0;
   let dispatched: () => void = () => {};
   const nextDispatch = () => new Promise<void>(resolve => { dispatched = resolve; });
   const context = {
@@ -114,6 +115,9 @@ test('project task dispatch journals exact versions and accepts bounded handoffs
     activeModelRuntimeConfig: (selection?: {model: string}) => ({model: selection?.model || 'fixture'}),
     resolveModelConfig: (value: unknown) => value,
     stashBaseDir: () => stash.baseDir,
+    activeKnowledgeVaultDir: () => baseDir,
+    scheduleLibraryOrganization: () => { organizationRefreshes++; },
+    generateAutoConversationTitle: async () => {},
     figmaRuntime: {clientConfigurations: () => []},
     conversations: () => store,
     restoreConversationContext: async (conversation: any) => conversation,
@@ -182,6 +186,7 @@ test('project task dispatch journals exact versions and accepts bounded handoffs
     assert.equal(store.get(conversation.id)!.turns!.at(-1)!.request!.executionWorkspaceRoot, executionRoot);
     assert.equal(payload.permissionPreset, 'read-only', 'new project tasks inherit the accepted environment at the main dispatch boundary');
     assert.equal(payload.modelRuntime.model, 'environment-model');
+    assert.ok(organizationRefreshes > 0, 'new project conversations refresh suggested resources');
     assert.equal(payload.effort, 'low');
     assert.deepEqual(payload.additionalFolders, [additionalFolder]);
     const secondDispatch = nextDispatch();

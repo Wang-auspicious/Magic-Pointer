@@ -1,5 +1,6 @@
 'use strict';
 
+import type {Stats} from 'node:fs';
 import {createProjectStore} from './project_store';
 import {handoffReceipts} from './resource_handoff';
 import {settleCompactions} from './compaction_status';
@@ -193,6 +194,7 @@ function normalizeWorkMode(value: unknown): WorkMode {
 
 interface Conversation {
   workMode?: WorkMode;
+  studyHome?: boolean;
   id: string;
   objectKey: string;
   title: string;
@@ -260,6 +262,7 @@ interface TurnInput {
 
 interface ConversationStoreOptions {
   baseDir: string;
+  onProjectsChanged?: () => void;
   now?: () => number;
   deferPersist?: boolean;
   persistDebounceMs?: number;
@@ -414,16 +417,153 @@ function createConversationStore(
     now = () => Date.now(),
     deferPersist = false,
     persistDebounceMs = CONVERSATION_PERSIST_DEBOUNCE_MS,
+    onProjectsChanged,
     onPersistError = () => {},
   }: ConversationStoreOptions = {
     baseDir: '',
   },
 ) {
   const file = path.join(baseDir, 'conversations.json');
-  const projectStore = createProjectStore({baseDir, now});
+  const indexFile = path.join(baseDir, 'conversations.index.json');
+  const projectStore = createProjectStore({baseDir, now, onChange: onProjectsChanged});
   let items: Conversation[] | null = null;
   let dirty = false;
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  interface ConversationIndexCache {
+    version: 1;
+    sourceSize: number;
+    sourceMtimeMs: number;
+    summaries: Array<ReturnType<typeof summarizeConversation>>;
+    projectSources: Array<{
+      workspaceRoot?: string;
+      projectId?: string;
+      createdAt: number;
+      updatedAt: number;
+    }>;
+    statsInputs: Array<{
+      id: string;
+      createdAt: number;
+      updatedAt: number;
+      turns: Array<{
+        at?: unknown;
+        modelId?: unknown;
+        question: string;
+        answer: string;
+        modelUsage?: Record<string, number>;
+      }>;
+    }>;
+  }
+  let indexCache: ConversationIndexCache | null = null;
+
+  function summarizeConversation(c: Conversation) {
+    return {
+      id: c.id,
+      workMode: c.workMode || 'code',
+      studyHome: c.studyHome === true,
+      title: c.title,
+      subtitle: c.subtitle,
+      object: c.object,
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+      workspaceRoot: c.workspaceRoot || '',
+      additionalFolders: [...(c.additionalFolders || [])],
+      modelSelection: c.modelSelection ? {...c.modelSelection} : undefined,
+      projectId:
+        c.projectId ?? projectStore.get(c.workspaceRoot || '')?.id ?? '',
+      agentSessionId: c.agentSessionId || '',
+      hasPendingWork: c.hasPendingWork === true,
+      lastOutcome: c.turns?.at(-1)?.outcome || '',
+      lastFailed: c.turns?.at(-1)?.failed === true,
+      lastPendingInputKind: c.turns?.at(-1)?.pendingInput?.kind || '',
+      taskContext: sanitizeTaskContext(c.taskContext),
+      permissionGrants: Array.isArray(c.permissionGrants)
+        ? c.permissionGrants
+        : [],
+      permissionDenials: Array.isArray(c.permissionDenials)
+        ? c.permissionDenials
+        : [],
+      turns: (c.turns || []).length,
+      outcomes: [
+        ...new Set((c.turns || []).map(t => t.outcome).filter(Boolean)),
+      ],
+    };
+  }
+
+  function buildIndexPayload(
+    conversations: Conversation[],
+    stat: Stats,
+  ): ConversationIndexCache {
+    return {
+      version: 1,
+      sourceSize: stat.size,
+      sourceMtimeMs: stat.mtimeMs,
+      summaries: conversations.map(summarizeConversation),
+      projectSources: conversations.map(c => ({
+        workspaceRoot: c.workspaceRoot,
+        projectId: c.projectId,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+      })),
+      statsInputs: conversations.map(c => ({
+        id: c.id,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+        turns: (c.turns || []).map(t => ({
+          at: t.at,
+          modelId: t.modelId,
+          question: String(t.question ?? '').trim() ? '1' : '',
+          answer: String(t.answer ?? '').trim() ? '1' : '',
+          ...(t.modelUsage ? {modelUsage: t.modelUsage} : {}),
+        })),
+      })),
+    };
+  }
+
+  function tryWriteIndex(conversations: Conversation[]): void {
+    try {
+      const stat = fs.statSync(file);
+      const next = buildIndexPayload(conversations, stat);
+      indexCache = next;
+      const tmp = `${indexFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(next), 'utf8');
+      fs.renameSync(tmp, indexFile);
+    } catch {
+      // Sidecar index is best-effort acceleration only.
+    }
+  }
+
+  function tryLoadIndex(): ConversationIndexCache | null {
+    if (items !== null) {
+      return null;
+    }
+    try {
+      const sourceStat = fs.statSync(file);
+      if (
+        indexCache &&
+        indexCache.sourceSize === sourceStat.size &&
+        Math.abs(indexCache.sourceMtimeMs - sourceStat.mtimeMs) < 1
+      ) {
+        return indexCache;
+      }
+      const raw = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
+      if (
+        raw &&
+        raw.version === 1 &&
+        raw.sourceSize === sourceStat.size &&
+        Math.abs(Number(raw.sourceMtimeMs) - sourceStat.mtimeMs) < 1 &&
+        Array.isArray(raw.summaries) &&
+        Array.isArray(raw.projectSources) &&
+        Array.isArray(raw.statsInputs)
+      ) {
+        indexCache = raw as ConversationIndexCache;
+        return indexCache;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
 
   let failureReports = 0;
   let lastFailureReportAt = 0;
@@ -522,6 +662,9 @@ function createConversationStore(
           conversation.title = titleFrom(question);
         }
       }
+      if (!fs.existsSync(indexFile) && fs.existsSync(file)) {
+        tryWriteIndex(items);
+      }
     } catch {
       items = [];
     }
@@ -539,6 +682,9 @@ function createConversationStore(
     fs.writeFileSync(tmp, payload, 'utf8');
     fs.renameSync(tmp, file);
     syncWriteCount += 1;
+    if (items) {
+      tryWriteIndex(items);
+    }
   }
 
   function writeNowAsync(): void {
@@ -626,6 +772,8 @@ function createConversationStore(
                     finish(error);
                     return;
                   }
+                } else if (items) {
+                  tryWriteIndex(items);
                 }
                 finish(null);
               },
@@ -686,12 +834,49 @@ function createConversationStore(
   }
 
   function listProjects() {
+    const cached = tryLoadIndex();
+    if (cached) {
+      return projectStore.list(cached.projectSources);
+    }
     return projectStore.list(load());
   }
 
   function getProject(key: string) {
     listProjects();
     return projectStore.get(key);
+  }
+
+  function openStudyHome(key: string) {
+    const project = getProject(key);
+    if (!project || project.archived) {
+      return {ok: false, error: '请先选择一个未归档的课程。'};
+    }
+    const records = load();
+    const found = records.find(row => row.studyHome && row.projectId === project.id);
+    if (found) {
+      return {ok: true, id: found.id};
+    }
+    const at = now();
+    const home: Conversation = {
+      id: 'study-' + require('node:crypto').randomUUID(),
+      projectId: project.id,
+      workspaceRoot: project.root || undefined,
+      objectKey: 'study:' + project.id,
+      title: project.name + ' · 学习主线',
+      titleCustom: true,
+      subtitle: project.name,
+      object: {},
+      createdAt: at,
+      updatedAt: at,
+      closed: false,
+      turns: [],
+      workMode: 'learn',
+      studyHome: true,
+    };
+    records.unshift(home);
+    markDirty(home);
+    persist();
+    return {ok: true, id: home.id};
   }
 
   function permissionAnswerOf(
@@ -1236,38 +1421,24 @@ function createConversationStore(
   }
 
   function list(limit = Number.POSITIVE_INFINITY) {
+    const cached = tryLoadIndex();
+    if (cached) {
+      projectStore.list(cached.projectSources);
+      return cached.summaries.slice(0, limit).map(summary => ({
+        ...summary,
+        additionalFolders: [...summary.additionalFolders],
+        modelSelection: summary.modelSelection
+          ? {...summary.modelSelection}
+          : undefined,
+        projectId:
+          summary.projectId ||
+          projectStore.get(summary.workspaceRoot || '')?.id ||
+          '',
+      }));
+    }
     const conversations = load();
     projectStore.list(conversations);
-    return conversations.slice(0, limit).map(c => ({
-      id: c.id,
-      workMode: c.workMode || 'code',
-      title: c.title,
-      subtitle: c.subtitle,
-      object: c.object,
-      createdAt: c.createdAt,
-      updatedAt: c.updatedAt,
-      workspaceRoot: c.workspaceRoot || '',
-      additionalFolders: [...(c.additionalFolders || [])],
-      modelSelection: c.modelSelection ? {...c.modelSelection} : undefined,
-      projectId:
-        c.projectId ?? projectStore.get(c.workspaceRoot || '')?.id ?? '',
-      agentSessionId: c.agentSessionId || '',
-      hasPendingWork: c.hasPendingWork === true,
-      lastOutcome: c.turns?.at(-1)?.outcome || '',
-      lastFailed: c.turns?.at(-1)?.failed === true,
-      lastPendingInputKind: c.turns?.at(-1)?.pendingInput?.kind || '',
-      taskContext: sanitizeTaskContext(c.taskContext),
-      permissionGrants: Array.isArray(c.permissionGrants)
-        ? c.permissionGrants
-        : [],
-      permissionDenials: Array.isArray(c.permissionDenials)
-        ? c.permissionDenials
-        : [],
-      turns: (c.turns || []).length,
-      outcomes: [
-        ...new Set((c.turns || []).map(t => t.outcome).filter(Boolean)),
-      ],
-    }));
+    return conversations.slice(0, limit).map(summarizeConversation);
   }
 
   function get(id: unknown): Conversation | null {
@@ -1411,6 +1582,10 @@ function createConversationStore(
   }
 
   function stats(at = now()) {
+    const cached = tryLoadIndex();
+    if (cached) {
+      return projectStudioHomeStats(cached.statsInputs, at);
+    }
     return projectStudioHomeStats(load(), at);
   }
 
@@ -1623,6 +1798,7 @@ function createConversationStore(
       target,
       {
         projectId: project?.id || '',
+        ...(project?.id !== target.projectId ? {studyHome: false} : {}),
         ...(project?.root
           ? {
               workspaceRoot: project.root,
@@ -2235,6 +2411,7 @@ function createConversationStore(
     stats,
     clear,
     registerProject: projectStore.register,
+    openStudyHome,
     createProject: projectStore.create,
     handoffReceipts: (projectId: string) => handoffReceipts(load(), projectId),
     getProject,

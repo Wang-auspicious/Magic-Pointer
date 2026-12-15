@@ -1,17 +1,4 @@
-/* Studio UI locale: English-default string table with zh-CN overrides.
- *
- * The UI renders English by default; Chinese appears only after an explicit
- * switch to zh-CN. This mirrors the reference pattern of stable message ids
- * plus default text: call sites use studioT('some.id') and the table holds
- * both wordings, so neither language is scattered through render code.
- *
- * Dual-mode like chat_view.ts: a classic browser script (globals are visible
- * to the other renderer scripts) and a CommonJS module for the tsx tests.
- * chat_view.ts loads this file with a guarded require when it runs outside
- * the studio page; studio.ts relies on the studio.html script order and
- * needs one tag before chat_view.js:
- *   <script defer src="locale.js?v=1"></script>
- */
+/* Shared locale for the desktop shell and its renderer modules. */
 
 declare global {
   type StudioLanguage = 'en' | 'zh-CN';
@@ -26,6 +13,7 @@ declare global {
   ): string;
   function getStudioLanguage(): StudioLanguage;
   function applyStudioLanguage(language: StudioLanguage): void;
+  function studioLabel(english: string): string;
 }
 
 interface StudioStringEntry {
@@ -40,6 +28,19 @@ interface StudioCountEntry {
 }
 
 const STUDIO_STRINGS: Record<string, StudioStringEntry> = {
+  'course.open': {en: 'Open course folder', zh: '打开课程文件夹'},
+  'course.begin': {en: 'Start with a course folder', zh: '从一个课程文件夹开始'},
+  'course.intro': {en: 'Keep lessons, notes and conversations together.', zh: '选择存放讲义和作业的文件夹，在这里持续学习。'},
+  'course.home': {en: 'Course home', zh: '课程主对话'},
+  'course.resume': {en: 'Review your progress and plan what to learn next.', zh: '回顾学到哪里，安排下一次学习。每次打开都接着这条对话。'},
+  'course.continue': {en: 'Continue learning', zh: '继续学习'},
+  'course.files': {en: 'Course files', zh: '课程文件'},
+  'course.vault': {en: 'Knowledge vault', zh: '知识库'},
+  'course.resources': {en: 'Saved resources', zh: '收藏资料'},
+  'course.question': {en: 'Ask a separate question about this course…', zh: '另开一条对话，探讨具体问题…'},
+  'course.shared': {en: 'Shares course files and instructions', zh: '共享课程资料和说明'},
+  'course.new': {en: 'New chat', zh: '新建对话'},
+  'course.failed': {en: 'Could not open the course.', zh: '无法打开课程。'},
   'activity.idle': {en: 'Not started', zh: '未开始'},
   'activity.running': {en: 'Running', zh: '运行中'},
   'activity.awaiting': {en: 'Needs input', zh: '需要输入'},
@@ -1098,7 +1099,12 @@ const STUDIO_STRINGS: Record<string, StudioStringEntry> = {
     en: 'I understand the risks and wish to continue',
     zh: '我已了解风险，并愿意继续',
   },
-  'risk.enable_full': {en: 'Enable Full access', zh: '启用 Full access'},
+  'risk.title': {en: 'Enable full access?', zh: '确认启用完全访问？'},
+  'risk.description': {
+    en: 'Magic Pointer can change files and run commands with fewer confirmations. Only enable this for a task you trust.',
+    zh: '启用后，助手可以减少确认步骤，直接修改文件、运行外部命令或执行敏感操作。请仅在信任当前任务时启用。',
+  },
+  'risk.enable_full': {en: 'Enable full access', zh: '启用完全访问'},
   'chat.skim_aria': {en: 'Toggle skim highlights', zh: '切换跳读高光'},
   'chat.skim_on': {
     en: 'Skim highlights on (Hold Alt to reveal full ink)',
@@ -1139,7 +1145,512 @@ const STUDIO_COUNT_STRINGS: Record<string, StudioCountEntry> = {
   },
 };
 
-let studioLanguage: StudioLanguage = 'en';
+const STUDIO_LABELS: Record<string, string> = {
+  "Customize": '自定义',
+  "General": '常规',
+  "Startup, wake and input, shortcuts, and updates.": '设置启动、唤醒、输入、快捷键和更新。',
+  "Startup": '启动',
+  "Run on startup": '开机启动',
+  "Automatically start Magic Pointer when you log in to your computer.": '登录电脑时自动启动 Magic Pointer。',
+  "Continue running when the window closes": '关闭窗口后继续运行',
+  "Selection gestures and shortcuts remain available.": '关闭窗口后仍可使用选择手势和快捷键。',
+  "Wake & input": '唤醒与输入',
+  "Wake method": '唤醒方式',
+  "Wiggle + shortcut": '晃动鼠标或快捷键',
+  "Wiggle only": '仅晃动鼠标',
+  "Shortcut only": '仅快捷键',
+  "Mouse side button": '鼠标侧键',
+  "Wiggle sensitivity": '晃动灵敏度',
+  "Press-and-hold delay": '长按延迟',
+  "120 ms": '120 毫秒',
+  "180 ms": '180 毫秒',
+  "240 ms": '240 毫秒',
+  "320 ms": '320 毫秒',
+  "Mouse button": '鼠标按键',
+  "None": '无',
+  "Side button 1": '侧键 1',
+  "Side button 2": '侧键 2',
+  "Hold middle button": '长按中键',
+  "Pause when the target app loses focus": '目标应用失去焦点时暂停',
+  "Disabled apps": '禁用的应用',
+  "Comma-separated process or app names.": '用英文逗号分隔进程名或应用名。',
+  "Shortcuts": '快捷键',
+  "Wake Magic Pointer": '唤醒 Magic Pointer',
+  "Start text input": '开始文字输入',
+  "Pause input": '暂停输入',
+  "Updates": '更新',
+  "Update channel": '更新通道',
+  "Stable": '稳定版',
+  "Preview": '预览版',
+  "Installed status": '安装状态',
+  "Download and relaunch state also appears at the bottom of the sidebar.": '下载和重启状态也会显示在侧栏底部。',
+  "Appearance": '外观',
+  "Theme, window material, and selection feedback.": '设置主题、窗口材质和选中效果。',
+  "Theme": '主题',
+  "System": '跟随系统',
+  "Light": '浅色',
+  "Dark": '深色',
+  "Window material": '窗口材质',
+  "Auto": '自动',
+  "Translucent": '半透明',
+  "Solid": '不透明',
+  "Selection feedback": '选择反馈',
+  "Sweep": '扫光',
+  "Soft glow": '柔光',
+  "Outline": '轮廓',
+  "Sweep height": '扫光高度',
+  "Window": '窗口',
+  "Reduce transparency": '降低透明度',
+  "Account": '模型与账户',
+  "Model selection, reasoning display, and Magic Pointer’s own execution runtime.": '选择模型，配置推理内容显示和运行环境。',
+  "Model": '模型',
+  "Active model": '当前模型',
+  "The model used by ordinary replies and Agent turns.": '普通回复和多步任务使用的模型。',
+  "Model credential": '模型凭据',
+  "Shows only whether a credential exists. The value is never displayed.": '仅显示是否已配置，不显示凭据内容。',
+  "Runtime": '运行环境',
+  "Execution runtime": '任务运行环境',
+  "Every short or long task runs on Magic Pointer’s own Runtime.": '长短任务都由 Magic Pointer 在本机执行。',
+  "Thinking display": '推理内容',
+  "Stored reasoning appears in the conversation timeline and can be expanded.": '在对话时间线展开已保存的推理内容。',
+  "External clients": '外部客户端',
+  "Preferred delivery client": '首选客户端',
+  "Used only when you explicitly deliver a compiled prompt to another client.": '仅用于将整理好的提示词发送到指定客户端。',
+  "Delivery mode": '投递方式',
+  "This changes prompt delivery, not the task execution path.": '仅影响提示词的投递方式，任务仍由本机执行。',
+  "Current client session": '当前客户端会话',
+  "Managed client session": '托管客户端会话',
+  "Copy prompt only": '仅复制提示词',
+  "Project folder match": '项目文件夹匹配',
+  "Exact match": '完全匹配',
+  "Allow subfolders": '允许子文件夹',
+  "Ask when different": '不同时询问',
+  "Attach grounded evidence": '附带依据',
+  "Include the selected objects and frozen evidence in explicit prompt delivery.": '投递提示词时附带选中对象和当时的画面。',
+  "This computer": '此电脑',
+  "Privacy": '隐私',
+  "What the Agent can inspect, what may leave the device, what is stored, and for how long.": '管理可读取的内容、可发送的数据及本机保存期限。',
+  "Reading": '读取',
+  "Default capture mode": '默认捕获方式',
+  "Structured only": '仅结构化信息',
+  "Local screenshot only": '仅本机截图',
+  "Deny": '禁止',
+  "Allow screenshots to reach the model": '允许向模型发送截图',
+  "Boundaries": '访问范围',
+  "Apps Magic Pointer never reads": '禁止读取的应用',
+  "No reading, capture, or memory.": '不读取、不截屏，也不保存记忆。',
+  "Collection": '采集',
+  "Save directory": '保存目录',
+  "Continuously collect clipboard images": '持续采集剪贴板图片',
+  "Off by default. You can still add an image to task materials explicitly.": '默认关闭。仍可主动把图片添加为任务资料。',
+  "Continuously collect clipboard text": '持续采集剪贴板文字',
+  "Off by default. This watches future clipboard changes; adding a chosen file or note does not require it.": '默认关闭。添加文件或笔记无需开启剪贴板监听。',
+  "Group within": '合并时间间隔',
+  "30 seconds": '30 秒',
+  "2 minutes": '2 分钟',
+  "10 minutes": '10 分钟',
+  "Retention": '保留期限',
+  "Captures and frozen frames": '截图与冻结画面',
+  "Screenshots taken at the moment of a gesture, and the selections drawn on them. Older ones are deleted.": '保留手势结束时的截图和选区，过期后删除。',
+  "1 day": '1 天',
+  "3 days": '3 天',
+  "7 days": '7 天',
+  "Forever": '永久',
+  "Generated artifacts": '生成的作品',
+  "30 days": '30 天',
+  "90 days": '90 天',
+  "Browser": '浏览器',
+  "Read authorized browser pages": '读取已授权的浏览器页面',
+  "Local debugging endpoints": '本机调试地址',
+  "Only localhost and 127.0.0.1 are accepted.": '仅接受 localhost 和 127.0.0.1。',
+  "Capabilities": '权限',
+  "Choose whether each effect is allowed, asks first, or is denied.": '为每类操作选择允许、每次询问或禁止。',
+  "Default permissions": '默认权限',
+  "Read": '读取',
+  "Allow": '允许',
+  "Ask every time": '每次询问',
+  "Write": '写入',
+  "External send": '对外发送',
+  "Delete or overwrite": '删除或覆盖',
+  "Confirm before executing": '执行前确认',
+  "Purchases": '购买',
+  "Session grants": '会话授权',
+  "Scoped grants": '授权范围',
+  "Shows active app, project, and expiry scopes. New scopes are denied by default.": '显示已授权的应用、项目和有效期。其他范围默认禁止。',
+  "Memory": '记忆',
+  "Control what the Agent remembers and inspect context formed on this device.": '选择要记住的内容，查看在本机形成的上下文。',
+  "Remember handled objects": '记住处理过的对象',
+  "Store app, window, and question summaries locally for later recall.": '在本机保存应用、窗口和问题摘要，以便回顾。',
+  "Generate learning suggestions": '生成学习建议',
+  "Candidates still require approval before they take effect.": '确认后建议才会生效。',
+  "Context": '上下文',
+  "Workspace memory": '工作区记忆',
+  "The bound folder, current conversation, and approved memories enter the Agent context.": '关联文件夹、当前对话和已确认的记忆会作为上下文。',
+  "Automatic compaction": '自动压缩',
+  "Near the context limit, Runtime preserves goals, decisions, evidence, and unfinished work.": '接近上下文上限时，保留目标、决定、依据和未完成事项。',
+  "Connectors": '连接器',
+  "Connect local MCP servers, browsers, and structured capabilities.": '连接本机 MCP 服务、浏览器和其他工具。',
+  "Servers": '服务',
+  "MCP servers": 'MCP 服务',
+  "Capabilities are discovered lazily for the current task instead of remaining in every prompt.": '按当前任务的需要加载工具。',
+  "Plugins": '插件',
+  "Manage local Harness plugins that take effect only after approval.": '管理需要批准才能生效的本机插件。',
+  "Extensions": '扩展',
+  "Personal plugins": '个人插件',
+  "Each candidate retains its diff, approval, rejection, audit, and rollback record.": '保留每个插件的改动、审批和回滚记录。',
+  "Skills": '技能',
+  "View and invoke Skills installed on this device.": '查看和使用此设备上安装的技能。',
+  "On this device": '本机',
+  "Your skills": '我的技能',
+  "Project and user directories are merged by priority; choosing one inserts its real Slash name.": '按优先级合并课程和个人目录，选择后插入对应的斜杠命令。',
+  "Developer": '开发者',
+  "Version, runtime information, logs, and local diagnostics.": '查看版本、运行环境、日志和本地诊断信息。',
+  "System information": '系统信息',
+  "Diagnostics and logs": '诊断与日志',
+  "Shows the installed version, Electron/Chromium build, and local diagnostic entry points.": '查看已安装版本、内核版本和本机诊断入口。',
+  "Preferences": '偏好设置',
+  "Settings": '设置',
+  "Usage": '用量统计',
+  "Language": '语言',
+  "Inference configuration": '模型配置',
+  "Learn": '学习',
+  "Design": '设计',
+  "New": '新对话',
+  "Projects": '课程',
+  "Resources": '资源库',
+  "Artifacts": '作品',
+  "Routines": '定时任务',
+  "More": '更多',
+  "Under construction": '正在建设中',
+  "Overview": '概览',
+  "Models": '模型',
+  "All": '全部',
+  "30d": '30 天',
+  "7d": '7 天',
+  "Local": '本地',
+  "Review": '工作回顾',
+  "Chats": '对话',
+  "Chat": '对话',
+  "All chats": '全部对话',
+  "New chat": '新对话',
+  "Sessions you start will show up here": '新对话会显示在这里',
+  "What's up next?": '今天想学什么？',
+  "Select folder…": '选择文件夹…',
+  "Select folder...": '选择文件夹…',
+  "No folder": '不选文件夹',
+  "Default model": '默认模型',
+  "Extra": '很高',
+  "High": '高',
+  "Manual": '手动',
+  "Accept edits": '接受编辑',
+  "Bypass permissions": '完全访问',
+  "Mode": '操作权限',
+  "Enable": '启用',
+  "Start": '推荐',
+  "Faster": '更快',
+  "Smarter": '更深入',
+  "About effort": '关于推理强度',
+  "More models": '更多模型',
+  "Permission reviews use the selected model and count toward usage.": '权限审核会使用所选模型，并计入用量。',
+  "Quick replies to simple questions": '快速回答简单问题',
+  "Light, casual tasks": '适合轻量任务',
+  "Balanced for everyday work": '兼顾日常任务的速度和质量',
+  "Complex, detailed work": '适合复杂、细致的任务',
+  "The hardest problems. Takes longest.": '适合最难的问题，耗时较长。',
+  "Medium": '中',
+  "Low": '低',
+  "Max": '最高',
+  "Read only": '只读',
+  "Workspace write": '工作区写入',
+  "Full access": '完全访问',
+  "Plan": '规划',
+  "Ask a question or start a task…": '提出问题，开始学习…',
+  "Type / for commands": '输入 / 查看命令',
+  "Describe a task or ask a question": '今天想学什么，或想解决什么问题？',
+  "Context usage unavailable": '暂无上下文用量',
+  "Sessions": '对话',
+  "Messages": '消息',
+  "Total tokens": '累计词元',
+  "Active days": '活跃天数',
+  "Current streak": '连续学习',
+  "Longest streak": '最长连续学习',
+  "Peak hour": '最活跃时段',
+  "Favorite model": '常用模型',
+  "Stats unavailable. You can still start a task.": '暂无统计，仍可开始学习。',
+  "No usage yet. Start a task to see your stats.": '开始对话后，这里会显示学习记录。',
+  "Model stats unavailable.": '暂无模型用量',
+  "Search settings": '搜索设置',
+  "Settings categories": '设置分类',
+  "Close settings": '关闭设置',
+  "Skills & commands": '技能与命令',
+  "Source": '来源',
+  "Files": '文件',
+  "Activity": '活动',
+  "Materials": '资料',
+  "Current task materials": '当前任务资料',
+  "Selected items become explicit sources for the next step; details keep source identity and local references.": '选中资料后，可在下一轮对话中引用。',
+  "No materials for this task yet.": '当前任务还没有资料。',
+  "Task materials and connections": '任务资料和连接',
+  "Current task": '当前任务',
+  "Selection preview": '选区预览',
+  "Loading…": '正在加载…',
+  "Vault": '知识库',
+  "Knowledge Vault": '知识库',
+  "Side Chat": '侧边追问',
+  "Side chat": '侧边追问',
+  "Learning workbench": '学习工作台',
+  "Start a side chat": '在侧边追问',
+  "Send to side chat": '发送到侧边追问',
+  "Reply": '回复',
+  "Recent": '最近',
+  "Project": '课程',
+  "Sessions and tasks": '对话与任务',
+  "Commands": '命令',
+  "Directory": '目录',
+  "Installed skills": '已安装的技能',
+  "Editable drafts": '可编辑草稿',
+  "Make something new": '新建作品',
+  "All types": '全部类型',
+  "Docs": '文档',
+  "Documents and editable drafts": '文档与可编辑草稿',
+  "Slides": '演示文稿',
+  "Start from a topic and materials": '从主题和资料开始',
+  "Search artifacts": '搜索作品',
+  "Draft": '草稿',
+  "Copy": '复制',
+  "Download": '下载',
+  "Save version": '保存版本',
+  "Accept current version": '接受当前版本',
+  "Apply and verify": '应用并验证',
+  "Undo apply": '撤销应用',
+  "Terminal": '终端',
+  "Run": '运行',
+  "Session": '会话',
+  "Changes": '更改',
+  "Background tasks": '后台任务',
+  "Mods": '模块',
+  "Transcript view": '对话记录',
+  "Open project folder": '打开课程目录',
+  "Open project…": '打开课程目录…',
+  "Add files…": '添加文件…',
+  "Show in Explorer": '在资源管理器中显示',
+  "Close window": '关闭窗口',
+  "Undo": '撤销',
+  "Redo": '重做',
+  "Cut": '剪切',
+  "Paste": '粘贴',
+  "Select all": '全选',
+  "Toggle sidebar": '切换侧栏',
+  "Toggle project panel": '切换课程面板',
+  "Toggle bottom panel": '切换底部面板',
+  "Toggle light / dark": '切换明暗主题',
+  "Zoom in": '放大',
+  "Zoom out": '缩小',
+  "Actual size": '实际大小',
+  "Fullscreen": '全屏',
+  "About": '关于',
+  "Back": '后退',
+  "Forward": '前进',
+  "Global search": '全局搜索',
+  "App menu": '应用菜单',
+  "Search conversations": '搜索对话',
+  "More options": '更多选项',
+  "Add attachment": '添加附件',
+  "Point at your screen": '指向屏幕',
+  "Toggle theme": '切换主题',
+  "Agent Desktop": '电脑操作',
+  "Session rail": '会话概览',
+  "Open project": '打开课程',
+  "Model catalog": '模型列表',
+  "Reasoning effort": '推理强度',
+  "Close": '关闭',
+  "Search conversations, projects, files, and commands": '搜索对话、课程、文件和命令',
+  "Not configured": '未配置',
+  "Waiting for model profile": '等待模型配置',
+  "Secure storage unavailable": '安全存储不可用',
+  "Stored securely": '已安全存储',
+  "Configured": '已配置',
+  "Stored reasoning": '保留推理内容',
+  "Open Skills and commands": '打开技能与命令',
+  "Effective after approval": '确认后生效',
+  "Loaded lazily by task": '按任务按需加载',
+  "Provided by the updater": '由更新服务提供',
+  "Local runtime information": '本机运行环境信息',
+  "No matching settings.": '没有匹配的设置。',
+  "Saving…": '正在保存…',
+  "Saved": '已保存',
+  "{count} active": '{count} 项生效中',
+  "Memory files": '记忆文件',
+  "No memory files yet. Repeated work on the same objects will appear here.": '暂无记忆。多次处理同一对象后，相关内容会显示在这里。',
+  "Untitled object": '未命名对象',
+  "Local context": '本机上下文',
+  "{count} uses": '使用 {count} 次',
+  "No installed plugins.": '尚未安装插件。',
+  "Local plugins become active after approval.": '本机插件确认后生效。',
+  "Search skills and plugins": '搜索技能和插件',
+  "Add": '添加',
+  "Your plugins": '我的插件',
+  "Plugin scope": '插件范围',
+  "Discover": '发现',
+  "Filter": '筛选',
+  "Sort · Last edited": '排序 · 最近编辑',
+  "More plugin actions": '更多插件操作',
+  "Unnamed plugin": '未命名插件',
+  "Local Harness plugin": '本机插件',
+  "“{query}” · {count} results": '“{query}” · {count} 条结果',
+  "read": '读取',
+  "search": '搜索',
+  "patch": '编辑',
+  "follow": '关注',
+  "capture": '选区',
+  "file": '文件',
+  "document": '文档',
+  "web": '网页',
+  "user-attached": '手动添加',
+  "user-pointed": '手动选择',
+  "task-discovered": '任务中找到',
+  "project": '课程',
+  "New section…": '新建分组…',
+  "Move to project": '移动到课程',
+  "Move to": '移动到',
+  "Active": '学习中',
+  "Archived": '已归档',
+  "Search projects...": '搜索课程…',
+  "Last updated": '最近更新',
+  "Date created": '创建日期',
+  "Alphabetical": '按名称',
+  "Edit details": '编辑课程',
+  "Unstar project": '取消星标',
+  "Star project": '添加星标',
+  "Archive project": '归档课程',
+  "Restore project": '恢复课程',
+  "Edit": '编辑',
+  "Open folder": '打开目录',
+  "Instructions": '课程说明',
+  "No archived projects.": '没有已归档的课程。',
+  "No active projects.": '还没有在学的课程。',
+  "Your project chats will appear here.": '课程里的独立对话将显示在这里。',
+  "Local folder": '课程目录',
+  "Available to every chat in this project.": '本课程的所有对话都可以引用这些资料。',
+  "Add reference documents, notes, or images.": '添加课程讲义、笔记或图片。',
+  "Add a description to keep your work in focus.": '写下这门课的学习目标。',
+  "Set how Magic Pointer should respond in this project.": '告诉助手这门课要学什么，以及你希望它怎么讲。',
+  "Search chats": '搜索对话',
+  "Search chats...": '搜索对话…',
+  "Cancel": '取消',
+  "Save": '保存',
+  "Create project": '新建课程',
+  "Save changes": '保存修改',
+  "Name": '名称',
+  "Description (optional)": '说明（可选）',
+  "Add text content": '添加文本',
+  "Upload files": '上传文件',
+  "Select files": '选择文件',
+  "Untitled": '未命名',
+  "New project": '新建课程',
+  "Help": '帮助',
+  "Keyboard shortcuts": '快捷键',
+  "Check for updates": '检查更新',
+  "Restart to update": '重启并更新',
+  "Switch to dark theme": '切换到深色',
+  "Switch to light theme": '切换到浅色',
+  "Files appear after opening a project.": '打开课程目录后，这里会显示文件。',
+  "Session details & context": '会话详情与上下文',
+  "Search projects": '搜索课程',
+  "Project status": '课程状态',
+  "Add another folder": '添加其他目录',
+  "Select a folder for this session": '为当前对话选择目录',
+  "Search commands and skills…": '搜索命令和技能…',
+  "Search artifact names or sources": '搜索作品名或来源',
+  "Create artifact": '新建作品',
+  "Add file": '添加文件',
+  "Add note": '添加笔记',
+  "Canvas": '画布',
+  "List": '列表',
+  "Filter files…": '筛选文件…',
+  "Find in file…": '在文件中查找…',
+  "Stop terminal": '停止终端',
+  "Stop task": '停止任务',
+  "Show more": '展开更多',
+  "Show less": '收起',
+  "No tasks yet.": '暂无任务。',
+  "See detailed breakdown": '查看用量明细',
+  "Connect": '连接',
+  "Automatic": '自动',
+  "Read-only": '只读',
+  "Local environment": '本机环境',
+  "Back to bottom": '回到底部',
+  "Full tasks": '全部任务',
+  "No running subagents or background tasks.": '没有正在运行的后台任务。',
+  "Link local files": '关联本地文件',
+  "Linked file": '本地文件',
+  "Name your project": '课程名称',
+  "What are you working on?": '你想学什么？',
+  "Project instructions": '课程说明',
+  "Edit project details": '编辑课程',
+  "Applies to every new message in this project.": '这门课里的所有新消息都会采用这份说明。',
+  "What should Magic Pointer know about this project?": '告诉助手你的学习目标、进度和偏好。',
+  "Title": '标题',
+  "Content": '正文',
+  "Name your content": '给资料起个名字',
+  "Type or paste in content...": '输入或粘贴内容…',
+  "Add Content": '添加资料',
+  "Description": '说明',
+  "Archive project?": '归档课程？',
+  "This project is archived. Your chats, instructions, and files are saved.": '课程已归档，对话、课程说明和文件均已保留。',
+  "Adding…": '添加中…',
+  "Could not save project. Try again.": '保存课程失败，请重试。',
+  "Could not create project. Try again.": '创建课程失败，请重试。',
+  "This file cannot be previewed here. Open it in its application.": '此文件不支持预览，请用本机应用打开。',
+  "Could not load this file. You can open it in its application.": '文件加载失败，可用本机应用打开。',
+  "Your chats, instructions and files will be kept. You can restore this course later.": '对话、课程说明和文件将保留，稍后可以恢复这门课。',
+  "Chats and tasks": '全部对话和任务',
+  "Done": '完成',
+  "Select": '选择',
+  "No matching chats or tasks": '没有匹配的对话或任务',
+  "No matching skills": '没有匹配的技能',
+  "Your custom connectors": '我的连接器',
+  "Yours": '我的',
+  "All sources": '全部来源',
+  "Manage": '管理',
+  "Connected": '已连接',
+  "Not connected": '未连接',
+  "Connector": '连接器',
+  "Status": '状态',
+  "Type": '类型',
+  "Authorization": '授权',
+  "Local Harness plugins": '本地插件',
+  "Discover plugins": '发现插件',
+  "Open plugin settings": '打开插件设置',
+  "Loading file…": '正在加载文件…',
+  "Open file": '打开文件',
+  "No project": '不关联课程',
+  "No projects yet": '暂无课程',
+  "No matching projects": '没有匹配的课程',
+  "Today's brief": '今日简报',
+  "High priority": '优先处理',
+  "Product review": '产品评审',
+  "in 45 min": '45 分钟后',
+  "3 post ideas": '3 个选题',
+  "5 completed": '已完成 5 项',
+  "2 still open": '待处理 2 项',
+  "Mentioned on a podcast": '播客提及',
+  "Filter chats": '筛选对话',
+  "selected": '项已选',
+  "Archive": '归档',
+  "Unarchive": '取消归档',
+  "Delete": '删除',
+  "Last edited": '最近编辑',
+  "Local plugin": '本地插件',
+  "configured": '已配置',
+};
+
+function studioLabel(english: string): string {
+  return studioLanguage === 'zh-CN' && Object.hasOwn(STUDIO_LABELS, english)
+    ? STUDIO_LABELS[english] : english;
+}
+
+let studioLanguage: StudioLanguage = 'zh-CN';
 
 function getStudioLanguage(): StudioLanguage {
   return studioLanguage;
@@ -1188,7 +1699,28 @@ function studioTCount(
   return fillTemplate(template, {...params, n});
 }
 
+// Older builds saved the English fallback on every launch. Only remember explicit choices.
+const languagePreference = 'mp:preferred-language';
+const templateLabels: Array<() => void> = [];
+
+function readLanguage(): StudioLanguage {
+  try {
+    return localStorage.getItem(languagePreference) === 'en' ? 'en' : 'zh-CN';
+  } catch {
+    return 'zh-CN';
+  }
+}
+
 function applyStudioLanguage(language: StudioLanguage): void {
+  try {
+    localStorage.setItem(languagePreference, language);
+  } catch {
+    // Current-window changes still work when persistence is unavailable.
+  }
+  renderStudioLanguage(language);
+}
+
+function renderStudioLanguage(language: StudioLanguage): void {
   const changed = studioLanguage !== language;
   studioLanguage = language;
   if (typeof document !== 'undefined' && document.documentElement) {
@@ -1197,32 +1729,46 @@ function applyStudioLanguage(language: StudioLanguage): void {
       document.documentElement.dataset.language = language;
     }
   }
-  try {
-    localStorage.setItem('mp:language:v1', language);
-  } catch {
-    /* storage unavailable */
+  for (const render of templateLabels) {
+    render();
   }
   if (changed && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('mp:language-change'));
   }
 }
 
-if (typeof document !== 'undefined') {
-  try {
-    applyStudioLanguage(
-      localStorage.getItem('mp:language:v1') === 'zh-CN' ? 'zh-CN' : 'en',
-    );
-  } catch {
-    applyStudioLanguage('en');
+if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+  // Bind only the packaged template before any user text or file names are mounted.
+  for (const el of document.querySelectorAll<HTMLElement>('body *:not(script):not(style)')) {
+    for (const attr of ['title', 'aria-label', 'placeholder']) {
+      const key = el.getAttribute(attr);
+      if (key && Object.hasOwn(STUDIO_LABELS, key)) {
+        templateLabels.push(() => el.setAttribute(attr, studioLabel(key)));
+      }
+    }
+    for (const node of el.childNodes) {
+      if (node.nodeType !== 3) {
+        continue;
+      }
+      const value = node.nodeValue || '';
+      const key = value.trim();
+      if (Object.hasOwn(STUDIO_LABELS, key)) {
+        templateLabels.push(() => {
+          if (node.nodeValue === value || node.nodeValue === value.replace(key, STUDIO_LABELS[key])) {
+            node.nodeValue = value.replace(key, studioLabel(key));
+          }
+        });
+      }
+    }
   }
+  renderStudioLanguage(readLanguage());
+} else if (typeof document !== 'undefined' && document.documentElement?.lang === 'en') {
+  studioLanguage = 'en';
 }
-
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', event => {
-    if (event.key === 'mp:language:v1') {
-      applyStudioLanguage(
-        localStorage.getItem('mp:language:v1') === 'zh-CN' ? 'zh-CN' : 'en',
-      );
+    if (event.key === languagePreference || event.key === null) {
+      renderStudioLanguage(readLanguage());
     }
   });
 }
@@ -1232,6 +1778,7 @@ if (typeof module !== 'undefined' && module.exports) {
     STUDIO_STRINGS,
     STUDIO_COUNT_STRINGS,
     getStudioLanguage,
+    studioLabel,
     studioT,
     studioTCount,
     applyStudioLanguage,

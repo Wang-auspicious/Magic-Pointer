@@ -5,10 +5,6 @@ import {localActivityDate} from '../personal_activity';
 import {HookManager} from './hooks';
 export {HookManager, type ToolHook} from './hooks';
 import {buildDesignSystemPrompt} from './design_skills';
-import {
-  buildProjectCoordinatorPrompt,
-  evaluateAutoModeRule,
-} from './project_coordinator_tools';
 import {memoryPrompt} from './agent_memory';
 import {mergeModelUsage, recordModelCost} from './agent_model_usage';
 import {compactSession} from './agent_compaction';
@@ -49,12 +45,13 @@ import type {ModelConfig} from './model';
 import type {ModuleRequestContext} from './module_contract';
 import type {AccessRequest} from './context';
 import {
-  taskSources,
+  taskMaterials,
   taskReferences,
   referenceRevision,
   scopeFromEvents,
 } from './context';
 import {
+  autoPromoteDeliverableArtifact,
   createArtifact,
   latestTurnArtifactSummaries,
   projectArtifacts,
@@ -153,7 +150,7 @@ export interface AgentResult {
   receipt: Data;
 }
 export interface AgentOptions {
-  workMode?: 'learn' | 'design' | 'code' | 'work' | 'project_coordinator';
+  workMode?: 'learn' | 'design' | 'code' | 'work';
   root: string;
   userDataDir: string;
   session: EventSession;
@@ -379,29 +376,6 @@ export function permissionFor(
     if (once) {
       claimedOnce.add(once);
       return 'allow';
-    }
-    const autoRules = Array.isArray(options.metadata?.projectAutoModeRules)
-      ? options.metadata.projectAutoModeRules.filter(
-          (rule): rule is string =>
-            typeof rule === 'string' && rule.trim().length > 0,
-        )
-      : [];
-    if (autoRules.length > 0) {
-      const args = asObject(call.arguments);
-      const evaluation = evaluateAutoModeRule(autoRules, {
-        toolName: call.name,
-        command: typeof args.command === 'string' ? args.command : undefined,
-        path:
-          typeof args.path === 'string'
-            ? args.path
-            : typeof args.file_path === 'string'
-              ? args.file_path
-              : undefined,
-        url: typeof args.url === 'string' ? args.url : undefined,
-      });
-      if (evaluation.allowed) {
-        return 'allow';
-      }
     }
   }
   const decision = decidePermission(mode, effect);
@@ -631,9 +605,9 @@ function buildInteractionOverlayPrompt(options: {
       [
         '[Computer Use Autopilot Mode (Active)]',
         'Operate directly on the user’s REAL Main Desktop (where their logged-in apps, browser tabs, clipboard, and files live) with global situational awareness:',
-        '- Start broad desktop tasks with `see_screen`: one call gives the scaled full-screen image, monitor/virtualScreen bounds, live cursor, window under cursor, foreground window, top-40 Z-order windows, active popups/menus/shell overlays (with UIA menu items), and optional clipboard summary.',
-        '- Whenever you see an unfamiliar area or popup/menu/tab bar on screen, call `inspect_at(x, y)` (accepts `screen` pixels or `0..1000` `normalized` coords mapped onto the active screen bounds) to read the exact control, parent, and up to 24 visible siblings/menu items.',
-        '- Visible foreground mouse gliding (`delivery: "foreground"`) is the default so the user sees every mouse move/click live on screen. `click`, `move`, `scroll`, `drag`, `type_text`, `press_key`, and `desktop_batch` (up to 12 steps + post-action screenshot) work directly in `coordinate_space: "screen"` or `"normalized"` without waiting for a single-window `snapshot_id`.',
+        '- Start by identifying the requested window with list_windows or see_screen. Prefer get_app_state and a verified UI Automation ref for named controls. Use current screenshot coordinates only when the tree is insufficient.',
+        '- The after field is a fresh observation, not proof of success. Check the expected text, focused control or visible outcome before continuing. Use the new state_id for subsequent refs. If a dialog opens, the target changes, or evidence is unavailable, observe again. Never retry a consequential action blindly.',
+        '- Group only short, predictable actions with desktop_batch. Stop at navigation or a modal and check the new state. If the user takes over, stop immediately and wait for new instructions.',
         '- Windows UIPI blocks input to elevated windows (`target_elevated`, e.g., Task Manager). Operate normal-privilege UI directly instead (for system-tray/overflow icons & Quit/退出 menus, `inspect_tray` gives fast tray/chevron/menu coordinates, gliding to `taskbar.revealPoint` first if `autoHide: true`).',
         '- For web pages & browser tasks, prefer `LiveBrowser.open` / `LiveBrowser.read_page` / `LiveBrowser.act` / `LiveBrowser.list_tabs` for instant, silky DOM-ref (`[b1]`) control directly inside Studio’s right-pane browser or attached Chrome/Edge CDP tabs.',
         '- Never fall back to pasting prompt strings or dodging a GUI request; verify post-action state (`see_screen` / `list_windows` / `inspect_at`) and stop cleanly without internal receipt footers.' +
@@ -732,40 +706,6 @@ export async function buildSystemPrompt(
     );
     return designParts.filter(Boolean).join('\n\n');
   }
-  if (options.workMode === 'project_coordinator') {
-    const meta = asObject(options.metadata);
-    const coordProject = meta.projectCoordinatorProject as
-      | Parameters<typeof buildProjectCoordinatorPrompt>[0]['project']
-      | undefined;
-    const coordThreads = Array.isArray(meta.projectCoordinatorThreads)
-      ? (meta.projectCoordinatorThreads as Parameters<
-          typeof buildProjectCoordinatorPrompt
-        >[0]['threads'])
-      : [];
-    const coordPrompt = coordProject
-      ? buildProjectCoordinatorPrompt({
-          project: coordProject,
-          threads: coordThreads,
-          memoryPreview:
-            typeof meta.projectMemoryPreview === 'string'
-              ? meta.projectMemoryPreview
-              : undefined,
-        })
-      : [
-          '# Project Coordinator',
-          'You are the local Project Coordinator for Magic Pointer Multi-Agent Projects.',
-          'Use `Project.start_thread`, `Project.message_thread`, `Project.list_threads`, `Project.read_thread`, `Project.ask_decision`, `Project.update_memory`, `Project.write_file`, `Project.read_file`, `Project.publish_artifact`, `Project.refresh_status_page`, and `Project.inspect_worktree_diff` to coordinate worker threads.',
-        ].join('\n');
-    return [
-      coordPrompt,
-      overlaySection,
-      `本机日期 ${localActivityDate()}；平台 ${process.platform}；工作区 ${options.workspace || '未绑定项目目录'}。`,
-      memory,
-      '使用用户的语言回答。',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-  }
   return [
     '你是 Magic Pointer 的桌面助手，负责独立完成用户的科研学习、编程、办公与桌面任务。短任务与跨会话长任务都由你执行。',
     CODE_HARNESS_PROMPT,
@@ -778,7 +718,7 @@ export async function buildSystemPrompt(
     '操作窗口先 Observe 获取当前 snapshot，优先原生语义操作。写后核实同一目标结果；点击成功不是任务完成，字节相同也不证明公式、计算或应用显示正确。不得用 shell 绕过桌面权限。',
     '查找公开网页资料优先 Search/Fetch。需要网页交互、登录或当前页面状态时才使用 EgoBrowser.open/observe/act；同一任务使用自己的 Task Space，语义快照优先，必要时截图。用户接管后停止，仅在用户明确要求后 resume。只有用户要求操作已有 Edge/Chrome/Firefox 窗口时才用 Browser.navigate。导航的 verification.matched=true 是网址读回，点击或发送还需核对实际页面结果。任务明确且已获授权就执行，不再次询问由谁操作；给用户只说结果与必要的网址/标题，不抄内部回执字段。',
     CHAT_IMAGE_DELIVERY,
-    '用户需要独立编辑或复用的交付物才调用 Artifact.create；修改先 read 再 update 同一产物最新版本。普通回答、计划、澄清和权限请求留在对话。生成不等于发送或发布。',
+    '交付独立报告、整理清单、可视化 HTML 页面、SVG 图表、独立 Markdown 文档或可复用作品时，务必调用 Artifact.create（提供清晰 title 与 filename），修改时先 read 再 update 同一产物最新版本，并在正文里用 `[标题](artifact:<artifactId>)` 引用；普通问答、计划、澄清和权限请求留在对话。生成不等于发送或发布。',
     '已给出具体文件名时直接 Read，不先 Glob、列目录或用 shell 侦察。搜索优先 Grep/Glob，不用 shell 做全局搜索。小改用 Edit，多文件用 Patch；必要时用已授权测试验证。Read 提供实际文件元信息，Edit 提供精确修改和字节读回；普通文本据此核对目标及邻文即可交付，不再用 shell 检查编码、十六进制或重复证明同一件事。面向第三方的回复正文用可直接发送的纯文字；分析可以 Markdown。',
     '证据足够就交付；任务受阻说清具体未完成事项，不能把未验证写入当成功。Todo completed 表示目标已实现；失败用 blocked，取消用 cancelled。',
     options.permissionMode === 'plan'
@@ -794,6 +734,7 @@ export async function buildSystemPrompt(
 
 export async function runAgent(options: AgentOptions): Promise<AgentResult> {
   const started = performance.now();
+  const startedEpochMs = Date.now();
   const session = options.session;
   const registry = options.registry;
   const controller = new AbortController();
@@ -866,7 +807,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
           [...session.events]
             .reverse()
             .find(event => event.type === 'plan/updated')?.data.plan ?? [],
-        sources: taskSources(session.events).map(source => ({
+        sources: taskMaterials(session.events).map(source => ({
           ...source,
           resumeRequirement:
             source.kind === 'capture'
@@ -1781,6 +1722,12 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
           result.value = `Tool executed, but its result was blocked: ${post.reason}`;
           result.is_error = true;
         }
+        if (call.name === 'desktop_batch' && asObject(result.value).ok === false &&
+            !asObject(result.value).waitingForDesktop && !result.is_error) {
+          result.is_error = true;
+          result.failure_type = 'tool_error';
+          result.error_message = String(asObject(result.value).error || '桌面操作未完成，请重新观察当前窗口。');
+        }
         const pictured = await extractToolImages(
           result.value,
           path.join(options.userDataDir, 'tool-images', session.id),
@@ -2021,6 +1968,46 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
       answer += `\n\nCould not save the requested artifact: ${error instanceof Error ? error.message : String(error)}`;
     }
   }
+  if (
+    reason === 'completed' &&
+    !recoveryPending &&
+    !outcomes.unfinished.length &&
+    latestTurnArtifactSummaries(session.events).length === 0
+  ) {
+    try {
+      const turnTouchedPaths: string[] = [];
+      for (const item of results) {
+        const out = item.value && typeof item.value === 'object'
+          ? (item.value as Record<string, unknown>)
+          : null;
+        const args = item.arguments && typeof item.arguments === 'object'
+          ? item.arguments
+          : null;
+        for (const candidate of [
+          out?.absolutePath,
+          out?.filePath,
+          out?.path,
+          args?.file_path,
+          args?.path,
+        ]) {
+          if (typeof candidate === 'string' && candidate.trim()) {
+            turnTouchedPaths.push(candidate.trim());
+          }
+        }
+      }
+      const promoted = await autoPromoteDeliverableArtifact(session, {
+        cwd: options.workspace || options.root,
+        startedMs: startedEpochMs,
+        answer,
+        touchedPaths: turnTouchedPaths,
+      });
+      if (promoted) {
+        outcomes = taskOutcomes(session.events);
+      }
+    } catch {
+      // Auto-promotion is best-effort; never fail a completed turn.
+    }
+  }
   wrote = outcomes.wrote;
   verified = outcomes.verified;
   const artifactIds = outcomes.artifactIds;
@@ -2080,7 +2067,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
       receipts: [receipt],
       taskContext: {
         taskId: session.id,
-        sources: taskSources(session.events),
+        sources: taskMaterials(session.events),
         references: taskReferences(session.events),
         referenceRevision: referenceRevision(session.events),
         permissionMode: session.permissionMode(

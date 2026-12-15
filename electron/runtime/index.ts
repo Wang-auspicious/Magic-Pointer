@@ -44,8 +44,8 @@ import {
   type RuntimePlugin,
 } from './agent_plugins';
 import {RuntimeActivitySink} from './agent_activity';
-import {VaultWorkspace} from '../vault_workspace';
 import {EventSession} from './session';
+import {VaultWorkspace} from '../vault_workspace';
 import {ToolRegistry} from './tools';
 import {resolveModelConfig, streamModel, requestVision} from './model';
 import {bindDesktopWindow, prepareTaskContext} from './context_prepare';
@@ -53,11 +53,7 @@ import {latestTurnArtifactSummaries} from './artifacts';
 import {dashboardModulePlugin} from './dashboard_module';
 import {generativeUiPlugin} from './generative_ui';
 import {createDesignTools} from './design_tools';
-import {createProjectCoordinatorTools} from './project_coordinator_tools';
-import {ProjectChannelStore} from '../project_channel_store';
-import {ProjectWorktreeManager} from '../project_worktree_manager';
-import type {ProjectRecord} from '../project_store';
-import {taskSources, taskReferences, referenceRevision} from './context';
+import {taskSources, taskMaterials, taskReferences, referenceRevision} from './context';
 import {registerBrowserTools} from './desktop_browser';
 import {
   callCuDesktopDaemonRpc,
@@ -90,6 +86,7 @@ import {registerLearnCompanionMemoryTools} from './learn_companion_memory';
 import {registerPdfFigureTools} from './pdf_figure_tool';
 import {readMcpConfigs, registerMcpDiscovery} from './mcp';
 import {settingsStore} from './model_admin';
+import {findInLibrary, resolveLibraryNavigation, libraryToolRegistry, storedResourceLibrary} from '../library_tools';
 import {Fabric, registerRecipeTools} from './fabric';
 import {ScreenMemory} from './context_memory';
 
@@ -100,104 +97,6 @@ export interface RuntimeOptions {
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
   onProgress?: (phase: string, fields: Data) => void;
-}
-
-const MUTATING_PROJECT_TOOLS = new Set([
-  'Project.start_thread',
-  'Project.message_thread',
-  'Project.ask_decision',
-  'Project.resolve_decision',
-  'Project.publish_artifact',
-  'Project.refresh_status_page',
-  'Project.update_memory',
-  'Project.write_file',
-  'Project.merge_worktree',
-  'Project.resolve_thread',
-  'Project.set_thread_resolved',
-]);
-
-export function createProjectCoordinatorPlugin(
-  payload: Data,
-  workspace: string | undefined,
-  root: string,
-  userDataDir: string,
-  onProgress?: (phase: string, fields: Data) => void,
-): RuntimePlugin {
-  return {
-    name: 'project-coordinator-tools',
-    apply: ctx => {
-      const proj = (payload.projectContext || {
-        id: String(payload.projectId || 'default'),
-        name: String(payload.projectId || 'Project'),
-        root: workspace || root,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        documents: [],
-        resourceInbox: [],
-      }) as ProjectRecord;
-      const channelRoot =
-        typeof payload.projectChannelRoot === 'string' &&
-        payload.projectChannelRoot.trim()
-          ? payload.projectChannelRoot.trim()
-          : path.join(userDataDir, 'projects', proj.id);
-      const channelStore = new ProjectChannelStore({
-        projectDataDir: channelRoot,
-        projectId: proj.id,
-        paused: proj.paused,
-        archived: proj.archived,
-      });
-      const worktreeManager = new ProjectWorktreeManager();
-      const emitWorkerDispatch = (
-        action: 'start_thread' | 'message_thread',
-        thread: {id: string; worktreePath?: string},
-        prompt: string,
-      ) => {
-        const fields = {
-          action,
-          projectId: proj.id,
-          threadId: thread.id,
-          prompt,
-          worktreePath: thread.worktreePath || '',
-        };
-        onProgress?.('project_worker_dispatch', {
-          ...fields,
-          b64: Buffer.from(JSON.stringify(fields)).toString('base64'),
-        });
-      };
-      const toolRegistry = ctx.get<ToolRegistry>('tools');
-      for (const spec of createProjectCoordinatorTools({
-        project: proj,
-        channelStore,
-        worktreeManager,
-        onStartThread: (thread, prompt) => {
-          emitWorkerDispatch('start_thread', thread, prompt);
-        },
-        onMessageThread: (thread, message) => {
-          emitWorkerDispatch('message_thread', thread, message);
-        },
-      })) {
-        if (
-          MUTATING_PROJECT_TOOLS.has(spec.name) ||
-          (spec.effect !== undefined && spec.effect !== 'read')
-        ) {
-          const originalExecute = spec.execute;
-          toolRegistry.register({
-            ...spec,
-            execute: async (args, toolCtx) => {
-              const result = await originalExecute(args, toolCtx);
-              onProgress?.('project_channel_updated', {
-                projectId: proj.id,
-                tool: spec.name,
-              });
-              return result;
-            },
-          });
-        } else {
-          toolRegistry.register(spec);
-        }
-      }
-    },
-  };
 }
 
 export function resolveSessionId(payload: Data): string {
@@ -304,6 +203,32 @@ export async function runRuntime(
     userDataDir,
     resolveSessionId(payload),
   );
+  const folder = settingsStore(userDataDir).load().stash.dir || path.join(userDataDir, 'stash');
+  const localLibrary = storedResourceLibrary(folder);
+  if (!payload.inputResponse && !payload.resume && !session.pendingInput()) {
+    const destination = resolveLibraryNavigation(
+      instruction, Array.isArray(payload.turns) ? payload.turns : [], localLibrary,
+    );
+    if (destination) {
+      await session.appendMessage({role: 'user', content: instruction});
+      await session.appendMessage({role: 'assistant', content: destination.answer});
+      return {ok: true, ...destination, usedBackend: 'resource_library',
+        agentSessionId: session.id, timingMs: performance.now() - started};
+    }
+  }
+  const find = /^\/(?:找|find)(?:\s+([\s\S]*))?$/i.exec(instruction);
+  if (find && !payload.inputResponse && !payload.resume) {
+    const found = await findInLibrary(localLibrary, find[1] || '', signal || new AbortController().signal);
+    await session.appendMessage({role:'user',content:instruction});
+    await session.appendMessage({
+      role:'assistant',
+      content:found.answer + (found.ids.length ? '\n按结果顺序用 library_read 核对原文，收藏编号 '+found.ids.join('、') : ''),
+    });
+    return {
+      ok:true,answer:found.answer,command:{type:'find'},agentSessionId:session.id,
+      usedBackend:'resource_library',timingMs:performance.now()-started,
+    };
+  }
   const notes = /^\/(?:笔记|notes)(?:\s+([\s\S]*))?$/i.exec(instruction);
   if (notes && !payload.inputResponse && !payload.resume) {
     const vaults = await new VaultWorkspace(userDataDir).ready();
@@ -409,6 +334,10 @@ export async function runRuntime(
     },
   );
   const settings = settingsStore(userDataDir).load();
+  const libraryTools = libraryToolRegistry(localLibrary);
+  for (const spec of libraryTools.list()) {
+    registry.register(spec);
+  }
   const extensions = extensionPaths(userDataDir);
   const prompt = new PromptSections();
   const selectionSnapshot =
@@ -471,9 +400,7 @@ export async function runRuntime(
     rawOriginHwnd && (!selectionWinPid || isWindowProcessAlive(selectionWinPid))
       ? rawOriginHwnd
       : undefined;
-  const cuAutoGrant =
-    ['default', 'accept_reversible', 'bypass'].includes(permissionMode) ||
-    payload.computerUseMode === 'autopilot';
+  const cuAutoGrant = ['default', 'accept_reversible', 'bypass'].includes(permissionMode);
   const liveBrowserAvailable = Boolean(
     process.env.MAGIC_POINTER_BROWSER_DAEMON_URL &&
     process.env.MAGIC_POINTER_BROWSER_DAEMON_TOKEN,
@@ -489,6 +416,7 @@ export async function runRuntime(
     wakeSource === 'pointer_stage' || hasSelectionSnapshot;
   const eagerDesktopTools =
     payload.computerUseMode === 'autopilot' ||
+    payload.coachMode === true ||
     permissionMode === 'bypass' ||
     (isPointerWake && !['safe', 'plan'].includes(permissionMode)) ||
     (payload.workMode !== 'learn' &&
@@ -615,6 +543,8 @@ export async function runRuntime(
           {
             eagerDesktopTools,
             autoBindWindows: cuAutoGrant,
+            observeActions: payload.computerUseMode === 'autopilot' || isPointerWake,
+            allowPixels: perceptionOptions.uploadScreenshots,
             onCursorEvent: options.onProgress
               ? ev =>
                   options.onProgress?.('agent_cursor', {
@@ -841,17 +771,6 @@ export async function runRuntime(
         }
       },
     },
-    ...(payload.workMode === 'project_coordinator'
-      ? [
-          createProjectCoordinatorPlugin(
-            payload,
-            workspace,
-            root,
-            userDataDir,
-            options.onProgress,
-          ),
-        ]
-      : []),
     ...modelPlugins(streamModel),
   ];
   const plugins = await bootPlugins({
@@ -869,8 +788,9 @@ export async function runRuntime(
   const cuDesktopStatus = cuDaemonAvailable
     ? await callCuDesktopDaemonRpc('status', {}, signal).catch(() => null)
     : null;
-  registry.setInitialTools(
-    initialToolNames({
+  registry.setInitialTools([
+    ...libraryTools.list().map(spec => spec.name),
+    ...initialToolNames({
       workspace,
       taskContext: prepared.taskContext,
       selectionSnapshot:
@@ -891,7 +811,7 @@ export async function runRuntime(
       cuDaemonAvailable,
       liveBrowserAvailable,
     }),
-  );
+  ]);
   let accepted: Data | null = null;
   try {
     if (payload.inputResponse) {
@@ -911,8 +831,7 @@ export async function runRuntime(
       workMode:
         payload.workMode === 'learn' ||
         payload.workMode === 'design' ||
-        payload.workMode === 'work' ||
-        payload.workMode === 'project_coordinator'
+        payload.workMode === 'work'
           ? payload.workMode
           : 'code',
       root,
@@ -978,13 +897,6 @@ export async function runRuntime(
         ...(typeof payload.designAnnotationsXml === 'string' &&
         payload.designAnnotationsXml.trim()
           ? {designAnnotationsXml: payload.designAnnotationsXml}
-          : {}),
-        ...(Array.isArray(payload.projectAutoModeRules)
-          ? {projectAutoModeRules: payload.projectAutoModeRules}
-          : {}),
-        ...(payload.projectContext &&
-        payload.workMode === 'project_coordinator'
-          ? {projectCoordinatorProject: payload.projectContext}
           : {}),
         ...(payload.learnCourseMemory &&
         typeof payload.learnCourseMemory === 'object'
@@ -1203,7 +1115,7 @@ export async function runRuntime(
       pendingInput: terminal.pending_input,
       taskContext: {
         ...prepared.taskContext,
-        sources: taskSources(session.events),
+        sources: taskMaterials(session.events),
         references: taskReferences(session.events),
         referenceRevision: referenceRevision(session.events),
         permissionMode: session.permissionMode(permissionMode),
