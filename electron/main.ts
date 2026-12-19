@@ -96,6 +96,7 @@ import {
   DESKTOP_APP_ID,
   DEVELOPMENT_APP_ID,
   DESKTOP_TOAST_CLSID,
+  developmentShortcutRepair,
 } from './desktop_notifications';
 import {CuDesktopDaemon} from './cu_desktop_daemon';
 import {LiveBrowserDaemon} from './live_browser_daemon';
@@ -556,6 +557,12 @@ const MAX_OVERLAY_CAPTURE_POINTS = 4096;
 const MAX_OVERLAY_CAPTURE_STROKES = 32;
 
 const ROOT = projectRoot(__dirname);
+const applicationIcon = path.join(
+  ROOT,
+  'assets',
+  'app',
+  process.platform === 'win32' ? 'icon.ico' : 'icon.png',
+);
 const DEVELOPMENT_RUNTIME_DIR = path.join(ROOT, 'data', 'runtime');
 const EXPLICIT_USER_DATA_DIR = process.env.MAGIC_POINTER_USER_DATA_DIR
   ? path.resolve(process.env.MAGIC_POINTER_USER_DATA_DIR)
@@ -1152,23 +1159,6 @@ if (!gotLock) {
   });
 }
 
-function trayNativeImage() {
-  const iconPath = path.join(ROOT, 'assets', 'app', 'icon.ico');
-  if (fs.existsSync(iconPath)) {
-    return iconPath;
-  }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-    <defs><linearGradient id="g" x1="4" y1="3" x2="28" y2="29" gradientUnits="userSpaceOnUse"><stop stop-color="#48A8FF"/><stop offset=".52" stop-color="#7475FF"/><stop offset="1" stop-color="#995FDF"/></linearGradient></defs>
-    <rect x="2" y="2" width="28" height="28" rx="9" fill="url(#g)"/>
-    <path d="M10 7.5v16.8l4.25-4.15 2.55 6.15 3.25-1.35-2.55-6.05h5.85L10 7.5Z" fill="white" stroke="white" stroke-width="1.35" stroke-linejoin="round"/>
-  </svg>`;
-  return nativeImage
-    .createFromDataURL(
-      `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`,
-    )
-    .resize({width: 20, height: 20});
-}
-
 function refreshTrayMenu() {
   if (!tray || tray.isDestroyed()) {
     return;
@@ -1245,7 +1235,7 @@ function createTray() {
   if (tray && !tray.isDestroyed()) {
     return tray;
   }
-  tray = new Tray(trayNativeImage());
+  tray = new Tray(applicationIcon);
   tray.on('click', () => {
     showPrimarySurface({activate: true});
   });
@@ -8589,6 +8579,7 @@ function createDashboardWindow(initialView = 'chat') {
     return dashboardWindow;
   }
   dashboardWindow = new BrowserWindow({
+    icon: applicationIcon,
     width: 1320,
     height: 860,
     minWidth: 1020,
@@ -10888,6 +10879,7 @@ function createCompanionWindow() {
     return companionWindow;
   }
   companionWindow = new BrowserWindow({
+    icon: applicationIcon,
     width: 420,
     height: 640,
     minWidth: 360,
@@ -11038,6 +11030,7 @@ function createOnboardingWindow() {
     return onboardingWindow;
   }
   onboardingWindow = new BrowserWindow({
+    icon: applicationIcon,
     width: 1040,
     height: 700,
     minWidth: 560,
@@ -12927,20 +12920,31 @@ if (gotLock) {
     syncAgentCursorSurfaces();
     agentCursorSurfaces?.startSampling();
     if (process.platform === 'win32' && app.isPackaged) {
-      const shortcut = path.join(
+      const programs = path.join(
         app.getPath('appData'),
         'Microsoft',
         'Windows',
         'Start Menu',
         'Programs',
-        'Learning harness.lnk',
       );
+      const shortcut = path.join(programs, 'Learning harness.lnk');
+      const development = path.join(programs, 'Electron.lnk');
       try {
         if (fs.existsSync(shortcut)) {
           shell.writeShortcutLink(shortcut, 'update', {
             appUserModelId: DESKTOP_APP_ID,
+            icon: process.execPath,
+            iconIndex: 0,
             toastActivatorClsid: DESKTOP_TOAST_CLSID,
           });
+          if (fs.existsSync(development)) {
+            const repair = developmentShortcutRepair(
+              shell.readShortcutLink(development),
+            );
+            if (repair && !shell.writeShortcutLink(development, 'update', repair)) {
+              log('Could not update development shortcut identity');
+            }
+          }
         }
       } catch (error) {
         log(`notification shortcut: ${String(error)}`);

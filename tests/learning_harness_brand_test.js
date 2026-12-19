@@ -27,3 +27,18 @@ test('installed surfaces consistently use the product display name', () => {
   assert.ok(read('electron/main.ts').includes('Learning harness.lnk'));
   assert.ok(!read('electron/update_manager.ts').includes('Magic Pointer'));
 });
+
+test('Windows taskbar windows and tray load the packaged application icon', () => {
+  const main = read('electron/main.ts');
+  for (const name of ['dashboardWindow', 'onboardingWindow']) {
+    const start = main.indexOf(name + ' = new BrowserWindow({');
+    assert.ok(start >= 0);
+    assert.match(main.slice(start, main.indexOf('webPreferences:', start)), /icon: applicationIcon/);
+  }
+  assert.match(main, /new Tray\(applicationIcon\)/);
+  const ico = fs.readFileSync('assets/app/icon.ico');
+  const sizes = Array.from({length: ico.readUInt16LE(4)}, (_, i) => ico[6 + i * 16] || 256);
+  for (const size of [16, 20, 24, 32, 40, 48, 64, 128, 256]) {
+    assert.ok(sizes.includes(size), 'missing shell size ' + size);
+  }
+});

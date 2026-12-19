@@ -8,6 +8,20 @@ export const DEVELOPMENT_APP_ID = 'com.magicpointer.desktop.development';
 // Windows needs one stable activation identity across application restarts.
 export const DESKTOP_TOAST_CLSID = '{36BB7647-5B9A-498F-A642-09323717C9F0}';
 
+// Older development installs registered Electron.exe under the release ID.
+// Windows can then group the installed app beneath the Electron shortcut.
+export function developmentShortcutRepair(
+  link: Electron.ShortcutDetails,
+): Pick<Electron.ShortcutDetails, 'appUserModelId'> | undefined {
+  if (
+    link.appUserModelId === DESKTOP_APP_ID &&
+    /[\\/]electron\.exe$/i.test(link.target)
+  ) {
+    return {appUserModelId: DEVELOPMENT_APP_ID};
+  }
+  return undefined;
+}
+
 export type DesktopNotificationTarget =
   | {view: 'personal'; date?: string}
   | {view: 'chat'; conversationId: string; artifactId?: string}

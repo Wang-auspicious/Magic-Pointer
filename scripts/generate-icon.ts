@@ -2,13 +2,15 @@ import sharp from 'sharp';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 
-const sizes = [16, 24, 32, 48, 64, 128, 256];
-const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256"><defs><linearGradient id="pointer" x1="0" y1="44" x2="0" y2="188" gradientUnits="userSpaceOnUse"><stop stop-color="#39b8ff"/><stop offset="1" stop-color="#b144f4"/></linearGradient></defs><path d="M37 190C56 159 78 136 109 116" fill="none" stroke="#6366f1" stroke-opacity=".529" stroke-width="15"/><path d="M37 190C56 159 78 136 109 116" fill="none" stroke="#2ed7ff" stroke-opacity=".588" stroke-width="8"/><circle cx="36" cy="191" r="8" fill="#2ed7ff" fill-opacity=".478"/><circle cx="63" cy="157" r="7" fill="#55a6ff" fill-opacity=".722"/><circle cx="91" cy="132" r="6" fill="#7b6df4" fill-opacity=".922"/><path d="M76 44L195 98L139 120L117 188Z" fill="url(#pointer)" stroke="#eef7ff" stroke-width="8" stroke-linejoin="round"/><path d="M119 111L144 137" stroke="#eef7ff" stroke-opacity=".851" stroke-width="7"/></svg>`;
+const sizes = [16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 256];
+const artwork = path.resolve(__dirname, '../assets/app/icon.svg');
 
 export async function generateIcon(output: string): Promise<void> {
+  const png = path.join(path.dirname(output), path.parse(output).name + '.png');
+  await sharp(artwork).resize(1024, 1024).png().toFile(png);
   const frames: Buffer[] = [];
   for (const size of sizes) {
-    const rgba = await sharp(Buffer.from(drawing))
+    const rgba = await sharp(artwork)
       .resize(size, size)
       .ensureAlpha()
       .raw()
@@ -20,6 +22,10 @@ export async function generateIcon(output: string): Promise<void> {
       for (let x = 0; x < size; x++) {
         const from = (y * size + x) * 4;
         const to = ((size - 1 - y) * size + x) * 4;
+        if (rgba[from + 3] === 0) {
+          const row = (size - 1 - y) * Math.ceil(size / 32) * 4;
+          mask[row + (x >> 3)] |= 0x80 >> (x % 8);
+        }
         pixels[to] = rgba[from + 2];
         pixels[to + 1] = rgba[from + 1];
         pixels[to + 2] = rgba[from];

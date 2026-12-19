@@ -83,23 +83,9 @@ button {
 }
 
 .brand-symbol {
-  display: grid;
-  width: 56px;
-  height: 56px;
+  width: 64px;
+  height: 64px;
   margin-bottom: 31px;
-  place-items: center;
-  border-radius: 17px;
-  background: var(--onboarding-blue);
-  box-shadow: 0 14px 28px rgb(36 87 245 / 18%);
-}
-
-.brand-symbol svg {
-  width: 32px;
-  height: 32px;
-  fill: #fff;
-  stroke: #fff;
-  stroke-linejoin: round;
-  stroke-width: 1.2px;
 }
 
 .welcome-lockup h1 {

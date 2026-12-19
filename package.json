@@ -1,6 +1,6 @@
 {
   "name": "learning-harness",
-  "version": "1.0.70",
+  "version": "1.0.71",
   "description": "Learning harness - a desktop learning workspace for courses, interactive explanations and Markdown notes",
   "main": "build/electron/main.js",
   "scripts": {

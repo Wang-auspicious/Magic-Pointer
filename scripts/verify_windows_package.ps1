@@ -63,6 +63,7 @@ try {
     'scripts\desktop_host.cs',
     'scripts\desktop_ocr.ps1',
     'assets\app\icon.ico',
+    'assets\app\icon.png',
     'build\electron\runtime\context.js',
     'data\preflight_manifest.v1.json'
   )

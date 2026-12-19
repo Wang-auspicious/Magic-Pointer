@@ -34,6 +34,7 @@ files:
   - scripts/pointer_input_state.ps1
   - native/macos/magic-pointer-host
   - assets/app/icon.ico
+  - assets/app/icon.png
   - data/model_capabilities.v1.json
   - data/preflight_manifest.v1.json
   - data/recipes/**
@@ -87,6 +88,7 @@ nsis:
   include: packaging/installer.nsh
 
 mac:
+  icon: assets/app/icon.png
   category: public.app-category.productivity
   hardenedRuntime: true
   gatekeeperAssess: false

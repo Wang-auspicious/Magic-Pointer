@@ -17,7 +17,7 @@ const context = new Proxy({
   ElectronSettingsStore: class { load() { return { activation: {}, general: {} }; } },
   CredentialStore: class {}, WiggleDetector: class {},
   inspectOnboardingReadiness: () => ({ ready: true }),
-  setTimeout: fn => { timers.push(fn); },
+  setTimeout: fn => { timers.push(fn); return {unref() {}}; },
   warmUpOcrWorker: () => calls.push('ocr'),
   startModelHealthWatch: () => calls.push('health-poll'),
   ensureResidentUiaHost: () => calls.push('uia-eager'),

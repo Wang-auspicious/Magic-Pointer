@@ -5,9 +5,22 @@ import type {
 } from 'electron';
 import {
   DesktopNotifications,
+  DESKTOP_APP_ID,
+  DEVELOPMENT_APP_ID,
+  developmentShortcutRepair,
   parseDesktopNotificationTarget,
   type DesktopNotificationTarget,
 } from '../electron/desktop_notifications';
+
+const developmentLink = {
+  target: 'C:/workspace/node_modules/electron/dist/electron.exe',
+  appUserModelId: DESKTOP_APP_ID,
+};
+assert.deepEqual(developmentShortcutRepair(developmentLink), {
+  appUserModelId: DEVELOPMENT_APP_ID,
+});
+assert.equal(developmentShortcutRepair({...developmentLink, appUserModelId: 'unrelated'}), undefined);
+assert.equal(developmentShortcutRepair({...developmentLink, target: 'C:/Apps/Learning harness.exe'}), undefined);
 
 let activation: (details: ActivationArguments) => void;
 const created: FakeNotification[] = [];
