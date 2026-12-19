@@ -1,120 +1,105 @@
-# Learning harness
+<p align="center">
+  <img src="./assets/app/icon.png" width="84" height="84" alt="Learning harness">
+</p>
 
-[![Release](https://github.com/Wang-auspicious/Learning-harness/actions/workflows/release.yml/badge.svg)](https://github.com/Wang-auspicious/Learning-harness/actions/workflows/release.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](.nvmrc)
-[![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)](README.md)
-[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
+<h1 align="center">Learning <em>harness</em></h1>
 
-学到一半，书里一句“显然”让你停住了。选中这句话，在侧栏问它到底省略了哪一步。原文留在手边，下一段冒出的疑问也能单独聊。
+<p align="center"><strong>读到哪一句，就从那一句问下去。</strong></p>
 
-Learning harness 把一门课放进一个文件夹。讲义、收藏和对话留在一起，下次打开就能接着学。碰到难懂的公式，可以请它先拿几个小数算一遍，再生成一页能动手验证的 HTML 讲解。拖动参数，看看图和算式怎么变。
+<p align="center">
+  <a href="https://github.com/Wang-auspicious/Learning-harness/releases/latest"><strong>下载 Windows 版</strong></a> ·
+  <a href="https://github.com/Wang-auspicious/Learning-harness/releases/download/v1.0.71/Learning-harness.mp4">72 秒演示</a> ·
+  <a href="./docs/USER_GUIDE.md">指南</a> ·
+  <a href="./README.en.md">English</a>
+</p>
 
-把 Obsidian 仓库接进来，两边就能读写同一份 Markdown 笔记。今天弄懂的那一步，明天还在你的笔记里。
+[![Learning harness 操作演示，从资源库找到笔记，选中一句追问，拖动训练曲线验证答案](./assets/showcase/learn.webp)](https://github.com/Wang-auspicious/Learning-harness/releases/download/v1.0.71/Learning-harness.mp4)
 
-[下载 Windows x64 安装包](https://github.com/Wang-auspicious/Learning-harness/releases/latest) · [使用指南](docs/USER_GUIDE.md) · [English](README.en.md)
+<p align="center"><sub>点击预览获取 1440p · 60 fps 有声原片。片中使用示例课程和预置对话，三色窗控为后期合成。</sub></p>
 
-## 课程工作台
+## 用一门课试试
 
-项目制对话工作面，一个确定文件夹就是一个项目：
+假设你正在学大模型训练。讲义说，算力固定时，参数量翻一倍，能读的数据就少一半。你想知道，**那把算力也翻一倍呢？**
 
-- 会话管理：重命名、分支、导出、删除，侧栏按项目分组；
-- 文件 Inspector：懒加载文件树、文本预览、外部打开、Git changes、项目终端；
-- 对话记录：完整会话的输入/模型/操作泳道，真实时间、并行区间、搜索、范围筛选和原消息定位；
-- 我的一天：本地按键计数、应用活跃时间、文件变化、窗口样本与本地 OCR、每日小结和按需读取的个人活动记忆；
-- 计划卡：多步任务先出计划，批准后转执行，计划未完成不许静默收工；
-- 授权条：高风险动作三选，仅这一次、本会话总是允许、拒绝；
-- 插件目录：读取本机 slash 与 skill 目录，点卡片即把命令插回输入框。
+在 Learning harness 里，一门课对应一个本地文件夹。把讲义、实验和对话放在一起，一个问题就能从原文一直追到实验结果。
 
-## Runtime 的长任务能力
+`00:05`　**资源库**<br>
+在资源库按「算力」筛选，打开原文，把值得留下的图解存进知识库。
 
-- 同一条 loop 覆盖一轮改写与几十上百轮的长程作业，预算按有效轮次持续续期，没有固定轮次上限；
-- 上下文压缩按 token 口径主动触发，超长工具输出全文落盘，模型按需分页回读；
-- 中断后断点续跑，崩溃后从会话记录恢复现场；
-- 运行中插话写入 durable inbox，下一轮立即携带；停止按钮先优雅取消再兜底，全过程有 Receipt；
-- 子代理并行处理只读任务；跨会话记忆检索与技能自进化（save_skill）内建。
+`00:21`　**侧栏追问**<br>
+选中那句让你停下来的话，带着引用去侧栏追问。正文留在原处，读到下一段还可以再问。
 
-## 工具面
+`00:30`　**HTML 讲解**<br>
+打开对话里的 HTML 讲解。先看假设和具体数字，再顺着目录查证据。
 
-五十余个内置工具，命名统一，默认向模型暴露 32 个，低频工具按需加载：
+`00:44`　**交互实验**<br>
+点开训练流程图，对照不同模型的做法。拖动算力滑块，看看损失曲线的最低点移到了哪里。
 
-- 桌面动作：Observe、Click、Type、SetValue、Wait 等按元素快照绑定执行，元素失效诚实报错，写后必须读回验证；
-- 文件编辑：Read、Write、Edit、Patch 带未读先写门、多级容错匹配、批量编辑、checkpoint 与 /rewind 回滚；
-- Shell：run_command 在会话内保持 cwd，后台任务完成自动推送，Grep 以 ripgrep 为主路；
-- 其余：Web 搜索与抓取、跨会话记忆、Todo 计划、子代理委派、MCP 双向接入、技能目录。
+`01:02`　**Obsidian**<br>
+连接 Obsidian 仓库后，两边读写同一份 Markdown。搜「算力」，把刚存下的内容和以前的笔记放在一起看。
 
-## 感知
+### 一段可以直接试的提问
 
-- FrameLease 冻结先于一切读取，感知读到的画面就是手势看到的画面；
-- UIA 宿主常驻但空闲零活动，只在唤醒或明确任务后激活；
-- 结构化读取与像素 OCR 并发融合，跨来源冲突显式呈现给模型，不静默择一；
-- 自绘应用走 SurfaceAdapter：容器 UIA 可用就用语义读取，否则诚实使用像素锚点。
+> 训练一个 10 亿参数的模型，预算够它读 200 亿个词元。把模型和算力都翻倍，还能读多少？先写清近似公式和假设，用这组数算一遍。再做一页能拖动参数的 HTML 讲解，标明哪些结论来自原文，哪些是推算。
 
-## 权限与安全
+## 开始使用
 
-- 动作按效果分级：只读、可逆写、本地不可逆、外发、删除、购买，各档有独立确认语义，购买默认拒绝；
-- 权限预设分只读、工作区写、完全访问，配会话级授权记忆；计划模式先出计划再执行；
-- 会话是磁盘上的事件溯源 JSONL（哈希链），每次工具执行按 prepared、执行、settled 三段持久化；
-- 审计与账单记录 provider、耗时、token 与结算结果，失败原因逐层透传到界面，不伪造成功。
+1. 从 [最新版发布页](https://github.com/Wang-auspicious/Learning-harness/releases/latest) 下载 x64 安装器。当前 Windows 安装包未签名，系统可能提示发布者未知。
+2. 在偏好设置中配置模型连接。新建课程，选择存放讲义的文件夹。
+3. 在资源库添加资料，或从课程中打开对话。已有 Obsidian 笔记的读者可以在知识库里连接仓库目录。
 
-## 模型接入
+课程文件和笔记保存在本机。使用在线模型时，提交的问题和相关上下文会发送到你配置的服务。请先确认资料的使用范围。
 
-- 模型目录从网关拉取，密钥只存本机 secrets；
-- 流式回答与思考流，缓存命中与 token 用量可见；
-- 健康端点带重试倒计时，失败时界面显示真实原因、exit code 与耗时。
+[使用指南](./docs/USER_GUIDE.md)　·　[已知限制](./docs/KNOWN_LIMITATIONS.md)　·　[安全反馈](./SECURITY.md)
 
-## 安装与启动
+## 开发
 
-源码开发要求 Windows 10/11、Node.js 20–24 和 npm 10 及以上。安装包自带 Electron 的 Node Runtime，无需安装 Python。
+Windows 10 或 11，Node.js 20–24，npm 10 及以上。安装包已包含运行环境，下面的命令只用于从源码开发。
 
 ```powershell
-npm install
+npm ci
 npm run overlay
 ```
 
-
-构建 Windows 安装包（NSIS）：
-
-```powershell
-npm run dist:win
-```
-
-## 开发与验证
+<details>
+<summary><strong>构建、测试与平台支持</strong></summary>
 
 ```powershell
 npm test
 npm run typecheck
 npm run lint
+npm run dist:win
 ```
 
-`npm run verify` 集中执行 ESLint、全部 TypeScript 检查、构建及 Node 测试。真实应用验收另行记录，不用协议测试代替。
+`npm run verify` 汇总静态检查、构建和测试。真实应用中的操作效果还需要实机验收。
 
-## 架构速览
+Windows 是主要开发和验证平台。macOS 的辅助功能、录屏权限、签名与公证尚未完成实机验证。Linux 的系统级桌面宿主尚未实现。
 
-- `electron/main.ts`：Electron 壳、手势生命周期、安全 IPC；
-- `electron/wiggle_detector.ts`：晃动意图检测；
-- `electron/renderer/studio.html` 与 `electron/studio_shell.ts`：Studio 工作台；
-- `electron/runtime/worker.ts`：手势、对话、会话及动作的进程协议入口；
-- `electron/runtime/index.ts`、`agent.ts`：自有 Runtime 装配与模型循环；
-- `electron/runtime/session.ts`、`tools.ts`：持久会话、权限与工具调度；
-- `electron/runtime/agent_plugins.ts`：插件生命周期与内置能力装配；
-- `electron/runtime/desktop*.ts`：并发感知、历史帧、桌面动作及应用适配；
-- `electron/runtime/context*.ts`、`artifacts.ts`、`actions*.ts`：来源、精确文档修改和产物；
-- `native/macos/MagicPointerHost.swift`：macOS 宿主源码。
+</details>
 
-## 文档
+<details>
+<summary><strong>运行时、工具与源码索引</strong></summary>
 
-- [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)：安装、模型配置、桌面指向与工作台使用；
-- [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)：源码结构、开发、验证和构建；
-- [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md)：当前平台、应用验收和交付边界；
-- [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)：第三方组件与许可证。
+### 任务如何运行
 
-## 平台状态
+- 工作台按课程组织对话。文件面板支持浏览目录、查看改动和打开项目终端。
+- 短问答和跨会话任务共享同一个运行时。长对话按上下文预算压缩，完整工具结果可以分页读回。
+- 运行中的补充指令会进入待处理队列。用户可以中断任务，也可以从保存的事件和检查点继续。
+- 工具包括文件读写与补丁、Shell、网页搜索、资料检索和 MCP。桌面操作会在执行后重新读取目标状态。
+- 工具权限按操作影响区分。用户可以限制为只读、允许写入工作区，或对单次操作授权。会话事件和执行结果保存在本地。
 
-- Windows：主要开发和验证平台；具体应用支持和验收范围见已知限制；
-- macOS：Electron 与共享层源码就绪，Accessibility、Screen Recording、签名与公证尚未实机验证；
-- Linux：共享 Runtime 与工具层使用 TypeScript / Node，系统级指针宿主尚未实现。
+### 源码索引
 
-## 许可证
+| 模块 | 文件 |
+| --- | --- |
+| 桌面入口与窗口 | [main.ts](./electron/main.ts) |
+| 工作台与会话界面 | [studio.html](./electron/renderer/studio.html) · [studio.ts](./electron/renderer/studio.ts) |
+| 资源库与笔记 | [resource_library.ts](./electron/renderer/resource_library.ts) · [vault_workspace.ts](./electron/vault_workspace.ts) |
+| 运行时和模型调用 | [index.ts](./electron/runtime/index.ts) · [agent.ts](./electron/runtime/agent.ts) |
+| 会话恢复与工具注册 | [session.ts](./electron/runtime/session.ts) · [tools.ts](./electron/runtime/tools.ts) |
+| 作品与历史版本 | [artifacts.ts](./electron/runtime/artifacts.ts) |
+| macOS 宿主 | [MagicPointerHost.swift](./native/macos/MagicPointerHost.swift) |
 
-MIT，见 [`LICENSE`](LICENSE)。
+</details>
+
+[开发与构建](./docs/DEVELOPMENT.md)　·　[贡献指南](./CONTRIBUTING.md)　·　[MIT 许可证](./LICENSE)
