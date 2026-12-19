@@ -4,10 +4,10 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$desktop = Join-Path $env:LOCALAPPDATA 'Programs\Magic Pointer\Magic Pointer.exe'
+$desktop = Join-Path $env:LOCALAPPDATA 'Programs\Learning harness\Learning harness.exe'
 $profileDir = Join-Path $env:LOCALAPPDATA 'Magic Pointer'
 $sessionId = (Get-Process -Id $PID).SessionId
-$instances = Get-CimInstance Win32_Process -Filter "Name = 'Magic Pointer.exe' AND SessionId = $sessionId"
+$instances = Get-CimInstance Win32_Process -Filter "Name = 'Learning harness.exe' AND SessionId = $sessionId"
 if ($instances | Where-Object {
     $_.ExecutablePath -eq $desktop -and $_.CommandLine -notmatch '--type=|\.[cm]?js(["\s]|$)'
 }) { return }

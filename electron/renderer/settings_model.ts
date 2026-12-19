@@ -30,7 +30,7 @@
     icon: string;
     id: string;
     /* Counterpart group on the reference settings surface
-     * (claude.settings IPC namespace), or null when Magic Pointer
+     * (claude.settings IPC namespace), or null when Learning harness
      * owns the page and the reference has no equivalent. */
     ref: string | null;
     sections: SettingSection[];
@@ -129,7 +129,7 @@
               control: 'toggle',
               label: 'Run on startup',
               description:
-                'Automatically start Magic Pointer when you log in to your computer.',
+                'Automatically start Learning harness when you log in to your computer.',
             },
             {
               path: 'general.keep_running',
@@ -202,7 +202,7 @@
             {
               path: 'shortcuts.wake',
               control: 'text',
-              label: 'Wake Magic Pointer',
+              label: 'Wake Learning harness',
             },
             {
               path: 'shortcuts.text_mode',
@@ -305,7 +305,7 @@
       ref: null,
       title: 'Account',
       description:
-        'Model selection, reasoning display, and Magic Pointer’s own execution runtime.',
+        'Model selection, reasoning display, and Learning harness’s own execution runtime.',
       sections: [
         {
           title: 'Model',
@@ -334,7 +334,7 @@
               infoKey: 'runtime',
               label: 'Execution runtime',
               description:
-                'Every short or long task runs on Magic Pointer’s own Runtime.',
+                'Every short or long task runs on Learning harness’s own Runtime.',
             },
             {
               control: 'info',
@@ -430,7 +430,7 @@
             {
               path: 'privacy.sensitive_apps',
               control: 'tags',
-              label: 'Apps Magic Pointer never reads',
+              label: 'Apps Learning harness never reads',
               description: 'No reading, capture, or memory.',
             },
           ],

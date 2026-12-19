@@ -1178,7 +1178,7 @@ function refreshTrayMenu() {
     : inputPaused
       ? '已暂停'
       : '正在运行';
-  tray.setToolTip(`Magic Pointer · ${statusLabel}`);
+  tray.setToolTip(`Learning harness · ${statusLabel}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
       {label: statusLabel, enabled: false},
@@ -1231,7 +1231,7 @@ function refreshTrayMenu() {
       },
       {type: 'separator'},
       {
-        label: '退出 Magic Pointer',
+        label: '退出 Learning harness',
         click: () => {
           isQuitting = true;
           app.quit();
@@ -4354,7 +4354,7 @@ ipcMain.handle(
         }
       } else if (command === 'changelog') {
         await shell.openExternal(
-          'https://github.com/Wang-auspicious/Magic-Pointer/releases',
+          'https://github.com/Wang-auspicious/Learning-harness/releases',
         );
       } else if (command === 'about') {
         return {
@@ -6031,7 +6031,7 @@ ipcMain.handle(
             title: `${section} - ${quote.slice(0, 28)}`,
             folder: 'Learn',
             tags: ['magic-pointer', 'learn'],
-            source: session?.snapshot?.source_app || 'Magic Pointer Stage',
+            source: session?.snapshot?.source_app || 'Learning harness Stage',
             body: `## ${section}\n\n> ${quote}\n\n${note || ''}`.trim(),
           });
           vaultPath = saved.relativePath;
@@ -6080,7 +6080,7 @@ ipcMain.handle(
       ).trim();
       const note = String(raw.note || '').trim();
       const section = String(
-        raw.section || session?.snapshot?.source_app || 'Magic Pointer 带入',
+        raw.section || session?.snapshot?.source_app || 'Learning harness 带入',
       ).trim();
       if (quote) {
         recordAnnotationFeedback(FABRIC_DATA_DIR, course.id, {
@@ -8593,7 +8593,7 @@ function createDashboardWindow(initialView = 'chat') {
     height: 860,
     minWidth: 1020,
     minHeight: 700,
-    title: 'Magic Pointer',
+    title: 'Learning harness',
     titleBarStyle: 'hidden',
     titleBarOverlay:
       process.platform === 'darwin' ? {height: 44} : titleBarColors(),
@@ -8640,7 +8640,7 @@ function createDashboardWindow(initialView = 'chat') {
         backgroundHintShown = true;
         try {
           tray.displayBalloon({
-            title: 'Magic Pointer 仍在后台运行',
+            title: 'Learning harness 仍在后台运行',
             content: '从系统托盘可以暂停唤醒、重新打开设置或完全退出。',
             noSound: true,
           });
@@ -10892,7 +10892,7 @@ function createCompanionWindow() {
     height: 640,
     minWidth: 360,
     minHeight: 420,
-    title: 'Magic Pointer',
+    title: 'Learning harness',
     frame: false,
     titleBarStyle: 'hidden',
     transparent: false,
@@ -11042,7 +11042,7 @@ function createOnboardingWindow() {
     height: 700,
     minWidth: 560,
     minHeight: 460,
-    title: '设置 Magic Pointer',
+    title: '设置 Learning harness',
     frame: false,
     roundedCorners: true,
     transparent: false,
@@ -12933,7 +12933,7 @@ if (gotLock) {
         'Windows',
         'Start Menu',
         'Programs',
-        'Magic Pointer.lnk',
+        'Learning harness.lnk',
       );
       try {
         if (fs.existsSync(shortcut)) {
@@ -14997,7 +14997,7 @@ function executeActionForTarget(
     log(`${target}:execute-action rejected expired selection session`);
     deliverStageError(
       selectionSessionToken,
-      '当前 THIS 已过期，请重新激活 Magic Pointer。',
+      '当前 THIS 已过期，请重新激活 Learning harness。',
     );
     return;
   }
@@ -15068,7 +15068,7 @@ ipcMain.on(
       log('stage:insert-result-text rejected expired selection session');
       deliverStageError(
         selectionSessionToken,
-        '当前 THIS 已过期，请重新激活 Magic Pointer。',
+        '当前 THIS 已过期，请重新激活 Learning harness。',
       );
       return;
     }
@@ -15122,7 +15122,7 @@ ipcMain.handle(
       selectionSessionToken &&
       !selectionSessions.get(selectionSessionToken)
     ) {
-      return {ok: false, error: '当前 THIS 已过期，请重新激活 Magic Pointer。'};
+      return {ok: false, error: '当前 THIS 已过期，请重新激活 Learning harness。'};
     }
     const passage = String(payload?.passage || '');
     if (!passage.trim()) {
@@ -15994,7 +15994,7 @@ ipcMain.handle(
       title: String(payload.title || '学习笔记'),
       folder: String(payload.folder || ''),
       tags,
-      source: String(payload.source || 'Magic Pointer'),
+      source: String(payload.source || 'Learning harness'),
       body: String(payload.body || ''),
     });
     return saved;

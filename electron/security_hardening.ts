@@ -243,7 +243,7 @@ function install({
       const shouldRelaunch = recovery.claim() === true;
       try {
         dialog.showErrorBox(
-          'Magic Pointer 遇到内部错误',
+          'Learning harness 遇到内部错误',
           shouldRelaunch
             ? `${errorMessage(error)}\n\n应用将尝试自动重启一次。`
             : `${errorMessage(error)}\n\n为避免崩溃循环，应用不会自动重启；请修复问题后手动启动。`,

@@ -15,7 +15,7 @@ assert.strictEqual(
 );
 assert.match(script, /existing_installation_detected/,
   'installer verification must refuse to replace a user installation');
-assert.match(script, /Magic Pointer\.lnk/,
+assert.match(script, /Learning harness\.lnk/,
   'desktop and Start Menu shortcuts must be verified');
 assert.match(script, /CreateShortcut\([\s\S]*?TargetPath/,
   'shortcut verification must resolve the actual target');
@@ -27,7 +27,7 @@ assert.match(script, /--background/,
   'installed-app smoke must exercise tray/background startup');
 assert.match(script, /capsule[\s\S]*?startup/i,
   'installed startup must assert that no capsule appears');
-assert.match(script, /Uninstall Magic Pointer\.exe/,
+assert.match(script, /Uninstall Learning harness\.exe/,
   'the installation created by the test must be uninstalled');
 assert.match(script, /\[int\]\$CleanupTimeoutSeconds\s*=\s*90/,
   'large NSIS uninstalls need a bounded asynchronous cleanup window');

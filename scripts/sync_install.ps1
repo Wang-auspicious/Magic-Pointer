@@ -24,7 +24,7 @@ if ($LASTEXITCODE -ne 0) { throw 'electron build failed' }
 npx --no-install tsx scripts/run-electron-builder.ts --config electron-builder.yml --win nsis "-c.directories.output=$syncOutput"
 if ($LASTEXITCODE -ne 0) { throw 'installer build failed' }
 
-$installer = Get-ChildItem $syncOutput -Filter "Magic-Pointer-*-x64.exe" |
+$installer = Get-ChildItem $syncOutput -Filter "Learning-harness-*-x64.exe" |
     Where-Object { $_.Name -notlike '*__uninstaller*' } |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $installer) { throw "installer not found in $syncOutput" }
@@ -39,13 +39,13 @@ Get-ChildItem $syncOutput -File |
 
 # 本机同步用 win-unpacked 直接覆盖安装目录（比 NSIS 静默安装快且稳）。
 # NSIS 安装器保留给最终用户（GitHub 发布）。
-$installedDir = "$env:LOCALAPPDATA\Programs\Magic Pointer"
+$installedDir = "$env:LOCALAPPDATA\Programs\Learning harness"
 Write-Host "== sync install ($unpackedDir -> $installedDir) =="
-Get-Process "Magic Pointer" -ErrorAction SilentlyContinue |
+Get-Process "Learning harness","Magic Pointer" -ErrorAction SilentlyContinue |
     Stop-Process -Force -ErrorAction SilentlyContinue
 $stopDeadline = (Get-Date).AddSeconds(20)
-while (Get-Process "Magic Pointer" -ErrorAction SilentlyContinue) {
-    if ((Get-Date) -ge $stopDeadline) { throw 'Magic Pointer did not exit before sync install' }
+while (Get-Process "Learning harness","Magic Pointer" -ErrorAction SilentlyContinue) {
+    if ((Get-Date) -ge $stopDeadline) { throw 'Learning harness did not exit before sync install' }
     Start-Sleep -Milliseconds 250
 }
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'migrate_workspace.ps1') -InstalledRoot $installedDir -UserDataDir "$env:LOCALAPPDATA\Magic Pointer"
@@ -78,7 +78,7 @@ if (Test-Path "secrets") {
 
 if (-not $NoRelaunch) {
     Write-Host "== relaunch =="
-    Start-Process -FilePath "$env:LOCALAPPDATA\Programs\Magic Pointer\Magic Pointer.exe" -ArgumentList '--show' -WindowStyle Normal
+    Start-Process -FilePath "$env:LOCALAPPDATA\Programs\Learning harness\Learning harness.exe" -ArgumentList '--show' -WindowStyle Normal
 }
 Write-Host "== prune old local releases =="
 & (Join-Path $PSScriptRoot 'prune_local_releases.ps1') -KeepInstaller (Join-Path (Join-Path (Get-Location) 'release') $installer.Name)

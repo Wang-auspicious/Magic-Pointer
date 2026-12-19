@@ -2058,7 +2058,7 @@ declare global {
           `<div class="rl-xpost-video-missing">
             <div class="rl-xpost-video-missing-copy">
               <strong>${t('Local video not downloaded yet', '视频尚未下载到本地')}</strong>
-              <span>${t('Magic Pointer only plays downloaded local videos rather than web embeds.', '资源库仅播放本地已下载视频，不会直接加载原网页视频流。')}</span>
+              <span>${t('Learning harness only plays downloaded local videos rather than web embeds.', '资源库仅播放本地已下载视频，不会直接加载原网页视频流。')}</span>
             </div>
             <button type="button" class="rl-btn-ghost" data-rl-action="capture-source">${t('Download now', '立即下载本地版')}</button>
           </div>`,

@@ -2,7 +2,7 @@
 
 ## Work 与收集
 
-Work 与 Code 共用 Magic Pointer 的任务执行能力：Work 侧重资料、文档与桌面交付，Code 侧重源码与验证。两者都在对话工作台继续任务。左栏 Resources（收集）用于保存文字、链接、截图和本地文件；为资料选择项目、用途和备注后，可以交给 MP 整理，再放入项目。原件与交接说明保存在项目的 `references/inbox`，后续项目任务会收到资料提示。
+Work 与 Code 共用 Learning harness 的任务执行能力：Work 侧重资料、文档与桌面交付，Code 侧重源码与验证。两者都在对话工作台继续任务。左栏 Resources（收集）用于保存文字、链接、截图和本地文件；为资料选择项目、用途和备注后，可以交给 MP 整理，再放入项目。原件与交接说明保存在项目的 `references/inbox`，后续项目任务会收到资料提示。
 
 修改会话标题、项目归属、执行目录或模型选择时，MP 会先保存再确认成功。保存失败会保留原设置，界面提供错误提示，供你重试。
 
@@ -19,7 +19,7 @@ MP 整理本地视频时使用已安装的 ffmpeg/ffprobe 抽取六个时间点�
 ## 安装和启动
 
 Windows 10/11 是当前主要支持的平台。可从项目的
-[Releases](https://github.com/Wang-auspicious/Magic-Pointer/releases) 查看已发布安装包；
+[Releases](https://github.com/Wang-auspicious/Learning-harness/releases) 查看已发布安装包；
 源码版的准备和启动命令见 [开发与构建](DEVELOPMENT.md)。
 
 源码 main 可能包含尚未发布到安装包的改动。请分别核对源码的 `package.json`
@@ -46,7 +46,7 @@ Windows 10/11 是当前主要支持的平台。可从项目的
 
 工作台提供对话、项目文件夹、材料收藏、产物、工具轨迹和后台任务。
 需要读写项目文件时，先选择对应文件夹；普通问答也可以不绑定项目。
-文件编辑、命令和桌面动作由 Magic Pointer 自己的 Runtime 执行。
+文件编辑、命令和桌面动作由 Learning harness 自己的 Runtime 执行。
 
 权限菜单决定工具访问范围与审批方式。Plan 模式先整理方案，批准后进入执行。
 遇到审批或反问时，在原卡片上回答；后台子任务的审批绑定该子任务。
@@ -121,7 +121,7 @@ MP 自有 Agent 通过 `EgoBrowser.open/observe/act/screenshot` 操作网页，�
 网络 `Search` 在设置 `EXA_API_KEY` 环境变量后使用 Exa Search：每次最多五条结果，返回出处、有限摘录与服务端报告的实际费用。没有密钥时沿用 DuckDuckGo。检索由 MP 自己的主代理和子代理分工执行，不调用 Exa Agent Ultra 的远端执行循环。
 
 `integrations/` 提供外部客户端的配置示例和可选提示词投递接口。
-这些接口用于用户明确选择的外部客户端，不是 Magic Pointer 任务执行的必要依赖。
+这些接口用于用户明确选择的外部客户端，不是 Learning harness 任务执行的必要依赖。
 Figma 插件的构建和真实应用限制见 [已知限制](KNOWN_LIMITATIONS.md)。
 
 ## 排障

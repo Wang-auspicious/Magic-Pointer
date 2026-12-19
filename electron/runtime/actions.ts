@@ -1227,7 +1227,7 @@ $result|ConvertTo-Json -Depth 20 -Compress
       annots = document.context.obj([]);
       page.node.set(PDFName.of('Annots'), annots);
     }
-    const id = `Magic Pointer ${after.annotationId}`;
+    const id = `Learning harness ${after.annotationId}`;
     let found: PDFDict | undefined;
     let foundIndex = -1;
     for (let index = 0; index < annots.size(); index++) {
@@ -1458,7 +1458,7 @@ $result|ConvertTo-Json -Depth 20 -Compress
         Type: 'Annot',
         Subtype: subtype,
         Rect: pdfRect,
-        T: PDFHexString.fromText('Magic Pointer'),
+        T: PDFHexString.fromText('Learning harness'),
         Subj: PDFHexString.fromText(id),
         Contents: PDFHexString.fromText(String(after.text ?? '')),
         F: 4,

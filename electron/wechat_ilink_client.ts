@@ -423,7 +423,7 @@ export class WeixinIlinkClient {
 
   constructor(options: WeixinIlinkClientOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-    this.botAgent = options.botAgent || 'MagicPointer/1.0.69';
+    this.botAgent = options.botAgent || 'LearningHarness/1.0.70';
   }
 
   private buildBaseInfo(): BaseInfo {

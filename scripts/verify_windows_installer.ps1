@@ -8,12 +8,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$productName = 'Magic Pointer'
-$installRoot = Join-Path $env:LOCALAPPDATA 'Programs\Magic Pointer'
-$installedExe = Join-Path $installRoot 'Magic Pointer.exe'
-$uninstaller = Join-Path $installRoot 'Uninstall Magic Pointer.exe'
-$desktopShortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Magic Pointer.lnk'
-$startShortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Magic Pointer.lnk'
+$productName = 'Learning harness'
+$installRoot = Join-Path $env:LOCALAPPDATA 'Programs\Learning harness'
+$installedExe = Join-Path $installRoot 'Learning harness.exe'
+$uninstaller = Join-Path $installRoot 'Uninstall Learning harness.exe'
+$desktopShortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Learning harness.lnk'
+$startShortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Learning harness.lnk'
 $smokeRoot = Join-Path $env:LOCALAPPDATA 'Magic Pointer\install-smoke'
 $runtimeDir = Join-Path $smokeRoot ([guid]::NewGuid().ToString('N'))
 $previousRuntimeDir = $env:MAGIC_POINTER_USER_DATA_DIR
@@ -119,7 +119,7 @@ function Read-Shortcut([string]$ShortcutPath) {
 try {
   if ([string]::IsNullOrWhiteSpace($Installer)) {
     $packageVersion = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\package.json') -Raw | ConvertFrom-Json).version
-    $Installer = Join-Path $PSScriptRoot "..\release\Magic-Pointer-$packageVersion-setup.exe"
+    $Installer = Join-Path $PSScriptRoot "..\release\Learning-harness-$packageVersion-x64.exe"
   }
   $resolvedInstaller = (Resolve-Path -LiteralPath $Installer).Path
   $result.installer = $resolvedInstaller

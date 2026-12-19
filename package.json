@@ -1,7 +1,7 @@
 {
-  "name": "magic-pointer",
-  "version": "1.0.69",
-  "description": "Magic Pointer Open - cross-platform AI pointer overlay",
+  "name": "learning-harness",
+  "version": "1.0.70",
+  "description": "Learning harness - a desktop learning workspace for courses, interactive explanations and Markdown notes",
   "main": "build/electron/main.js",
   "scripts": {
     "build:figma": "tsx scripts/build-figma.ts",
@@ -46,12 +46,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Wang-auspicious/Magic-Pointer.git"
+    "url": "https://github.com/Wang-auspicious/Learning-harness.git"
   },
   "bugs": {
-    "url": "https://github.com/Wang-auspicious/Magic-Pointer/issues"
+    "url": "https://github.com/Wang-auspicious/Learning-harness/issues"
   },
-  "homepage": "https://github.com/Wang-auspicious/Magic-Pointer#readme",
+  "homepage": "https://github.com/Wang-auspicious/Learning-harness#readme",
   "dependencies": {
     "adm-zip": "^0.6.1",
     "docx": "^9.7.1",

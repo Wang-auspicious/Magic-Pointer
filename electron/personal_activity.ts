@@ -1325,7 +1325,7 @@ export class PersonalActivityStore {
       `# ${date} 工作回顾`,
       '',
       day
-        ? `记录范围：${displayMoment(day.firstObservedAt)} 至 ${displayMoment(day.lastObservedAt)}（本地时间）。仅包含 Magic Pointer 实际运行并记录的时段。`
+        ? `记录范围：${displayMoment(day.firstObservedAt)} 至 ${displayMoment(day.lastObservedAt)}（本地时间）。仅包含 Learning harness 实际运行并记录的时段。`
         : '这一天没有已记录的活动，不能补造此前记录。',
     ];
     if (review) {

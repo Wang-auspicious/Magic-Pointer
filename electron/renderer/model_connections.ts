@@ -477,7 +477,7 @@ window.ModelConnections = (() => {
                 </div>`;
               })
               .join('') ||
-            `<p class="model-connection-hint">${t('Connect a provider above or add an API key to start using Magic Pointer.', '在上方一键接入本机来源，或手动添加 API Key 即可使用 Magic Pointer。')}</p>`
+            `<p class="model-connection-hint">${t('Connect a provider above or add an API key to start using Learning harness.', '在上方一键接入本机来源，或手动添加 API Key 即可使用 Learning harness。')}</p>`
           }</div>
           ${draft ? formMarkup(draft, modelChoices(draft)) : ''}
         </div>

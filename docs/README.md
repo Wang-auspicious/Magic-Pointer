@@ -1,4 +1,4 @@
-# Magic Pointer 文档
+# Learning harness 文档
 
 - [使用指南](USER_GUIDE.md)：安装、模型配置、桌面指向、工作台、审批与恢复。
 - [开发与构建](DEVELOPMENT.md)：源码结构、环境准备、测试和安装包构建。

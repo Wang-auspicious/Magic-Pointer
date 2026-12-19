@@ -15,7 +15,7 @@
 
 **请不要在公开 Issue 里披露安全漏洞。**
 
-首选方式：使用 GitHub 的 [Security Advisory](https://github.com/Wang-auspicious/Magic-Pointer/security/advisories/new) 私下报告。
+首选方式：使用 GitHub 的 [Security Advisory](https://github.com/Wang-auspicious/Learning-harness/security/advisories/new) 私下报告。
 
 备用方式：发送邮件到 `security@magicpointer.dev`（若邮箱不可用，请在仓库
 README 里查看最新联系方式）。邮件请包含：
@@ -33,7 +33,7 @@ README 里查看最新联系方式）。邮件请包含：
 
 ## 攻击面说明
 
-Magic Pointer 会在本机运行以下敏感组件，报告漏洞时可以直接引用：
+Learning harness 会在本机运行以下敏感组件，报告漏洞时可以直接引用：
 
 - **Electron 主进程 / 渲染进程**：`electron/main.js`、`electron/preload.js`、`electron/renderer/*`
 - **Python 桥 / MCP server**：`scripts/*.py`、`app/fabric/mcp.py`

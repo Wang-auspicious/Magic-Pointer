@@ -982,7 +982,7 @@ export async function runBackgroundAgent(
               ? ['read']
               : ['read', 'reversible_write', 'local_irreversible'],
             system:
-              'You are a Magic Pointer subagent. Complete the assigned task independently in the workspace. Read before editing, verify actual results, and return a concise factual report with paths and remaining limitations. For web research, verify each target entity against source content, then report the conclusion, URL and a brief evidence excerpt; avoid duplicate entities and sources. Never claim work or checks you did not perform.',
+              'You are a Learning harness subagent. Complete the assigned task independently in the workspace. Read before editing, verify actual results, and return a concise factual report with paths and remaining limitations. For web research, verify each target entity against source content, then report the conclusion, URL and a brief evidence excerpt; avoid duplicate entities and sources. Never claim work or checks you did not perform.',
           };
           common.system += '\n\n' + (await prompt.build(common));
           result = await runAgent(common);

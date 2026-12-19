@@ -39,13 +39,13 @@ test('writable file footer exposes the original Undo action with source conversa
   })[0];
   const button = nodes(root, 'mp-chat-files-undo')[0];
   assert.ok(button);
-  assert.equal(button.children.join(''), 'Undo');
+  assert.equal(button.children.join(''), '撤销');
   assert.equal(button.getAttribute('data-mp-chat-act'), 'undo-files');
   assert.equal(button.getAttribute('data-undo-conversation'), 'original');
   assert.equal(button.getAttribute('data-undo-turn'), '2');
   assert.equal(
     button.getAttribute('title'),
-    'Ask Magic Pointer to undo this turn’s file changes',
+    '让 Learning harness 撤销本轮文件修改',
   );
 });
 test('Undo is absent for readonly, running, awaiting, artifact-only and artifact-page states', () => {

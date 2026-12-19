@@ -306,7 +306,7 @@ const ERROR_MESSAGES = Object.freeze({
   bridge_cancelled:
     '这次处理已停下。已完成的部分都记录在会话里，不会再有新动作。',
   bridge_spawn_error:
-    '本地处理进程没能启动，什么都没有执行。请重启 Magic Pointer 再试。',
+    '本地处理进程没能启动，什么都没有执行。请重启 Learning harness 再试。',
   bridge_stdin_error:
     '本地处理进程中断了。已完成的部分记录在会话里；请再试一次。',
   bridge_invalid_json:

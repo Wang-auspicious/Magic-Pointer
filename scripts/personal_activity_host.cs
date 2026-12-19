@@ -81,7 +81,7 @@ public static class PersonalActivityHost {
     [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr memory);
 
     sealed class SessionWindow : NativeWindow {
-        public SessionWindow() { CreateHandle(new CreateParams { Caption="Magic Pointer activity events", Style=0 }); }
+        public SessionWindow() { CreateHandle(new CreateParams { Caption="Learning harness activity events", Style=0 }); }
         protected override void WndProc(ref Message message) {
             if(message.Msg==WM_WTSSESSION_CHANGE) {
                 int kind=message.WParam.ToInt32();

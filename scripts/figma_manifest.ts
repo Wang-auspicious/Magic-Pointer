@@ -41,7 +41,7 @@ export function manifestForPlugin(
   }
   const origin = `http://127.0.0.1:${port}`;
   return {
-    name: 'Magic Pointer',
+    name: 'Learning harness',
     id,
     api: '1.0.0',
     main: 'code.js',
@@ -52,7 +52,7 @@ export function manifestForPlugin(
       allowedDomains: [origin],
       devAllowedDomains: [origin],
       reasoning:
-        'Connects this explicitly opened plugin to the Magic Pointer loopback bridge on the same computer.',
+        'Connects this explicitly opened plugin to the Learning harness loopback bridge on the same computer.',
     },
   };
 }

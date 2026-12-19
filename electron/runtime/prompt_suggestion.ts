@@ -25,7 +25,7 @@
  * the silence rule for anything unsafe — which applies *even when the user is
  * doing legitimate security work*.
  */
-export const SUGGESTION_PROMPT = `[SUGGESTION MODE: Suggest what the user might naturally type next into Magic Pointer.]
+export const SUGGESTION_PROMPT = `[SUGGESTION MODE: Suggest what the user might naturally type next into Learning harness.]
 
 FIRST: Look at the user's recent messages and original request.
 

@@ -1,13 +1,10 @@
-# Magic Pointer
+# Learning harness
 
-Magic Pointer is a desktop agent with its own runtime. Point at desktop content
-to provide task context, or work in Studio with files, tools and durable conversations.
+Keep each course in its own folder. Select a sentence to ask about it in a side conversation while the original stays in view. Work through a small numerical example, then explore the derivation in an interactive HTML explanation.
 
-The desktop workflow is:
+Connect your Obsidian vault to read and write the same Markdown notes from both apps.
 
-```text
-pointer gesture -> frozen evidence -> task context -> agent runtime -> verified result
-```
+[Download for Windows x64](https://github.com/Wang-auspicious/Learning-harness/releases/latest)
 
 Windows is the primary development platform. See the [main README](README.md),
 [usage guide](docs/USER_GUIDE.md), [development guide](docs/DEVELOPMENT.md) and

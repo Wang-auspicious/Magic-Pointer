@@ -2,7 +2,7 @@
 
 /**
  * Clicky-inspired guided screen tour parser, marker stripper, and coordinate
- * snapping helpers for Magic Pointer's Coach <-> Autopilot learning paradigm.
+ * snapping helpers for Learning harness's Coach <-> Autopilot learning paradigm.
  *
  * Design & tag grammar adapted from MIT-licensed local references:
  * - external/clacky/clacky/shell/tour.py (inline [POINT]/[CIRCLE]/[ARROW]/[LABEL]

@@ -130,7 +130,7 @@ try {
       const alreadyMatched = input.expected ? await page.evaluate(matches, input.expected) : false;
       for (const item of alreadyMatched ? [] : input.actions) {
         actionStarted = true;
-        if (item.action === 'click') await page.click(item.selector, {label: item.description || 'Magic Pointer action'});
+        if (item.action === 'click') await page.click(item.selector, {label: item.description || 'Learning harness action'});
         else if (item.action === 'fill') await page.fill(item.selector, item.value);
         else if (item.action === 'press') await page.press(item.selector, item.key);
         else if (item.action === 'select') await page.selectOption(item.selector, item.value);
@@ -169,11 +169,11 @@ try {
 }
 
 export function openCollectionBrowser(url: string): Promise<EgoBrowserResult> {
-  return runEgoBrowser('Magic Pointer collection', {operation: 'browse', url});
+  return runEgoBrowser('Learning harness collection', {operation: 'browse', url});
 }
 
 export function captureCollectionBrowserSelection(): Promise<EgoBrowserResult> {
-  return runEgoBrowser('Magic Pointer collection', {
+  return runEgoBrowser('Learning harness collection', {
     operation: 'capture-selection',
   });
 }

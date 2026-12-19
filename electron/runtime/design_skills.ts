@@ -243,8 +243,8 @@ export function buildDesignSystemPrompt(options?: {
   annotations?: readonly DesignAnnotation[];
 }): string {
   const sections: string[] = [
-    '## Magic Pointer Design Studio',
-    'You are authoring local-first multi-artboard designs in Magic Pointer Design mode.',
+    '## Learning harness Design Studio',
+    'You are authoring local-first multi-artboard designs in Learning harness Design mode.',
     'Always validate with `Design.check` after writing or updating boards.',
   ];
 

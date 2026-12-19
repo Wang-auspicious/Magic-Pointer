@@ -471,7 +471,7 @@ export function compileBrandSystem(
   const defaultTheme = seed.density === 'compact' ? compact : light;
 
   const tokensCss = [
-    `/* Generated deterministically by Magic Pointer Brand Engine (${title}) */`,
+    `/* Generated deterministically by Learning harness Brand Engine (${title}) */`,
     renderCssVarBlock(':root', defaultTheme),
     '',
     renderCssVarBlock('[data-theme="dark"]', dark),

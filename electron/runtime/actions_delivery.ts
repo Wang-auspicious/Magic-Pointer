@@ -355,7 +355,7 @@ export class ActionBroker {
                 !item.undone_at && (!p.history_id || item.id === p.history_id),
             );
           if (!entry) {
-            throw new Error('No undoable Magic Pointer Word action was found');
+            throw new Error('No undoable Learning harness Word action was found');
           }
           const result = await wordAction(
             {
@@ -531,7 +531,7 @@ export async function handleAction(
                 office_replace_selection:
                   '文档选区已替换，可精确撤销这次修改。',
                 office_undo_last_action:
-                  '已精确恢复这一次 Magic Pointer 文档修改。',
+                  '已精确恢复这一次 Learning harness 文档修改。',
                 paste_text_to_foreground:
                   '草稿已完整填入目标输入框，未发送；请检查后由你点击发送。',
               } as Json

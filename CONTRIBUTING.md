@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢关注 Magic Pointer。本项目采用 MIT 协议开源，欢迎 PR、Issue 与讨论。
+感谢关注 Learning harness。本项目采用 MIT 协议开源，欢迎 PR、Issue 与讨论。
 
 ## 开发环境
 
@@ -11,8 +11,8 @@
 首次设置：
 
 ```bash
-git clone https://github.com/Wang-auspicious/Magic-Pointer.git
-cd Magic-Pointer
+git clone https://github.com/Wang-auspicious/Learning-harness.git
+cd Learning-harness
 npm install
 npm run verify
 ```
@@ -55,7 +55,7 @@ npm run dist:win       # 构建 Windows 安装包
 1. 版本号（Dashboard「诊断」页可复制）
 2. 平台（Windows 版本 / macOS 版本）
 3. 复现步骤
-4. 日志：`%LOCALAPPDATA%\Magic Pointer\logs\`（Windows）、`~/Library/Logs/Magic Pointer/`（macOS）
+4. 日志：`%LOCALAPPDATA%\Magic Pointer\logs\`（Windows）、`~/Library/Logs/Learning harness/`（macOS）
 
 若涉及安全，请走 `SECURITY.md` 描述的私下渠道，不要在公开 Issue 里直接披露。
 

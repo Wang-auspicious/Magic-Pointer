@@ -579,7 +579,7 @@ export class DesignStore {
 
     const pdf = await PDFDocument.create();
     pdf.setTitle(snap.canvas.title);
-    pdf.setCreator('Magic Pointer Design Studio');
+    pdf.setCreator('Learning harness Design Studio');
     const font = await pdf.embedFont(StandardFonts.Helvetica);
     const boldFont = await pdf.embedFont(StandardFonts.HelveticaBold);
 

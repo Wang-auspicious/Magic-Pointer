@@ -35,7 +35,7 @@ function decideSubmitGate(input?: SubmitGateInput): SubmitGateDecision {
   if (!sessionAlive) {
     return {
       decision: DECISION_FAIL,
-      message: '当前 THIS 已过期，请重新激活 Magic Pointer。',
+      message: '当前 THIS 已过期，请重新激活 Learning harness。',
       reason: 'session_missing',
     };
   }

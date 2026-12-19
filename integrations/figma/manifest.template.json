@@ -1,5 +1,5 @@
 {
-  "name": "Magic Pointer",
+  "name": "Learning harness",
   "id": "__FIGMA_PLUGIN_ID__",
   "api": "1.0.0",
   "main": "code.js",
@@ -9,6 +9,6 @@
   "networkAccess": {
     "allowedDomains": ["http://127.0.0.1:37843"],
     "devAllowedDomains": ["http://127.0.0.1:37843"],
-    "reasoning": "Connects this explicitly opened plugin to the Magic Pointer loopback bridge on the same computer."
+    "reasoning": "Connects this explicitly opened plugin to the Learning harness loopback bridge on the same computer."
   }
 }

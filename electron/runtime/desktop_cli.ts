@@ -100,7 +100,7 @@ export async function desktopCommand(
       args.targetId
         ? page.id === args.targetId
         : page.type === 'page' &&
-          page.title.includes(args.title || 'Magic Pointer |'),
+          page.title.includes(args.title || 'Learning harness |'),
     );
     if (matches.length !== 1) {
       throw new Error(

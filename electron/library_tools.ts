@@ -345,7 +345,7 @@ export function resolveLibraryNavigation(
   const command = (answer: string, resourceId?: string) => ({
     answer, command: {type: 'resources', ...(resourceId ? {resourceId} : {})},
   });
-  if (/^(?:请|帮我|麻烦|直接|computer\s*use|cu|\s)*(?:打开|进入|调出|跳转到|open)\s*(?:(?:MP|Magic Pointer)的?\s*)?(?:资源库|资源页|收藏夹|library)[。！.! ]*$/i.test(request)) {
+  if (/^(?:请|帮我|麻烦|直接|computer\s*use|cu|\s)*(?:打开|进入|调出|跳转到|open)\s*(?:(?:LH|Learning harness|MP|Magic Pointer)的?\s*)?(?:资源库|资源页|收藏夹|library)[。！.! ]*$/i.test(request)) {
     return command('已定位到资源库。');
   }
   const rows = source.list().filter(row => !row.collection?.trashedAt);

@@ -412,7 +412,7 @@ export function renderAgentPrompt(packet: Json, artifactPath = ''): string {
   const lease = record(packet.targetLease);
   const binding = record(runtime.processBinding);
   const lines = [
-    '# Magic Pointer grounded object handoff',
+    '# Learning harness grounded object handoff',
     '',
     `User intent: ${text(intent.command, 6000)}`,
   ];

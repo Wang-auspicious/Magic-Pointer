@@ -26,7 +26,7 @@ assert.strictEqual(lifecycle.onboardingIsReady(marker), false);
 
 const main = fs.readFileSync('electron/main.ts', 'utf8');
 assert(main.includes('new Tray('), 'resident desktop app needs a visible tray entry');
-assert(main.includes("label: '退出 Magic Pointer'"), 'tray must expose a real quit action');
+assert(main.includes("label: '退出 Learning harness'"), 'tray must expose a real quit action');
 assert(main.includes("app.on('second-instance'"), 'clicking the shortcut twice must reveal the existing app');
 assert(/showPrimarySurface\(\{\s*activate:\s*true\s*\}\)/.test(main),
   'secondary launches must reveal onboarding or dashboard according to readiness');

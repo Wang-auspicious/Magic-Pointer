@@ -12,7 +12,7 @@ export interface AutoPermissionReview {
   error?: string;
 }
 
-const REVIEW_SYSTEM = `Magic Pointer Auto permission review.
+const REVIEW_SYSTEM = `Learning harness Auto permission review.
 Review exactly one proposed tool call against the user's task. You cannot use tools or perform the action.
 Return only JSON: {"decision":"allow"|"ask"|"deny","reason":"a short explanation in the user's language"}.
 

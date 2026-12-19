@@ -139,8 +139,8 @@ declare global {
           : text('Refresh', '刷新');
       refresh.disabled = loading || updating;
       description.textContent = text(
-        'Live module panels for the current task. Actions run through Magic Pointer’s own Runtime.',
-        '当前任务的模块面板。操作由 Magic Pointer 自有 Runtime 执行。',
+        'Live module panels for the current task. Actions run through Learning harness’s own Runtime.',
+        '当前任务的模块面板。操作由 Learning harness 自有 Runtime 执行。',
       );
       navigation.setAttribute('aria-label', text('Module panels', '模块面板'));
       const failures = (snapshot?.errors || []).map(item =>

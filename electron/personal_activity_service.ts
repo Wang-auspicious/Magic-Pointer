@@ -122,7 +122,7 @@ export class PersonalActivityService {
             await this.store.recordBatch(batch);
             if (this.screen && batch.foreground) {
               const foreground = batch.foreground;
-              if (/(^|[\\/])magic pointer(?:\.exe)?$/i.test(foreground.appId)) {
+              if (/(^|[\\/])(?:learning harness|magic pointer)(?:\.exe)?$/i.test(foreground.appId)) {
                 return;
               }
               void this.screen

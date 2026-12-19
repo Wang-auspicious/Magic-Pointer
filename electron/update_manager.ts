@@ -172,7 +172,7 @@ function createUpdateManager({
         show({
           type: 'info',
           buttons: ['知道了'],
-          title: 'Magic Pointer 更新',
+          title: 'Learning harness 更新',
           message: '当前已是最新版本。',
           detail: `当前版本：${app.getVersion()}`,
         });
@@ -196,8 +196,8 @@ function createUpdateManager({
         buttons: ['下载更新', '稍后'],
         defaultId: 0,
         cancelId: 1,
-        title: 'Magic Pointer 更新',
-        message: `发现 Magic Pointer ${version}`,
+        title: 'Learning harness 更新',
+        message: `发现 Learning harness ${version}`,
         detail: '下载在后台进行。完成后可立即重启安装，也可留到下次启动。',
         noLink: true,
       });
@@ -237,10 +237,10 @@ function createUpdateManager({
         buttons: ['立即重启更新', '下次启动时安装'],
         defaultId: 0,
         cancelId: 1,
-        title: 'Magic Pointer 更新',
-        message: `Magic Pointer ${version} 已下载完成`,
+        title: 'Learning harness 更新',
+        message: `Learning harness ${version} 已下载完成`,
         detail:
-          '重启只关闭 Magic Pointer，不会关闭其他应用。选择稍后安装时，将在正常退出后安装，下次启动使用新版。',
+          '重启只关闭 Learning harness，不会关闭其他应用。选择稍后安装时，将在正常退出后安装，下次启动使用新版。',
         noLink: true,
       });
       downloadedPromptOpen = false;
@@ -286,7 +286,7 @@ function createUpdateManager({
       return show({
         type: 'info',
         buttons: ['知道了'],
-        title: 'Magic Pointer 更新',
+        title: 'Learning harness 更新',
         message: '开发模式不检查更新。',
         detail: '安装版会通过托盘自动检查 GitHub Releases。',
       }).then(() => result);
@@ -307,9 +307,9 @@ function createUpdateManager({
           return show({
             type: 'warning',
             buttons: ['知道了'],
-            title: 'Magic Pointer 更新',
+            title: 'Learning harness 更新',
             message: '暂时无法检查更新。',
-            detail: '请检查网络后重试。Magic Pointer 仍可正常使用。',
+            detail: '请检查网络后重试。Learning harness 仍可正常使用。',
           }).then(() => ({ok: false, reason: 'check_failed'}));
         }
         publish({state: 'idle'});

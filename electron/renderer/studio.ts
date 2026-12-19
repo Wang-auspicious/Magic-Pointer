@@ -6147,7 +6147,7 @@ async function openConversation(id: string) {
           title,
           folder: 'Intelligence-UI',
           tags: ['learn', 'widget'],
-          source: activeConversationRecord?.title || 'Magic Pointer Learn',
+          source: activeConversationRecord?.title || 'Learning harness',
           body: summary,
         });
       },
@@ -8271,7 +8271,7 @@ document
         title: desc.title || 'Artifact',
         folder: 'Artifacts',
         tags: ['artifact', desc.kind],
-        source: activeConversationRecord?.title || 'Magic Pointer',
+        source: activeConversationRecord?.title || 'Learning harness',
         body: noteBody,
       });
       if (saved?.ok !== false) {
@@ -9903,7 +9903,7 @@ async function executeWindowMenuCommand(command: string, origin?: HTMLElement) {
     const result = await Data.windowCommand('about');
     openInformationDialog(
       studioT('help.about'),
-      `Magic Pointer ${result.version || ''}\nElectron ${result.electron || ''}\nChromium ${result.chrome || ''}`,
+      `Learning harness ${result.version || ''}\nElectron ${result.electron || ''}\nChromium ${result.chrome || ''}`,
     );
     return;
   }
@@ -14767,7 +14767,7 @@ function renderPluginDirectory() {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'mp-directory-card';
-      card.innerHTML = `<strong>/${esc(entry.name)}</strong><p>${esc(entry.description || entry.whenToUse || studioT('directory.composer_hint'))}</p><small>${esc(entry.source || entry.path || 'Magic Pointer')}</small>`;
+      card.innerHTML = `<strong>/${esc(entry.name)}</strong><p>${esc(entry.description || entry.whenToUse || studioT('directory.composer_hint'))}</p><small>${esc(entry.source || entry.path || 'Learning harness')}</small>`;
       card.addEventListener('click', () => {
         insertSlashToken(entry.name);
         closePluginDirectory();
@@ -18191,7 +18191,7 @@ async function renderVaultPanel() {
       title: conv.title || '学习沉淀',
       folder: 'Learn-Notes',
       tags: [conv.workMode === 'code' ? 'code' : 'learn'],
-      source: 'Magic Pointer Conversation',
+      source: 'Learning harness Conversation',
       body: `${body}\n\n- [ ] 回顾并提炼 1 条可迁移的核心直觉`,
     });
     if (!saved.ok) {

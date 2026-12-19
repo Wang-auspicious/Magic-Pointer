@@ -233,7 +233,7 @@ declare global {
             <section data-project-inbox></section>
             <section>
               <div class="mp-project-section-heading"><h2>${studioLabel('Instructions')}</h2>${action(studioLabel('Edit'), 'instructions')}</div>
-              <p class="mp-project-instructions ${project.instructions ? '' : 'is-empty'}">${escape(project.instructions || studioLabel('Set how Magic Pointer should respond in this project.'))}</p>
+              <p class="mp-project-instructions ${project.instructions ? '' : 'is-empty'}">${escape(project.instructions || studioLabel('Set how Learning harness should respond in this project.'))}</p>
             </section>
             <section>
               <div class="mp-project-section-heading"><h2>${studioLabel('Files')} <span>${(project.documents?.length || 0) + (project.sharedFiles?.length || 0)}</span></h2><details class="mp-project-menu"><summary class="mp-project-button">${studioLabel('Add')}</summary><div>${action(studioLabel('Upload files'), 'files')}${action(studioLabel('Add text content'), 'add-text')}${action(studioLabel('Link local files'), 'link-files')}</div></details></div>
@@ -461,7 +461,7 @@ declare global {
         <header><h2>${instructions ? studioLabel('Project instructions') : studioLabel('Edit project details')}</h2><button type="button" data-project-editor-close aria-label="${studioLabel('Close')}">×</button></header>
         ${
           instructions
-            ? `<p>${studioLabel('Applies to every new message in this project.')}</p><label>${studioLabel('Instructions')}<textarea name="instructions" rows="9" maxlength="12000" placeholder="${studioLabel('What should Magic Pointer know about this project?')}">${escape(project.instructions)}</textarea></label>`
+            ? `<p>${studioLabel('Applies to every new message in this project.')}</p><label>${studioLabel('Instructions')}<textarea name="instructions" rows="9" maxlength="12000" placeholder="${studioLabel('What should Learning harness know about this project?')}">${escape(project.instructions)}</textarea></label>`
             : `<label>${studioLabel('Name')}<input name="name" value="${escape(project.name)}" maxlength="120" required></label><label>${studioLabel('Description')}<textarea name="description" rows="4" maxlength="2000" placeholder="${studioLabel('What are you working on?')}">${escape(project.description)}</textarea></label>`
         }
         <p class="mp-project-status" data-project-edit-error role="status"></p>

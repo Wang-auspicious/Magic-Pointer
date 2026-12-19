@@ -70,7 +70,7 @@ export function egoBrowserModule(sessionId: string): RuntimeModule {
         context: {signal: AbortSignal},
       ) =>
         runEgoBrowser(
-          `Magic Pointer ${sessionId}`,
+          `Learning harness ${sessionId}`,
           {...args, operation},
           context.signal,
         ),
@@ -80,13 +80,13 @@ export function egoBrowserModule(sessionId: string): RuntimeModule {
     id: 'ego-browser',
     title: 'ego lite browser',
     description:
-      'Magic Pointer browser backend. Each saved task owns one native ego lite Task Space.',
+      'Learning harness browser backend. Each saved task owns one native ego lite Task Space.',
     commands: [
       command(
         'open',
         'open',
         'reversible_write',
-        "Use ego lite for Magic Pointer web browsing. Navigate an http(s) URL in this task's persistent p1 page (or an existing page label), then return actual URL/title and semantic snapshot. No desktop focus or external agent harness. Redirects are reported honestly; inspect the returned page to verify the requested destination.",
+        "Use ego lite for Learning harness web browsing. Navigate an http(s) URL in this task's persistent p1 page (or an existing page label), then return actual URL/title and semantic snapshot. No desktop focus or external agent harness. Redirects are reported honestly; inspect the returned page to verify the requested destination.",
         {url: text, page: text},
         ['url'],
       ),

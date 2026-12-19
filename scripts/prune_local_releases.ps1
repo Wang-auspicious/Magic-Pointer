@@ -10,19 +10,21 @@ $projectRoot = Split-Path $PSScriptRoot -Parent
 $releaseRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot 'release')).ProviderPath.TrimEnd('\')
 $releasePrefix = $releaseRoot + '\'
 $keptInstaller = Get-Item -LiteralPath $KeepInstaller
-if ($keptInstaller.PSIsContainer -or $keptInstaller.Name -notlike 'Magic-Pointer-*.exe' -or
+if ($keptInstaller.PSIsContainer -or $keptInstaller.Name -notlike 'Learning-harness-*.exe' -or
     -not $keptInstaller.DirectoryName.Equals($releaseRoot, [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'KeepInstaller must be a Magic-Pointer-*.exe directly inside this project release directory.'
+    throw 'KeepInstaller must be a Learning-harness-*.exe directly inside this project release directory.'
 }
 $keepNames = @($keptInstaller.Name, ($keptInstaller.Name + '.blockmap'))
 $targets = @(Get-ChildItem -LiteralPath $releaseRoot -Force | Where-Object {
     if ($_.PSIsContainer) {
         $_.Name -match '^(sync-|audit-|win-unpacked$|win-unpacked-stale-)'
     } else {
-        $_.Name -match '^Magic-Pointer-.+\.exe(?:\.blockmap)?$' -and $_.Name -notin $keepNames
+        $_.Name -match '^(?:Learning-harness|Magic-Pointer)-.+\.exe(?:\.blockmap)?$' -and $_.Name -notin $keepNames
     }
 })
 
+Write-Host "Local build outputs selected for removal: $($targets.Count)"
+foreach ($target in $targets) { Write-Host $target.FullName }
 [long]$candidateBytes = 0
 [long]$freedBytes = 0
 $removedCount = 0

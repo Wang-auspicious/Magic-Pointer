@@ -45,7 +45,7 @@ function Invoke-CapturedNative([string]$FilePath, [string[]]$Arguments) {
 }
 
 try {
-  if ([string]::IsNullOrWhiteSpace($Executable)) { $Executable = Join-Path $PSScriptRoot '..\release\win-unpacked\Magic Pointer.exe' }
+  if ([string]::IsNullOrWhiteSpace($Executable)) { $Executable = Join-Path $PSScriptRoot '..\release\win-unpacked\Learning harness.exe' }
   $resolvedExe = (Resolve-Path -LiteralPath $Executable).Path
   if ([IO.Path]::GetExtension($resolvedExe) -ne '.exe') { throw "Expected an .exe, got: $resolvedExe" }
   $result.executable = $resolvedExe

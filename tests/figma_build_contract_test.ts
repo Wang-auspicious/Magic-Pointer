@@ -15,7 +15,7 @@ assert.equal(manifest.id, '1234567890123456789');
 assert.deepEqual(manifest.editorType, ['figma']);
 assert.equal(manifest.documentAccess, 'dynamic-page');
 assert.deepEqual(manifest.networkAccess.allowedDomains, ['http://127.0.0.1:37843']);
-assert.match(manifest.networkAccess.reasoning, /Magic Pointer/i);
+assert.match(manifest.networkAccess.reasoning, /Learning harness/i);
 assert.equal(manifest.main, 'code.js');
 assert.equal(manifest.ui, 'ui.html');
 

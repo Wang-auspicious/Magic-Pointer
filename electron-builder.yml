@@ -1,12 +1,12 @@
 appId: com.magicpointer.desktop
-productName: Magic Pointer
-executableName: Magic Pointer
-artifactName: Magic-Pointer-${version}-${arch}.${ext}
+productName: Learning harness
+executableName: Learning harness
+artifactName: Learning-harness-${version}-${arch}.${ext}
 
 publish:
   provider: github
   owner: Wang-auspicious
-  repo: Magic-Pointer
+  repo: Learning-harness
 
 directories:
   output: release
@@ -76,8 +76,8 @@ nsis:
   perMachine: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Magic Pointer
-  uninstallDisplayName: Magic Pointer
+  shortcutName: Learning harness
+  uninstallDisplayName: Learning harness
   installerIcon: assets/app/icon.ico
   uninstallerIcon: assets/app/icon.ico
   warningsAsErrors: false
@@ -93,9 +93,9 @@ mac:
   entitlements: packaging/entitlements.mac.plist
   entitlementsInherit: packaging/entitlements.mac.plist
   extendInfo:
-    NSAppleEventsUsageDescription: Magic Pointer 通过 Apple Events 让选中的应用执行原位改写与翻译。
-    NSAccessibilityUsageDescription: Magic Pointer 通过辅助功能读取当前应用的选区与前台窗口。
-    NSScreenCaptureUsageDescription: Magic Pointer 仅在你指点屏幕对象时截图作为视觉兜底。
+    NSAppleEventsUsageDescription: Learning harness 通过 Apple Events 让选中的应用执行原位改写与翻译。
+    NSAccessibilityUsageDescription: Learning harness 通过辅助功能读取当前应用的选区与前台窗口。
+    NSScreenCaptureUsageDescription: Learning harness 仅在你指点屏幕对象时截图作为视觉兜底。
   target:
     - target: dmg
       arch:

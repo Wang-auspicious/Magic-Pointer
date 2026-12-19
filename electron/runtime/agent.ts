@@ -575,8 +575,8 @@ function buildInteractionOverlayPrompt(options: {
   if (metaSource === 'pointer_stage' || options.hasSelection === true) {
     parts.push(
       [
-        '[Global Magic Pointer Wake & Self-Drawn CU + Learn Bridge]',
-        '- The user summoned Magic Pointer globally over any active app window. Their initial cropped/window evidence is pre-registered as `screenshot_id: "pointer_frozen_frame"`.',
+        '[Global Learning harness Wake & Self-Drawn CU + Learn Bridge]',
+        '- The user summoned Learning harness globally over any active app window. Their initial cropped/window evidence is pre-registered as `screenshot_id: "pointer_frozen_frame"`.',
         '- Even on 0-UIA / self-drawn apps (Canvas, Electron/WebView, video players, games), act reliably using `screenshot_id` + `click` / `move` / `paste` (`format:"text"|"html"`) / `drag` / `desktop_batch`, or refresh screen evidence via `see_screen` / `zoom_screen` / `inspect_at` before clicking.',
         '- Press/release of Esc stops automation immediately with full key release.',
         '- When the user asks to understand, save, follow up on, or remember content from the screen for studying, call `Learn.capture_to_course` to persist the quote, intuitive explanation, confusion/mastery feedback, Obsidian vault note, and learning todo into their active Learn course.',
@@ -588,7 +588,7 @@ function buildInteractionOverlayPrompt(options: {
       [
         '[Coach Screen Tour Mode (Active)]',
         '1. Only emit inline `[POINT:x,y:ShortLabel:screen1]` markers (0-1000 normalized display coordinates, ShortLabel <= 10 chars) for REAL external desktop GUI controls after inspecting the target window via `list_windows` / `get_app_state` / `observe_ui`.',
-        '2. NEVER fabricate `[POINT:...]` screen coordinates for source-code line numbers, prose paragraphs, or elements inside Magic Pointer Studio itself.',
+        '2. NEVER fabricate `[POINT:...]` screen coordinates for source-code line numbers, prose paragraphs, or elements inside Learning harness Studio itself.',
       ].join('\n'),
     );
   }
@@ -707,7 +707,7 @@ export async function buildSystemPrompt(
     return designParts.filter(Boolean).join('\n\n');
   }
   return [
-    '你是 Magic Pointer 的桌面助手，负责独立完成用户的科研学习、编程、办公与桌面任务。短任务与跨会话长任务都由你执行。',
+    '你是 Learning harness 的桌面助手，负责独立完成用户的科研学习、编程、办公与桌面任务。短任务与跨会话长任务都由你执行。',
     CODE_HARNESS_PROMPT,
     overlaySection,
     options.hasSelection

@@ -1,38 +1,20 @@
-# Magic Pointer
+# Learning harness
 
-[![Release](https://github.com/Wang-auspicious/Magic-Pointer/actions/workflows/release.yml/badge.svg)](https://github.com/Wang-auspicious/Magic-Pointer/actions/workflows/release.yml)
+[![Release](https://github.com/Wang-auspicious/Learning-harness/actions/workflows/release.yml/badge.svg)](https://github.com/Wang-auspicious/Learning-harness/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](.nvmrc)
 [![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)](README.md)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
-Magic Pointer 是一个完整的桌面 Agent Harness。它把人在桌面上的指代意图预编译成 Agent 可以直接执行的任务上下文，再用自有 Runtime 承担从一轮改写到跨小时长程作业的全部工作。感知、工具、权限、记忆、恢复和审计都是产品本体，任务执行不依赖任何外部客户端。
+学到一半，书里一句“显然”让你停住了。选中这句话，在侧栏问它到底省略了哪一步。原文留在手边，下一段冒出的疑问也能单独聊。
 
-四个底层取向：
+Learning harness 把一门课放进一个文件夹。讲义、收藏和对话留在一起，下次打开就能接着学。碰到难懂的公式，可以请它先拿几个小数算一遍，再生成一页能动手验证的 HTML 讲解。拖动参数，看看图和算式怎么变。
 
-- 交互预编译：晃动、划线、圈选手势在 pointerup 瞬间冻结画面与窗口身份，DOM、COM、UIA、OCR 随后并发解析成对象图，Agent 醒来时直接从第一步有用工作开始，不用重新截图、扫描全屏、猜用户指向什么；
-- 任务时长不是边界：短任务与长任务走同一条 loop，压缩、记忆、断点续跑、进度可见都是本体功能；
-- 确定性归代码：窗口生命周期、坐标换算、权限、租约、验证都在代码里，模型只负责语义与规划，模型返回成功不等于动作成功；
-- 一切可验证：每个成功动作返回校验字段，可撤销动作返回精确 undo receipt，会话全程事件溯源落盘。
+把 Obsidian 仓库接进来，两边就能读写同一份 Markdown 笔记。今天弄懂的那一步，明天还在你的笔记里。
 
-## 两种入口，同一个内核
+[下载 Windows x64 安装包](https://github.com/Wang-auspicious/Learning-harness/releases/latest) · [使用指南](docs/USER_GUIDE.md) · [English](README.en.md)
 
-### 桌面手势
-
-在任何应用里短促左右晃动鼠标即可唤醒。手势先完成人最擅长的高成本语义判断，明确 THIS、THAT、THESE、HERE 的指代，剩下的交给 Harness：
-
-```text
-短促左右晃动 3 次唤醒
-  -> 划线圈选目标，pointerup 瞬间冻结画面、窗口身份与手势几何
-  -> UIA / DOM / COM / OCR 并发解析成对象图
-  -> 在单个气泡里输入指令
-  -> Runtime 从对象图直接开始有用工作
-  -> 预览高风险动作，执行、读取回执，必要时撤销
-```
-
-晃动检测要求 250 到 600 毫秒的水平往返与多次方向反转，拖拽、滚动、窗口移动和禁用应用中不会误触发。当前通过打字输入指令，语音尚未加入。
-
-### Studio 工作台
+## 课程工作台
 
 项目制对话工作面，一个确定文件夹就是一个项目：
 
@@ -90,12 +72,6 @@ npm install
 npm run overlay
 ```
 
-启动后应用安静驻留，晃动默认启用。临时关闭：
-
-```powershell
-$env:MAGIC_POINTER_ENABLE_MOUSE_SHAKE = 0
-npm run overlay
-```
 
 构建 Windows 安装包（NSIS）：
 

@@ -49,7 +49,7 @@ function resolveTargetCourse(
 }
 
 /**
- * Registers `Learn.capture_to_course`, bridging Magic Pointer desktop/screen captures
+ * Registers `Learn.capture_to_course`, bridging Learning harness desktop/screen captures
  * and global explanations directly into the active Learn course living artifact and
  * the user's Obsidian vault / learning todos.
  */

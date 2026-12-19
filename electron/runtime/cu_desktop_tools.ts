@@ -463,7 +463,7 @@ export function registerCuDesktopTools(
   register({
     name: 'DesktopWorkspace.open',
     description:
-      'Open or ensure the Isolated Second Desktop workspace (1280x720) and dock its live dual-cursor viewport inside Magic Pointer Studio. Runs completely off the user’s primary desktop with zero cursor or focus disruption.',
+      'Open or ensure the Isolated Second Desktop workspace (1280x720) and dock its live dual-cursor viewport inside Learning harness Studio. Runs completely off the user’s primary desktop with zero cursor or focus disruption.',
     input_schema: {
       type: 'object',
       properties: {

@@ -221,8 +221,8 @@ function install(options: InstallOptions = {}): {
       const reporter = electron.crashReporter;
       if (reporter && typeof reporter.start === 'function') {
         reporter.start({
-          productName: 'Magic Pointer',
-          companyName: 'Magic Pointer',
+          productName: 'Learning harness',
+          companyName: 'Learning harness',
           submitURL: '',
           uploadToServer: false,
           compress: false,

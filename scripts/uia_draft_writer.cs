@@ -180,7 +180,7 @@ public static class UiaDraftWriter
     {
         string identity = ((processName ?? "") + " " + WindowProcessName(hwnd) + " "
             + WindowText(hwnd) + " " + WindowClass(hwnd)).ToLowerInvariant();
-        return identity.Contains("magic pointer")
+        return identity.Contains("learning harness") || identity.Contains("magic pointer")
             || identity.Contains("magicpointer")
             || identity.Contains("vida overlay");
     }

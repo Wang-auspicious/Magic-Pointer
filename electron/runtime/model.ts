@@ -1687,7 +1687,7 @@ export async function requestText(config: ModelConfig, request: TextRequest) {
   const content = `${request.prompt.trim() || '解释当前选中的内容'}${request.context ? `\n\n${request.context}` : ''}`;
   const system =
     request.system ||
-    '你是 Magic Pointer 的本地选区助手。只基于提供的真实应用上下文回答，不要编造。';
+    '你是 Learning harness 的本地选区助手。只基于提供的真实应用上下文回答，不要编造。';
   const maxTokens = Math.max(1, request.maxTokens || 1200);
   const effort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(
     config.effort || '',

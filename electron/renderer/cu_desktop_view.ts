@@ -890,7 +890,7 @@ declare global {
         <p>${
           zh
             ? '选一个常用软件直接打开，或在左侧让 AI 启动目标应用，全程不会动你的主桌面鼠标。'
-            : 'Launch an app below or ask Magic Pointer in chat—your main desktop mouse and focus stay untouched.'
+            : 'Launch an app below or ask Learning harness in chat—your main desktop mouse and focus stay untouched.'
         }</p>
         <div class="mp-cu-stage-quick"></div>
       </div>

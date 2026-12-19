@@ -273,7 +273,7 @@ export async function buildHookResponse(
     `${randomUUID()}.json`,
   );
   await writeAtomic(artifact, packet);
-  const additionalContext = `[Magic Pointer frozen context]\nHistorical evidence only; do not recapture. Revalidate target before mutation.\n${renderAgentPrompt(packet, artifact)}\nReference slots: ${JSON.stringify(episode.slots || {})}`;
+  const additionalContext = `[Learning harness frozen context]\nHistorical evidence only; do not recapture. Revalidate target before mutation.\n${renderAgentPrompt(packet, artifact)}\nReference slots: ${JSON.stringify(episode.slots || {})}`;
   return {
     hookSpecificOutput: {
       hookEventName: event,

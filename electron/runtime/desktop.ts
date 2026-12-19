@@ -659,7 +659,7 @@ export async function waitForDesktop(
 function elevatedTarget(): ActionFailure {
   return new ActionFailure(
     'permission_denied',
-    'target window runs as administrator; Windows drops input from Magic Pointer. Ask the user to do this step or run Magic Pointer as administrator.',
+    'target window runs as administrator; Windows drops input from Learning harness. Ask the user to do this step or run Learning harness as administrator.',
   );
 }
 function interruptedDesktopInput(): Error {
@@ -1655,9 +1655,9 @@ export class DesktopActionSession {
   ): Promise<DesktopWindow> {
     const allWindows = await this.observation.windows(signal);
     const appQuery = String(args.app || '').trim().toLowerCase();
-    const windows = appQuery.includes('magic pointer')
+    const windows = appQuery.includes('learning harness') || appQuery.includes('magic pointer')
       ? allWindows
-      : allWindows.filter(row => !/^Magic Pointer(?: |$)/i.test(row.title));
+      : allWindows.filter(row => !/^(?:Learning harness|Magic Pointer)(?: |$)/i.test(row.title));
     const id =
       args.hwnd ||
       (args.root ? this.roots.get(args.root) : undefined) ||

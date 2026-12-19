@@ -384,7 +384,9 @@ test('studio.ts gates refreshStashSummaries to active stash view and main.ts def
   );
 
   const readyBlockStart = main.indexOf('app.whenReady().then(');
-  const readyBlock = main.slice(readyBlockStart, readyBlockStart + 3200);
+  const readyBlockEnd = main.indexOf('\n  });', readyBlockStart);
+  assert.ok(readyBlockStart >= 0 && readyBlockEnd > readyBlockStart);
+  const readyBlock = main.slice(readyBlockStart, readyBlockEnd);
   assert.match(
     readyBlock,
     /if\s*\([\s\S]{0,160}stash\?\.clipboard[\s\S]{0,160}initializeStashRuntime\(\)/,
@@ -1000,7 +1002,7 @@ test('Resource Markdown export generates Agent-ready single/batch .md files and 
     assert.match(suggestedResourceMarkdownFilename(entry1.item, entry1.post), /^2026-11-28_flohoeller_.*\.md$/);
 
     const batch = formatBatchResourceMarkdown([entry1, entry2], dir);
-    assert.match(batch, /# Magic Pointer Resource Export \(2 items\)/);
+    assert.match(batch, /# Learning harness Resource Export \(2 items\)/);
     assert.match(batch, /## Contents/);
     assert.match(batch, /Multi-agent Kanban design/);
     assert.match(batch, /设计系统笔记/);

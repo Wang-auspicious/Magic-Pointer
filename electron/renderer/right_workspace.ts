@@ -67,11 +67,11 @@
     'browser-tab': 'Browser tab',
     'page-thumbnail': 'Page thumbnail',
     'browser-empty-dev-servers':
-      'Magic Pointer can start your dev servers, browse the web in a built-in ' +
+      'Learning harness can start your dev servers, browse the web in a built-in ' +
       'browser, and verify changes with screenshots, snapshots, and DOM ' +
       'inspection.',
     'browser-empty-preview':
-      'Magic Pointer can start dev servers, open a live preview, and verify code ' +
+      'Learning harness can start dev servers, open a live preview, and verify code ' +
       'changes with screenshots, snapshots, and DOM inspection.',
     'start-dev-server': 'start a dev server',
     'sheet-truncated': 'Showing the first 500 rows and 80 columns.',

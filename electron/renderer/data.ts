@@ -2748,7 +2748,7 @@ const Data: MagicPointerDataApi = {
     request: MagicPointerConversationSend,
   ): Promise<Record<string, any>> {
     if (!hasBridge()) {
-      return {ok: false, error: '请在 Magic Pointer 应用里发送。'};
+      return {ok: false, error: '请在 Learning harness 应用里发送。'};
     }
     return bridge()!.conversations.send({
       ...request,
@@ -2984,7 +2984,7 @@ const Data: MagicPointerDataApi = {
     profileId?: string,
   ): Promise<{ok?: boolean; model?: string; error?: string}> {
     if (!hasBridge()) {
-      return {ok: false, error: '请在 Magic Pointer 应用里切换。'};
+      return {ok: false, error: '请在 Learning harness 应用里切换。'};
     }
     try {
       return (

@@ -20,7 +20,7 @@ const PRESETS: PresetOption[] = [
     mode: 'accept_reversible',
     name: '自动',
     label: 'Auto',
-    description: 'Magic Pointer handles permission decisions',
+    description: 'Learning harness handles permission decisions',
     detail: 'Permission reviews use the selected model and count toward usage.',
     primary: true,
     badge: 'Start',

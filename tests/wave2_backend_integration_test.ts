@@ -69,7 +69,7 @@ describe('Wave 2 backend & runtime integration', () => {
           '<design_annotations><pin file="Main.dc.html">Tighten spacing</pin></design_annotations>',
       },
     });
-    assert.match(designPrompt, /Magic Pointer Design Studio/);
+    assert.match(designPrompt, /Learning harness Design Studio/);
     assert.match(designPrompt, /hero-landing/);
     assert.match(designPrompt, /<design_view_context/);
     assert.match(designPrompt, /<design_annotations/);
@@ -79,7 +79,9 @@ describe('Wave 2 backend & runtime integration', () => {
       userDataDir,
       workspace: userDataDir,
     });
-    assert.match(coordPrompt, /Project Coordinator/);
+    assert.doesNotMatch(coordPrompt, /Project Coordinator/);
+    assert.match(learnPrompt, /小例子/);
+    assert.doesNotMatch(learnPrompt, /Project Coordinator|Project\.start_thread/);
 
     const learnTools = initialToolNames({workMode: 'learn'});
     assert.ok(learnTools.includes('Knowledge.search'));
@@ -272,7 +274,7 @@ describe('Wave 2 backend & runtime integration', () => {
       {id: 'call-1', name: 'Bash', arguments: {command: 'npm test'}},
       new Set(),
     );
-    assert.equal(decision, 'allow');
+    assert.equal(decision, 'ask', 'legacy project metadata must not authorize irreversible commands');
   });
 
   it('keeps projects:ma:overview IPC payload structured-cloneable without readTimeline().entries', async () => {

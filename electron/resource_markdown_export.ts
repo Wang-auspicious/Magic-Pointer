@@ -337,7 +337,7 @@ export function formatBatchResourceMarkdown(
     }),
   );
   return [
-    `# Magic Pointer Resource Export (${entries.length} items)`,
+    `# Learning harness Resource Export (${entries.length} items)`,
     '',
     `> Exported at ${exportedAt}`,
     '',
@@ -383,7 +383,7 @@ export function exportResourcesToFolder(
   }
 
   const indexLines = [
-    `# Magic Pointer Export Index (${written.length} items)`,
+    `# Learning harness Export Index (${written.length} items)`,
     '',
     `> Exported at ${formatDateTime(Date.now())}`,
     '',

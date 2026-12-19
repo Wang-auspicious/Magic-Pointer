@@ -1416,7 +1416,7 @@ export class ResourceCollectionService {
     }
     const entry = await this.options.stash().addText({
       text,
-      app: url ? new URL(url).hostname : 'Magic Pointer',
+      app: url ? new URL(url).hostname : 'Learning harness',
       elementName: input.title || text.slice(0, 80),
       collection: resourceCollection({
         sourceAccount,
