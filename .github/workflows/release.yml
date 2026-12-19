@@ -184,9 +184,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already published for $GITHUB_REF_NAME"
+            exit 0
+          fi
           find artifacts -type f -print0 | xargs -0 -I{} cp {} .
           gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --generate-notes \
-            --title "Magic Pointer $GITHUB_REF_NAME" \
+            --title "Learning harness $GITHUB_REF_NAME" \
             ./*.exe ./*.dmg ./*.zip ./*.blockmap ./latest*.yml
